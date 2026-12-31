@@ -29,17 +29,18 @@
   ],
   "tests": [
     "tests/test_beacon_evidence.py",
+    "tests/test_beacon_evidence_c19.py",
     "tests/test_beacon_provider.py",
     "tests/test_beacon_provider_lookup.py"
   ],
   "invariants": [
     {
       "id": "I1",
-      "text": "_provider_guard refuses in this order (beacon_evidence.py:399-425): unknown project; ambiguous project; files_indexed unknown; partial index; no scan_fingerprint; identity not known; active writers; no indexed_commit; and indexed_dirty is not False, so an unknown (None) dirty flag is refused like a dirty one. build_provider_evidence reads the guard before and after the content queries and refuses when scan_fingerprint, writer_revision, indexed_commit or indexed_repository changed (:475-478)."
+      "text": "_provider_guard refuses in this order: unknown project; ambiguous project; identity_state other than 'bound' (a missing state counts as bound); files_indexed unknown; partial index; no scan_fingerprint; identity not known; active writers; then _require_repository_binding: no recorded repository origin, no indexed_commit, and indexed_dirty is not False, so an unknown (None) dirty flag is refused like a dirty one. build_provider_evidence runs the guard before and after the content queries, so every refusal also applies to the second read, and it refuses when scan_fingerprint, writer_revision, indexed_commit, indexed_repository, name or root_path changed between them."
     },
     {
       "id": "I2",
-      "text": "The provider form skips documents whose source is 'document-ingest' (:352, :461-462) because they are written outside any scan, but capture_evidence (:286-296) has no such filter, so the local and provider documents lists can differ for the same project. Both sort priority documents (README.md, .agent/README.md) first (:66, :272-273) and cap at _MAX_DOCUMENTS = 32 and _MAX_FILES = 256 (:62-63); the provider form caps at the return (:513-514), the local form before its second guard (:298, :313). Files sort entrypoints first, then by path."
+      "text": "capture_evidence (local) and build_provider_evidence (provider) apply the same content rules: rows whose source is 'document-ingest' are skipped because no scan produced them, rows without a path are skipped, priority documents (README.md, .agent/README.md) sort first and the rest by path, files sort entrypoints first and then by path, and the lists are cut to _MAX_DOCUMENTS = 32 and _MAX_FILES = 256. The cut is silent: neither form says that rows were left out. All content is read by the project id the guard resolved, never by display name."
     },
     {
       "id": "I3",
@@ -47,15 +48,15 @@
     },
     {
       "id": "I4",
-      "text": "Local guard: _read_guard requires the indexed root to equal repo_root (:173), coverage known, not partial, a fingerprint, identity known and no active writers. read_git_state (:144-155) captures is_repository, HEAD and a sha256 of the origin URL, running git with --no-optional-locks, child_environment() plus GIT_TERMINAL_PROMPT=0 and a 30 second timeout (:73, :126-141). _require_filesystem_match rescans with ProjectScanner().scan (:211-227). require_evidence_guard runs guard, filesystem match, guard (:526-543)."
+      "text": "Local guard: capture_evidence refuses a remote project before any scan or git read. _read_guard then requires a known, unambiguous, bound project whose indexed root equals repo_root, known coverage, no partial index, a fingerprint, a project id with known identity, and no active writers. read_git_state records whether .git exists, HEAD ('' only for a genuinely unborn branch) and a sha256 of the origin URL; any other git failure or timeout raises GitStateError and is never read as empty. Git runs through infrastructure git_binding.run_git_strict (hardening -c flags, --no-optional-locks, 30 second timeout) with os.environ minus GIT_* names, not with beacon_compat.child_environment. _require_filesystem_match compares a fresh scan fingerprint and then the git state. require_evidence_guard runs guard, filesystem and git match, guard."
     },
     {
       "id": "I5",
-      "text": "write_evidence_document (:546-559) creates a temp file in the repository root with the prefix '.beacon-evidence-' via mkstemp, writes sorted JSON with ensure_ascii and indent=1, and does not fsync. If the write raises, the temp file is not removed here (generate_beacon unlinks only after a successful write). The scanner ignores that prefix as a beacon root artifact (watched project_scanner_core.py:281-290), so a stale file does not change the fingerprint."
+      "text": "write_evidence_document creates a temp file in the given directory with mkstemp and the prefix '.beacon-evidence-', writes JSON with sort_keys, ensure_ascii and indent=1, and does not fsync. If the write raises, the temp file is removed (a failed removal is logged at WARNING) and the error is re-raised; after a successful write the caller must unlink it. The scanner ignores that prefix as a Beacon root artifact (enforced in watched project_scanner_core.py), so a leftover file does not change the fingerprint."
     },
     {
       "id": "I6",
-      "text": "dump_evidence (:506-510) is in __all__ (:52) but has no production caller; only tests/test_beacon_evidence.py uses it (#1290). The provider surface is reached through core/backend_runtime_data_ops_structure.py:295-322; find_projects_by_repository (:378-396) uses normalize_repository (:374-375), so two projects that record the same repository after normalisation are all returned and the tool refuses with invalid_argument until the caller names one."
+      "text": "dump_evidence is not in __all__ and has no production caller; only tests import it. find_projects_by_repository refuses an empty origin, compares repositories through normalize_repository (an alias of remote_key), and returns every matching project sorted by name and id, so two checkouts that record the same repository are both returned and the tool refuses with invalid_argument until the caller names one. The provider surface is reached through the structure data operations of the backend runtime."
     },
     {
       "id": "I7",

@@ -28,15 +28,18 @@
   "tests": [
     "tests/e2e/test_e2e_09_scalar_state.py",
     "tests/infrastructure/test_cf113_contributor_pagination.py",
+    "tests/infrastructure/test_scalar_view_read_default_silo_spelling.py",
     "tests/test_api_response_scrub.py",
+    "tests/test_api_routes.py",
     "tests/test_mcp_gateway.py",
+    "tests/test_s3_c18_scalar_drilldown.py",
     "tests/test_scalar_view_collapse_drilldown.py",
     "tests/test_scalar_view_items_live.py"
   ],
   "invariants": [
     {
       "id": "I1",
-      "text": "Page size is clamped to 1..50 and offset to at least 0."
+      "text": "Page size is clamped to 1..50 and offset to at least 0, with no upper limit on the offset."
     },
     {
       "id": "I2",

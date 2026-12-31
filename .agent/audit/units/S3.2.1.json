@@ -55,11 +55,11 @@
     },
     {
       "id": "I6",
-      "text": "retrieval_trace_models is pure data and one-way: it imports only domain.retrieval_tuning (CandidateSource) and domain.truth.labels (WardenLabel), never domain.recall, and tests/test_recall_trace_boundaries.py asserts both that import boundary and the serialized shape of RetrievalTrace and CandidateTrace. All trace types are frozen dataclasses except ScoringTrace, the mutable collector that scoring appends to."
+      "text": "retrieval_trace_models is pure data and one-way: from menhir it imports only domain.retrieval_tuning (CandidateSource) and domain.truth.labels (WardenLabel), never domain.recall. tests/test_recall_trace_boundaries.py asserts that domain.recall is not imported and pins the serialized shape of RetrievalTrace and CandidateTrace. Every trace type is frozen (FacetReaderUnavailableTrace by inheritance) except ScoringTrace, the mutable collector that scoring appends to; the lists and dicts inside the frozen types are copies but stay mutable."
     },
     {
       "id": "I7",
-      "text": "build_ranking_rows returns one RankingExplainRow per result, in result order, with a 1-based rank. rerank_logit is the logit from the rerank mapping, or None when the uuid is absent (past rerank_top_n or no rerank). role_logits and rationale are filled only when the frontier recorded a packet for that uuid. contributions, weights (one per contributing role, 1.0 when unconfigured) and ranking_score are filled only for a packet under a strategy other than reranker_only, where the combiner does not order results. combiner_rank, decision, reason and label are filled only when the frontier recorded a decision. Unfilled fields are empty, None or the empty string."
+      "text": "build_ranking_rows returns one RankingExplainRow per result, in result order, with a 1-based rank. rerank_logit is the logit from the rerank mapping, or None when the uuid is absent (past rerank_top_n or no rerank). role_logits and rationale are filled only when the frontier recorded a packet for that uuid. contributions, weights (one per contributing role, 1.0 when unconfigured) and ranking_score are filled only for a packet under a strategy other than reranker_only; under reranker_only the combiner may run for warden decisions but does not order results, so they stay empty. combiner_rank, decision, reason and label are filled only when the frontier recorded a decision. Unfilled fields are empty, None or the empty string."
     },
     {
       "id": "I8",

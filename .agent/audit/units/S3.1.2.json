@@ -46,7 +46,7 @@
     },
     {
       "id": "I2",
-      "text": "weighted_rrf_multi admits every fused hit as the single rank-affecting source VECTOR, while contributing_sources records the full set of lanes that produced the candidate. In recall active fusion, a pre-existing admission source (for example PENDING) is retained and FACET is added only to contributing_sources, which grants no floor exemption because scoring tests the admission source (src/menhir/services/scoring_service.py:97). A candidate whose admission source is FACET is floor-exempt (src/menhir/domain/retrieval_tuning.py:154-164)."
+      "text": "weighted_rrf_multi admits every fused hit as the single rank-affecting source VECTOR, while contributing_sources records the full set of lanes that produced the candidate. In recall active fusion a candidate keeps its earlier admission source and FACET is added only to contributing_sources, which grants no floor exemption: scoring_service excludes FACET from independent support. FACET is in FLOOR_EXEMPT_SOURCES, but recall never uses it as an admission source."
     },
     {
       "id": "I3",
@@ -54,7 +54,7 @@
     },
     {
       "id": "I4",
-      "text": "In recall integration, active-facet failure, zero facet weight, or no facet overlaps leaves the base ranking unchanged; exceptions are caught and base ranking is retained."
+      "text": "In recall integration, zero facet weight, no facet overlaps, an unavailable reader, or an exception outside _PROGRAMMING_ERRORS leaves the base ranking unchanged. _PROGRAMMING_ERRORS in the active lane are re-raised and end the recall. When facet hits exist, matched candidates take the fused score and unmatched ones keep their base score."
     },
     {
       "id": "I5",
@@ -62,7 +62,7 @@
     },
     {
       "id": "I6",
-      "text": "The facet reader runs one bounded Cypher over the whole pool and sets project only when all anchors agree (one distinct project); otherwise project is None. The query has no namespace filter (MATCH (n:Entity) WHERE n.uuid IN $uuids), so it relies on upstream admission of candidates (#1281)."
+      "text": "The facet reader runs one bounded Cypher over the pool. It applies the namespace scope, the withheld-entity and non-structural filters and the erase fence itself, reads at most 32 anchors and 64 symbols per memory, and has a 2 s timeout. It does not apply recall's own admission rules. project is set only when the anchors that name a project all name the same one and the anchor list was not cut; anchors without a project are ignored."
     }
   ],
   "audits": [

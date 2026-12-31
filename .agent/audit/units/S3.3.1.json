@@ -29,34 +29,34 @@
     "src/menhir/services/oracle_executor.py#OracleExecutor.evaluate"
   ],
   "tests": [
-    "tests/test_oracle_executor.py",
     "tests/domain/test_cf59_temporal_lens_vocabulary.py",
+    "tests/test_oracle_executor.py",
     "tests/test_oracle_live_inputs_579_566.py"
   ],
   "invariants": [
     {
       "id": "I1",
-      "text": "CandidateMemory is a frozen dataclass whose __post_init__ replaces metadata with MappingProxyType(dict(metadata)), so top-level writes through the handed-out mapping fail; the copy is shallow, so nested mutable values are shared. QueryContext is frozen with defaults intent=TemporalLens.CURRENT, as_of_time=None, as_of_world_only=False, repo/branch/project/namespace=None and files/symbols/tests=(). OracleResult requires oracle and probability and defaults to confidence=1.0, polarity=SUPPORT, target=RELEVANCE, directness=1.0, scope_match=1.0, source_family='semantic', note='', failed=False and log_odds=None; OracleResult.neutral(oracle, note='missing', failed=False) returns probability=0.5, confidence=0.0 and polarity=MISSING."
+      "text": "CandidateMemory is frozen and __post_init__ replaces metadata with MappingProxyType(deepcopy(dict(metadata))), so top-level writes through the mapping fail and nested values are not shared with the caller. QueryContext is frozen with defaults intent=TemporalLens.CURRENT, as_of_time=None, as_of_world_only=False, repo/branch/project/namespace=None, files/symbols/tests=() and temporal=None; its cached task_intents classifies the query text once per instance. OracleResult requires oracle and probability, defaults to confidence=1.0, polarity=SUPPORT, target=RELEVANCE, directness=1.0, scope_match=1.0, source_family='semantic', note='', failed=False, log_odds=None and historical_boost_eligible=True, and raises ValueError unless probability, confidence, directness and scope_match are finite reals in [0, 1]. OracleResult.neutral(oracle, *, note='missing', failed=False, source_family=None) returns probability=0.5, confidence=0.0, polarity=MISSING and source_family = the given family or the oracle name."
     },
     {
       "id": "I2",
-      "text": "TemporalLens is a StrEnum with CURRENT='current', HISTORICAL='historical' and ANY='any', the unchanged wire/storage strings. Because it is a StrEnum, str(member), f-string formatting and json.dumps all yield the value rather than 'TemporalLens.HISTORICAL', and equality with plain strings still works; QueryContext.intent is typed as plain str with no validation, so callers may pass either the enum or the bare string."
+      "text": "TemporalLens is a StrEnum with CURRENT='current', HISTORICAL='historical' and ANY='any', the unchanged wire/storage strings, so str(member), f-string formatting and json.dumps yield the value and equality with plain strings works. QueryContext.intent is typed as plain str, so callers may pass the enum or the bare string, but __post_init__ evaluates TemporalLens(intent) and raises ValueError for any other value."
     },
     {
       "id": "I3",
-      "text": "OracleExecutor defaults are max_concurrency=16, per_oracle_timeout_s=5.0, batch_timeout_s=10.0, prefetch=None and batch_oracles=[]. The constructor raises ValueError when oracles is empty or max_concurrency < 1, and builds the stable reduction priority _order from [*oracles, *batch_oracles] keyed by oracle.name, so batch oracles sort after per-candidate oracles."
+      "text": "OracleExecutor defaults are max_concurrency=16, per_oracle_timeout_s=5.0, batch_timeout_s=10.0, prefetch=None and batch_oracles=None (stored as an empty tuple). The constructor raises ValueError when oracles is empty, max_concurrency < 1, either timeout is not finite and positive, or two oracles (per-candidate and batch together) share a name. The reduction priority _order follows (*oracles, *batch_oracles) by name, so batch oracles sort after per-candidate oracles."
     },
     {
       "id": "I4",
-      "text": "evaluate returns {} immediately for an empty candidate list, before any prefetch call. When prefetch is set it is awaited once and its returned list replaces the candidates. Each per-candidate oracle runs via asyncio.to_thread under an asyncio.Semaphore(max_concurrency), wrapped in await_with_backoff_aware_timeout(per_oracle_timeout_s) from the watched openai_rate_limit module. A timeout degrades to OracleResult.neutral(note='timeout', failed=True) and any other exception to neutral(note='error: <ExceptionClassName>', failed=True), each logged as a warning; neither propagates. A prefetch exception is not caught inside the executor and does propagate to the caller."
+      "text": "evaluate returns {} for an empty candidate list before any prefetch call, and keeps the first row for a repeated candidate id. When prefetch is set it is awaited once and may enrich or drop requested candidates but not add ids; if none remain, evaluate returns {} before any oracle runs. An oracle accepted by is_inline_oracle (every default oracle) runs directly on the event loop with no thread, concurrency bound or timeout. Any other per-candidate oracle runs in a worker thread on its own candidate copy, under the per-call semaphore (max_concurrency) and a per-event-loop limit of 16, wrapped in await_with_backoff_aware_timeout(per_oracle_timeout_s); a worker that outlives its waiter keeps both slots until it finishes. A timeout degrades to a failed neutral result (note 'timeout') and any other exception, including a result of the wrong type or oracle name, to a failed neutral result (note 'error: <ExceptionClassName>'); each is logged as a warning and neither propagates. A prefetch exception does propagate to the caller."
     },
     {
       "id": "I5",
-      "text": "Batch oracles run once per evaluate call, after the per-candidate gather, gathered concurrently with no semaphore bound and wrapped in the same timeout helper at batch_timeout_s. On timeout or exception every candidate gets a failed neutral result (note 'timeout' or 'error: <ExceptionClassName>'); a candidate absent from the returned dict gets neutral(note='not scored') with failed=False. Ids returned by a batch oracle that are not in the candidate list are ignored because results are built by iterating the candidates."
+      "text": "Batch oracles run once per evaluate call, gathered concurrently with the per-candidate work; each takes one slot of the per-call semaphore, receives its own candidate copies, and is wrapped in the same timeout helper at batch_timeout_s. On timeout, exception or a return value that is not a Mapping, every candidate gets a failed neutral result (note 'timeout' or 'error: <ExceptionClassName>'). One invalid row gives only that candidate a failed neutral result (note 'invalid batch evidence'). A candidate absent from the mapping gets neutral(note='not scored') with failed=False. Ids that were not requested are ignored."
     },
     {
       "id": "I6",
-      "text": "Reduction is deterministic regardless of completion or input order: results are grouped by candidate id, each candidate list is sorted by _order.get(result.oracle, len(_order)), and the returned dict is re-keyed in sorted candidate-id order. KNOWN GAP (#1288): OracleTarget.SAFETY is defined in oracles.py but no src code uses OracleTarget.SAFETY, and comments in retrieval_oracles.py and oracle_combiner.py cite an EvidenceAnchorWarden that does not exist in src, so nothing here should be read as a warden enforcing provenance trust."
+      "text": "Reduction is deterministic regardless of completion or input order: results are grouped by candidate id, each candidate list is sorted by _order.get(result.oracle, len(_order)), and the returned dict is re-keyed in sorted candidate-id order. KNOWN GAP (#1288): OracleTarget.SAFETY is defined in oracles.py but no src code emits it."
     }
   ],
   "audits": [

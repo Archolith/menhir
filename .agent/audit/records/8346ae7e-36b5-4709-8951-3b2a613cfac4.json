@@ -1,0 +1,335 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "3607c9691d61a778b04559c1bd3f5313875e70db",
+        "path": "src/menhir/domain/artifacts.py"
+      },
+      {
+        "blob": "9c48a69fdca84c0318bb06e87eceacb448fecc68",
+        "path": "src/menhir/domain/oracle_combiner.py"
+      },
+      {
+        "blob": "2871d92b4c5e9ffec2db2062507329b2e08626f0",
+        "path": "src/menhir/domain/self_reinforcement.py"
+      },
+      {
+        "blob": "952bdf814019bea3b826b375828d3399709ee6d5",
+        "path": "src/menhir/domain/truth/admission_gate.py"
+      },
+      {
+        "blob": "4074f7c4224bd2597a2f8fab30efcdfc1aa85d8b",
+        "path": "src/menhir/domain/truth/kinds.py"
+      },
+      {
+        "blob": "9cb22787529a54cfed51e0794edf18e7e13ab19b",
+        "path": "src/menhir/domain/warden.py"
+      },
+      {
+        "blob": "543fe1d80eb91127bf969a0b6fae4eee285ea5e5",
+        "path": "src/menhir/infrastructure/artifact_repository.py"
+      },
+      {
+        "blob": "dce9b24586184e6c9201912b7e883ae3bfa188ce",
+        "path": "src/menhir/infrastructure/base/candidate_provenance.py"
+      },
+      {
+        "blob": "d92a0fd4cd62e5b3ad4486606d7ed4b85952d2bb",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "bc239013f7382fe8c4235274267c80498788495e",
+        "path": "src/menhir/services/recall_support.py"
+      },
+      {
+        "blob": "3aaa20d7becda8c265ee2d3188481e3f60a644db",
+        "path": "src/menhir/services/recall_support_frontier.py"
+      },
+      {
+        "blob": "40374d2ad1a4b7fa16d7b02f5288464f25e24a2e",
+        "path": "src/menhir/services/retrieval_oracles.py"
+      },
+      {
+        "blob": "0b9385979d123cb24c3b32b4ff7b818ecc17191e",
+        "path": "tests/domain/test_self_reinforcement.py"
+      },
+      {
+        "blob": "68ea73898766f698a30386579d8ebeb843191024",
+        "path": "tests/services/test_frontier_episode_source_guard.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/services/recall_support_frontier.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/domain/test_self_reinforcement.py tests/services/test_frontier_episode_source_guard.py [95 passed]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "c729ac8a88f70c973597e97281aedcbee97f122b5142e1ba2ccb98263c4f7587"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A01",
+      "finding_id": "cb359855-c5c0-4f00-bc49-97776a110654/F01",
+      "resolution_review_uuid": "8346ae7e-36b5-4709-8951-3b2a613cfac4",
+      "status": "resolved",
+      "summary": "Guards 1, 2, and 5 (has_external_anchor, is_synthetic_only, resolve_touch, durable_heat_allowed, within_meta_depth_budget) have zero production callers in src/ while docstrings falsely claim Warden and mutator enforcement (self_reinforcement.py:8-19,56-93)."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "cb359855-c5c0-4f00-bc49-97776a110654/F02",
+      "resolution_review_uuid": "8346ae7e-36b5-4709-8951-3b2a613cfac4",
+      "status": "resolved",
+      "summary": "Unverified caller-supplied episode source labels ('test','git','log','file','external','timestamp') bypass admission_gate (which only gates 'user'/'manual') and self-certify as ANCHOR_KINDS via evidence_kind_for_source, promoting 'test' to ContentRole.TEST on live IntentOracle (self_reinforcement.py:42-53, admission_gate.py:90-99)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "cb359855-c5c0-4f00-bc49-97776a110654/F03",
+      "resolution_review_uuid": "8346ae7e-36b5-4709-8951-3b2a613cfac4",
+      "status": "resolved",
+      "summary": "evidence_kind_for_source collapses structural 'project-scan' (0.9 confidence in utils.py:81-87) and un-overwritten Graphiti 'message' placeholders to 'agent_inference'; _attach_frontier_metadata passes blank '' producing synthetic 'agent_inference' (self_reinforcement.py:48-53, recall_support_frontier.py:300-302)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "cb359855-c5c0-4f00-bc49-97776a110654/F04",
+      "resolution_review_uuid": "8346ae7e-36b5-4709-8951-3b2a613cfac4",
+      "status": "resolved",
+      "summary": "has_external_anchor and is_synthetic_only lack .strip().lower() normalization while _attach_frontier_metadata feeds raw :Evidence.kind strings, and bare str inputs silently iterate characters (reproduced offline: has_external_anchor('user') == False); non-str crashes evidence_kind_for_source (self_reinforcement.py:48,56-68)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "cb359855-c5c0-4f00-bc49-97776a110654/F05",
+      "resolution_review_uuid": "8346ae7e-36b5-4709-8951-3b2a613cfac4",
+      "status": "resolved",
+      "summary": "Non-exhaustive partition lets 'graphiti' or unknown kinds alongside 'agent_inference' return is_synthetic_only=False and inflate EvidenceOracle directness/confidence from 0.4/0.5 to 0.7/0.7 (self_reinforcement.py:56-68, retrieval_oracles.py:238-243)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "cb359855-c5c0-4f00-bc49-97776a110654/F06",
+      "resolution_review_uuid": "8346ae7e-36b5-4709-8951-3b2a613cfac4",
+      "status": "resolved",
+      "summary": "resolve_touch and durable_heat_allowed lack case/whitespace normalization and classify blank outcome=''/'   ' as UNPRODUCTIVE instead of PENDING (reproduced offline: resolve_touch(outcome='') == TouchOutcome.UNPRODUCTIVE); within_meta_depth_budget accepts negative/bool/NaN (self_reinforcement.py:34-39,71-97)."
+    },
+    {
+      "audit": "A09",
+      "finding_id": "cb359855-c5c0-4f00-bc49-97776a110654/F07",
+      "resolution_review_uuid": "8346ae7e-36b5-4709-8951-3b2a613cfac4",
+      "status": "resolved",
+      "summary": "self_reinforcement.py duplicates EvidenceKindRegistry predicates against frozen legacy projections so EvidenceKindRegistry.with_definition extensions are silently ignored; docstrings omit manual/timestamp and cite nonexistent domain/belief_evidence.py and EvidenceAnchorWarden (#1288)."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "cb359855-c5c0-4f00-bc49-97776a110654/F08",
+      "resolution_review_uuid": "8346ae7e-36b5-4709-8951-3b2a613cfac4",
+      "status": "resolved",
+      "summary": "test_self_reinforcement.py covers only 3/8 ANCHOR_KINDS, 1/4 SELF_SOURCE_KINDS, 2/7 PRODUCTIVE_OUTCOMES, omits 'graphiti'/mixed/case/blank/bare-str/negative-depth cases, and has no parity test against DEFAULT_EVIDENCE_KIND_REGISTRY."
+    },
+    {
+      "audit": "A01",
+      "finding_id": "8346ae7e-36b5-4709-8951-3b2a613cfac4/F01",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The guards against self-reinforcement are not connected. has_external_anchor, is_synthetic_only, resolve_touch, durable_heat_allowed and within_meta_depth_budget have no caller in src. The module docstring says so."
+    },
+    {
+      "audit": "A13",
+      "finding_id": "8346ae7e-36b5-4709-8951-3b2a613cfac4/F02",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The memory policy says Guard 1 is enforced. .agent/memory-policy.md says it gates durable heat on a productive outcome. Nothing in src reads that check."
+    },
+    {
+      "audit": "A12",
+      "finding_id": "8346ae7e-36b5-4709-8951-3b2a613cfac4/F03",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The old source mapping still trusts any caller label. evidence_kind_for_source maps labels such as 'test' and 'git' to outside evidence, which recall stopped doing. Only tests call it, but a comment in recall_support_frontier.py still names it."
+    },
+    {
+      "audit": "A13",
+      "finding_id": "8346ae7e-36b5-4709-8951-3b2a613cfac4/F04",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. kinds.py names a module that does not exist. Two comments in domain/truth/kinds.py cite belief_evidence."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3.3-2026-12-30.md",
+  "method_version": 1,
+  "prior_review_uuid": "cb359855-c5c0-4f00-bc49-97776a110654",
+  "repository": "Archolith/menhir",
+  "review_uuid": "8346ae7e-36b5-4709-8951-3b2a613cfac4",
+  "reviewed_at": "2026-12-31T00:36:39Z",
+  "reviewed_commit": "92e6c6acbc5fc5ca64404b888a9c890b57aadf00",
+  "reviewer": "Claude Code (review-lane + orchestrator)",
+  "schema": 1,
+  "scope_notes": "Review of S3.3.7. The lane read the code at a4fa7b2ee; no source or test file has changed since. Finding detail is in the linked review.",
+  "supersedes_review_uuid": "cb359855-c5c0-4f00-bc49-97776a110654",
+  "unit": "S3.3.7",
+  "unknowns": [
+    "Whether source labels reach a log was not checked.",
+    "Unconfirmed (A14): Evidence kinds from artifacts might be taken on trust. Kinds stored on :Evidence nodes come from the caller's list and reach evidence_kinds without the check that episode sources get. The only effect found is a ranking preference for the TEST role. Whether artifact capture checks them first was not traced."
+  ],
+  "unwired_code": [
+    {
+      "disposition": "undecided",
+      "evidence": "Searched src and scripts: nothing calls it. .agent/archive/plans/menhir-r8-control-rails-plan.md describes the guard it was written for, and the module docstring says the guards are not enforced.",
+      "reachability": "UNWIRED",
+      "reason": "Depends on whether the self-reinforcement guards are still planned.",
+      "symbol": "src/menhir/domain/self_reinforcement.py#has_external_anchor"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Searched src and scripts: nothing calls it. .agent/archive/plans/menhir-r8-control-rails-plan.md describes the guard it was written for, and the module docstring says the guards are not enforced.",
+      "reachability": "UNWIRED",
+      "reason": "Depends on whether the self-reinforcement guards are still planned.",
+      "symbol": "src/menhir/domain/self_reinforcement.py#is_synthetic_only"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Searched src and scripts: nothing calls it. .agent/archive/plans/menhir-r8-control-rails-plan.md describes the guard it was written for, and the module docstring says the guards are not enforced.",
+      "reachability": "UNWIRED",
+      "reason": "Depends on whether the self-reinforcement guards are still planned.",
+      "symbol": "src/menhir/domain/self_reinforcement.py#resolve_touch"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Searched src and scripts: nothing calls it. .agent/archive/plans/menhir-r8-control-rails-plan.md describes the guard it was written for, and the module docstring says the guards are not enforced.",
+      "reachability": "UNWIRED",
+      "reason": "Depends on whether the self-reinforcement guards are still planned.",
+      "symbol": "src/menhir/domain/self_reinforcement.py#durable_heat_allowed"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Searched src and scripts: nothing calls it. .agent/archive/plans/menhir-r8-control-rails-plan.md describes the guard it was written for, and the module docstring says the guards are not enforced.",
+      "reachability": "UNWIRED",
+      "reason": "Depends on whether the self-reinforcement guards are still planned.",
+      "symbol": "src/menhir/domain/self_reinforcement.py#within_meta_depth_budget"
+    },
+    {
+      "disposition": "remove",
+      "evidence": "Recall uses episode_source_evidence_kind instead. Only tests call this function; recall_support_frontier.py names it in a comment.",
+      "reachability": "TEST_ONLY",
+      "reason": "It still trusts any caller label, which recall no longer does.",
+      "symbol": "src/menhir/domain/self_reinforcement.py#evidence_kind_for_source"
+    }
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F01, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F02, F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}

@@ -56,7 +56,8 @@
     "tests/test_artifact_tools.py",
     "tests/test_entity_profile.py",
     "tests/test_entity_profile_reads.py",
-    "tests/test_list_entities.py"
+    "tests/test_list_entities.py",
+    "tests/test_entity_profile_upcoming.py"
   ],
   "invariants": [
     {
@@ -65,7 +66,7 @@
     },
     {
       "id": "I2",
-      "text": "A profile read is repeated once when its entity changed meanwhile and marked state_incomplete when the entity changed during both, so a mixed read is never presented as complete. (src/menhir/services/entity_profile_service.py:361-418; src/menhir/services/entity_profile_service.py:478-485)"
+      "text": "The rows of the profiled entity (and its self tiers) are read before and after the fact, value and mention reads. If they differ the whole read is repeated once, and if they differ again the result is marked state_incomplete. A change to a fact, value or mention during the read that leaves the entity rows unchanged is not detected. (src/menhir/services/entity_profile_service.py:361-418; src/menhir/services/entity_profile_service.py:478-485)"
     },
     {
       "id": "I3",
@@ -73,11 +74,11 @@
     },
     {
       "id": "I4",
-      "text": "Recall attaches at most 3 profiles inside a 1.5 second budget with bounded concurrency; a failed or late profile is left out, the user is never profiled, and recall itself is unaffected. (src/menhir/services/recall_entity_profiles.py:33-40; src/menhir/services/recall_entity_profiles.py:116-168; src/menhir/services/recall_entity_profiles.py:171-227)"
+      "text": "Recall attaches at most 3 profiles inside a 1.5 second budget with bounded concurrency; a failed or late profile is left out, the user is never profiled, and recall itself is unaffected. Off by default (MENHIR_ENTITY_PROFILE_RECALL, which also needs MENHIR_ENTITY_TYPES=on). (src/menhir/services/recall_entity_profiles.py:33-40; src/menhir/services/recall_entity_profiles.py:116-168; src/menhir/services/recall_entity_profiles.py:171-227)"
     },
     {
       "id": "I5",
-      "text": "A past fact is called replaced only when it ended for a newer or contradicting fact that is visible and starts exactly when the old one ended, else it is only not current; two facts are in dispute only while both are live. (src/menhir/domain/entity_profile.py:206-211; src/menhir/domain/entity_profile.py:247-275; src/menhir/domain/entity_profile.py:345-367)"
+      "text": "A past fact is called replaced only when it ended for a newer or contradicting fact that is visible and starts exactly when the old one ended, else it is only not current; a fact that starts after now is listed as upcoming, never as current (#1911); a withdrawn fact whose stated end is still ahead stays current until that end by recall's date rule, unless it is recorded as ending by itself (#1918); two facts are in dispute only while neither is withdrawn or ended, so a fact held until its change date is never in dispute. (src/menhir/services/entity_profile_service.py:185-206; src/menhir/domain/entity_profile.py:209-234; src/menhir/domain/entity_profile.py:270-298; src/menhir/domain/entity_profile.py:301-401)"
     },
     {
       "id": "I6",

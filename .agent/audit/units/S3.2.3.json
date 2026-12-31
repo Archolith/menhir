@@ -25,30 +25,35 @@
     "src/menhir/services/recall_support_adjacency.py#RecallAdjacencyMixin._post_recall_updates"
   ],
   "tests": [
+    "tests/infrastructure/test_adjacency_read_uses_uuid_index_online.py",
     "tests/infrastructure/test_cf75_batched_recall_round_trips.py",
+    "tests/infrastructure/test_recall_write_scope.py",
     "tests/test_cf247_adjacency_edge_types.py",
-    "tests/test_issue_923_922_recall_degradation.py"
+    "tests/test_issue_923_922_recall_degradation.py",
+    "tests/test_s3_c7_adjacency_groundwork.py",
+    "tests/test_s3_r3_read_contracts.py",
+    "tests/test_recall_future_replacement.py"
   ],
   "invariants": [
     {
       "id": "I1",
-      "text": "_compute_adjacency reads graph_adapter.fetch_adjacency_pairs(eligible_uuids, namespace=namespace) in a worker thread. If the read raises, it logs, returns ({}, {}), and appends 'Graph adjacency unavailable; results were ranked without adjacency scores.' to degradation_notes when one is given (#923), so ranking without adjacency is not reported as a normal recall."
+      "text": "_compute_adjacency reads graph_adapter.fetch_adjacency_pairs(eligible_uuids, namespace=namespace) in a worker thread. If the read raises or returns something other than a list or tuple, it logs, returns ({}, {}), and appends 'Graph adjacency unavailable; results were ranked without adjacency scores.' to degradation_notes when one is given (#923), so ranking without adjacency is not reported as a normal recall."
     },
     {
       "id": "I2",
-      "text": "A malformed row is skipped and logged without losing the rest: a blank source or target, or a non-finite weight, raises inside the per-row try before that row changes any total. The weight is float(row weight or 1.0), so a missing, None or 0 weight counts as 1.0. Each endpoint that is in eligible_uuids gets the weight added; an endpoint outside it gets no score."
+      "text": "A malformed row is skipped and counted without losing the rest, with one warning per recall that gives the reason counts (not_a_row, missing_endpoint, self_loop, bad_weight) and no row data. Endpoints are stripped strings and equal endpoints are a self-loop. A None weight means 1.0; a bool, non-numeric, non-finite, zero or negative weight is bad_weight and its row is skipped. A row with a blank edge_uuid still ranks but is not indexed. Rows that are not CURRENT or UNKNOWN at the recall's captured time are dropped, uncounted; the role is read through fact_edge_temporal, so the link of a fact whose replacement starts later counts until that change (#1916). Each endpoint that is in eligible_uuids gets the weight added; an endpoint outside it gets no score."
     },
     {
       "id": "I3",
-      "text": "When its maximum is positive, the adjacency map is divided by that maximum, so no value exceeds 1; row weights are checked only for being finite, so negative weights can still give values of 0 or below. The map is empty when there are no scored rows. edge_index maps (min_uuid, max_uuid) to the edge uuids of every row that carries an edge_uuid, including rows with a non-eligible endpoint."
+      "text": "The adjacency map is divided by its maximum, so every value is in [0, 1] and the largest is 1; a value is never negative because non-positive weights are rejected. If a sum overflows, weights are first divided by the largest row weight. The map is empty when no row is kept. edge_index maps (min_uuid, max_uuid) to the edge uuids of every kept row that carries an edge_uuid."
     },
     {
       "id": "I4",
-      "text": "_post_recall_updates calls touch_retrieved_nodes with the result uuids and returns its count. It collects the edge uuids of the edge_index pairs whose two endpoints are both in the result set, de-duplicated in first-seen order, and ratchets them with a single increment_edge_weights call (CF-75), skipping the call when there are none. The ratchet itself, in the watched consolidation_queries_maintenance, adds 0.1 per call to a directed edge weight capped at 5.0. All three writes (touch, edge ratchet, rehydration) are scoped by the recall's namespace: with a namespace, only nodes in it are touched or rehydrated, and only edges with both endpoints in it that are either in it or unstamped legacy edges joining one silo are ratcheted; with None no namespace filter applies."
+      "text": "_post_recall_updates calls touch_retrieved_nodes with the result uuids and returns its count, or 0 without any call when there are no results. It collects the edge uuids of the edge_index pairs whose two endpoints are both in the result set, de-duplicated in first-seen order, and ratchets them with a single increment_edge_weights call (CF-75), skipping the call when there are none. Each step has its own error handling: a failure is logged and does not stop the next step, and cancellation propagates. The ratchet adds 0.1 per call to a directed edge weight and caps the result at 5.0. All three writes (touch, edge ratchet, rehydration) are scoped by the recall's namespace: with a namespace, only nodes in it are touched or rehydrated, and only edges with both endpoints in it that are either in it or unstamped legacy edges joining one silo are ratcheted; with None no namespace filter applies. The touch and the ratchet do not repeat the read's lifecycle and erase filters: they match existing rows only, create nothing and write no memory text, only access times and an edge weight."
     },
     {
       "id": "I5",
-      "text": "The adjacency read is unscoped when the namespace is None: the tenant predicate in the watched fetch_adjacency_pairs is a no-op for None. This is bounded because both endpoints of a returned edge must already be in the candidate uuid list, which the caller built from namespace-scoped candidates; the read takes no other node ids."
+      "text": "The adjacency read is unscoped when the namespace is None: the tenant predicate in the watched fetch_adjacency_pairs is a no-op for None. This is bounded because both endpoints of a returned edge must already be in the candidate uuid list, which the caller built from namespace-scoped candidates; the read takes no other node ids. With or without a namespace the read leaves out withheld, retired, CANDIDATE and GONE endpoints, withheld and retired edges, and anything under an erase marker or a running erase, and returns each edge once."
     },
     {
       "id": "I6",

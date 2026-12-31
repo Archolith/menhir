@@ -1,0 +1,311 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "303becc365aafd2fd04e16e1b9e7d69e71b5fac7",
+        "path": "src/menhir/cli/__init__.py"
+      },
+      {
+        "blob": "99c4e670d51cbb31ed1e5c19be1da1bb65df8220",
+        "path": "src/menhir/cli/beacon.py"
+      },
+      {
+        "blob": "98db464d89911661ef064fdc9be4d488616851bc",
+        "path": "src/menhir/infrastructure/graph_backend.py"
+      },
+      {
+        "blob": "544bc817d678f478476e4c00ad5353ccf78fa88a",
+        "path": "src/menhir/infrastructure/logging_config.py"
+      },
+      {
+        "blob": "3ee5de2f7073bac4a50854da52b9d0b0a8f4cbfd",
+        "path": "src/menhir/infrastructure/project_scanner_core.py"
+      },
+      {
+        "blob": "0a01f80099ff9e02ce29bbc2948003648714413c",
+        "path": "src/menhir/infrastructure/structure_queries.py"
+      },
+      {
+        "blob": "ac671b13d8c7342d41906b075f3a8bc6ce144b7f",
+        "path": "src/menhir/services/beacon_compat.py"
+      },
+      {
+        "blob": "bd364cbef27e1b5b7c213b080f2ef7fabf3f9d5b",
+        "path": "src/menhir/services/beacon_evidence.py"
+      },
+      {
+        "blob": "4d6fdefbf6c7ff4e9c04e3f07b8b08cd00c55c04",
+        "path": "src/menhir/services/beacon_generation.py"
+      },
+      {
+        "blob": "4cefbc1a36798d122eaf699af1d4bae62b591680",
+        "path": "src/menhir/services/beacon_publication.py"
+      },
+      {
+        "blob": "66a7cada92b8655f03ab329bb54480c5c22d7409",
+        "path": "tests/test_beacon_cli.py"
+      },
+      {
+        "blob": "0b7fd24bbafb332584188f1cd6903ee7edc24aa2",
+        "path": "tests/test_beacon_generation.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/cli/__init__.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_beacon_cli.py tests/test_beacon_generation.py [34 passed, 14 skipped]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "dd8a918236ef3d3eacefe1cdd83ef6927c763646d3789ea580b5ece841f1ebbe"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "39bb0261-da2a-4f4a-a3ec-8bc02c4597fb/F01",
+      "resolution_review_uuid": "dd6e8a0e-9886-4d75-8fd5-42b8abfc9ed9",
+      "status": "resolved",
+      "summary": "Empty-string expected_sha256='' with refresh=False passes bool(expected_sha256)!=refresh guard, runs 4 subprocesses and full scan, then crashes late in publish_manifest with PublicationError; S3.5.8 invariant I4 is factually contradicted (beacon_generation.py:85-88,120,125)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "39bb0261-da2a-4f4a-a3ec-8bc02c4597fb/F02",
+      "resolution_review_uuid": "dd6e8a0e-9886-4d75-8fd5-42b8abfc9ed9",
+      "status": "resolved",
+      "summary": "cli/beacon.py:77 calls Path(repo).resolve() before generate_beacon, defeating publish_manifest's symlink-root guard and silently resolving relative paths or empty --repo '' to cwd (cli/beacon.py:53-55,77)."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "39bb0261-da2a-4f4a-a3ec-8bc02c4597fb/F03",
+      "resolution_review_uuid": "dd6e8a0e-9886-4d75-8fd5-42b8abfc9ed9",
+      "status": "resolved",
+      "summary": "cli/beacon.py runs _reader() outside try/except and omits graph_driver_errors(), FalkorStoreBusy, ScanReadError, and ValueError from except clause, emitting raw tracebacks; finally: neo4j.close() can mask EXIT_REFUSED on FalkorDBLite save error (cli/beacon.py:32-45,78-95)."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "39bb0261-da2a-4f4a-a3ec-8bc02c4597fb/F04",
+      "resolution_review_uuid": "dd6e8a0e-9886-4d75-8fd5-42b8abfc9ed9",
+      "status": "resolved",
+      "summary": "generate_beacon leaks unwrapped BeaconCompatError and OSError despite BeaconGenerationError docstring and __all__ contract (beacon_generation.py:45,53-54,89-123)."
+    },
+    {
+      "audit": "A07",
+      "finding_id": "39bb0261-da2a-4f4a-a3ec-8bc02c4597fb/F05",
+      "resolution_review_uuid": "dd6e8a0e-9886-4d75-8fd5-42b8abfc9ed9",
+      "status": "resolved",
+      "summary": "Relative --beacon-python resolves against caller cwd during probe (cwd=None) but against cwd=repo_root during build/validate, risking FileNotFoundError or executing a repo-controlled interpreter (cli/beacon.py:56-61, beacon_generation.py:89,97-110)."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "39bb0261-da2a-4f4a-a3ec-8bc02c4597fb/F06",
+      "resolution_review_uuid": "dd6e8a0e-9886-4d75-8fd5-42b8abfc9ed9",
+      "status": "resolved",
+      "summary": "Scratch .beacon-evidence-*.json is orphaned on write failure in write_evidence_document and silently ignored on unlink OSError (except OSError: pass) (beacon_generation.py:95-107); expensive subprocesses/scans run before cheap preflight checks on target/expected_sha256 (A10)."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "39bb0261-da2a-4f4a-a3ec-8bc02c4597fb/F07",
+      "resolution_review_uuid": "dd6e8a0e-9886-4d75-8fd5-42b8abfc9ed9",
+      "status": "resolved",
+      "summary": "cli/beacon.py never calls configure_logging(), allowing scanner/driver warnings to break the single-line stderr refusal contract (cli/beacon.py:48-101)."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "39bb0261-da2a-4f4a-a3ec-8bc02c4597fb/F08",
+      "resolution_review_uuid": "dd6e8a0e-9886-4d75-8fd5-42b8abfc9ed9",
+      "status": "resolved",
+      "summary": "test_beacon_cli.py stubs _reader and generate_beacon (never testing --refresh/--expected-sha256, _reader/close errors, created=False, or root app); test_beacon_generation.py never tests real Neo4j/Falkor StructureGraphWriter and hard-fails fixture setup when MENHIR_TEST_BEACON_PYTHON is unset."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "dd6e8a0e-9886-4d75-8fd5-42b8abfc9ed9/F09",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A wrong --refresh choice is reported only after all the work is done. Whether the target exists is checked at publication, after the scan and the Beacon build."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "dd6e8a0e-9886-4d75-8fd5-42b8abfc9ed9/F10",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A refresh that changed nothing still prints 'refreshed'. Identical content is detected and not written, but the result does not say so."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "dd6e8a0e-9886-4d75-8fd5-42b8abfc9ed9/F11",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Exit code 2 means both a refusal and a wrong command line. The command-line library uses 2 for usage errors too."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "dd6e8a0e-9886-4d75-8fd5-42b8abfc9ed9/F12",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. An unexpected ValueError is shown as a normal refusal. The handler catches ValueError in general, so a bug inside the scan or build loses its traceback."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "dd6e8a0e-9886-4d75-8fd5-42b8abfc9ed9/F13",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Log lines can appear before the one-line refusal. configure_logging writes warnings to stderr and also creates log files."
+    },
+    {
+      "audit": "A13",
+      "finding_id": "dd6e8a0e-9886-4d75-8fd5-42b8abfc9ed9/F14",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The guide says at least one indexed document is required. Menhir does not check for one. Whether Beacon refuses was not checked."
+    },
+    {
+      "audit": "A12",
+      "finding_id": "dd6e8a0e-9886-4d75-8fd5-42b8abfc9ed9/F15",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The digest format rule is written twice. beacon_generation.py and beacon_publication.py each check for 64 lowercase hex characters."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "dd6e8a0e-9886-4d75-8fd5-42b8abfc9ed9/F16",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. No test opens a real database through this command. The command tests replace the reader, and the end-to-end tests run only when a Beacon interpreter is set, as CI does."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3.5-2026-12-30.md",
+  "method_version": 1,
+  "prior_review_uuid": "39bb0261-da2a-4f4a-a3ec-8bc02c4597fb",
+  "repository": "Archolith/menhir",
+  "review_uuid": "dd6e8a0e-9886-4d75-8fd5-42b8abfc9ed9",
+  "reviewed_at": "2026-12-31T05:21:45Z",
+  "reviewed_commit": "7830a0cc03f40ea5305df82013a86da3a0d09d23",
+  "reviewer": "Claude Code (review-lane + orchestrator)",
+  "schema": 1,
+  "scope_notes": "Review of S3.5.8. The lane read the code at f36fc1285. Since then only the fixes from this audit (PRs #1906, #1909, #1912, #1913, #1915, #1917, #1918) changed source; the orchestrator reviewed those changes. Finding detail is in the linked review.",
+  "supersedes_review_uuid": "39bb0261-da2a-4f4a-a3ec-8bc02c4597fb",
+  "unit": "S3.5.8",
+  "unknowns": [
+    "Beacon runs its own git in the checkout; whether it hardens those calls is outside this repository."
+  ],
+  "unwired_code": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F10, F12, F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}

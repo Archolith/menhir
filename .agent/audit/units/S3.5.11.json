@@ -24,32 +24,34 @@
     "tests/test_recall_secret_guard.py",
     "tests/test_inferred_self_recall.py",
     "tests/test_recall_deterministic_ties_1161.py",
-    "tests/test_cf247_adjacency_edge_types.py"
+    "tests/test_cf247_adjacency_edge_types.py",
+    "tests/test_recall_future_replacement.py",
+    "tests/infrastructure/test_future_replacement_backend_parity.py"
   ],
   "invariants": [
     {
       "id": "I1",
-      "text": "src/menhir/services/recall_pipeline_run.py: run_recall delegates to _run_recall with the owned task list (148), scrubs the result off the event loop via asyncio.to_thread(scrub_recall_result, result) (150), and in its finally block cancels every unfinished owned lane task and drains them with asyncio.gather(..., return_exceptions=True) (151-158)."
+      "text": "run_recall in recall_pipeline_run.py passes _run_recall a list that collects its background lane tasks, scrubs the result off the event loop with asyncio.to_thread(scrub_recall_result, result), and in its finally block cancels every unfinished task and drains them with asyncio.gather(..., return_exceptions=True). The source-memory task is on that list from the moment it is created, so a cancelled or failed recall does not leave it running."
     },
     {
       "id": "I2",
-      "text": "src/menhir/services/recall_pipeline_run.py: an explicit limit above MAX_EXPLICIT_RECALL_RESULTS is clamped to that cap and reported in limit_note (199-201), and the no-candidate paths return a RecallResult with candidates_evaluated=0 and nodes_touched=0 and no results (1551-1606)."
+      "text": "An explicit limit above MAX_EXPLICIT_RECALL_RESULTS is clamped to that cap and reported in limit_note. The no-candidate path returns a RecallResult with candidates_evaluated=0, nodes_touched=0 and no results. When the temporal fence removes every candidate there is no early return and no note of its own, and candidates_evaluated counts what is left after the fence."
     },
     {
       "id": "I3",
-      "text": "src/menhir/services/recall_policies.py: _build_temporal_facts groups rows by node_uuid (233-237), orders them by content then created_at descending (243-244), caps each node at five facts (248-249), skips INVALID_BOUNDS/NOT_YET_KNOWN/NOT_YET_VALID roles (252-253), EXPIRED_WORLD under a world-only cutoff (254-255) and HISTORICAL unless include_invalidated is set (256-257), and maps the remaining roles to the temporal_role labels (258-264)."
+      "text": "_build_temporal_facts in recall_policies.py groups rows by node_uuid, orders them by content and then created_at descending with unknown times last, and returns at most _FACT_SLOTS = 5 facts per node. It skips INVALID_BOUNDS, NOT_YET_KNOWN and NOT_YET_VALID roles, and EXPIRED_WORLD under a world-only cutoff. HISTORICAL rows are skipped unless include_invalidated is set or replaced_last is on; replaced_last puts up to DEFAULT_REPLACED_FACTS = 2 of them, each worded differently from the others and from the facts shown, into slots that are left free. A withdrawn fact whose stated start is before its end and whose end is after both the clock and the date asked about is read without its withdrawal, so it stays current until that end, unless ended_by_reason is own_end (#1916). The other roles map to the temporal_role labels, including 'future', and 'ended' in place of 'expired_world' when ended is set."
     },
     {
       "id": "I4",
-      "text": "src/menhir/services/recall_policies.py: label_and_collapse_self_tiers returns the input list untouched when neither self uuid is present (307-310), labels the anchored item 'anchored' (312-313), and drops an inferred fact only when its token set matches an anchored fact by equality or Jaccard above 0.8 (293-296), marking that anchored fact corroborated (329-332)."
+      "text": "label_and_collapse_self_tiers in recall_policies.py returns the input list untouched when neither self uuid is present, labels the anchored item 'anchored', and drops an inferred fact when its token set equals an anchored fact's or their Jaccard similarity is above 0.8, marking that anchored fact corroborated. Facts that state different values never match, however much text they share (#1908). With replaced_apart, a superseded or not yet started fact never matches one that holds now (#1917)."
     },
     {
       "id": "I5",
-      "text": "src/menhir/services/recall_same_slot_evidence.py: SameSlotEvidence.newer returns an empty tuple when no newer unfolded evidence exists (34-36), runs the injected verify callback at most once through asyncio.to_thread (37-52), logs a warning and keeps the verdict advisory when that check raises (53-54), and returns None while no verification result exists (55-56)."
+      "text": "SameSlotEvidence.newer in recall_same_slot_evidence.py returns an empty tuple when no newer unfolded evidence exists, runs the injected verify callback at most once through asyncio.to_thread, logs a warning and keeps the verdict advisory when that check raises, and returns None while no verification result exists."
     },
     {
       "id": "I6",
-      "text": "src/menhir/domain/recall.py: ADJACENCY_EDGE_TYPES is exactly ('RELATES_TO', 'MENTIONS') (74) and adjacency_edge_pattern joins the module global at call time (77-90), so a swapped ruling reaches the emitted pattern."
+      "text": "ADJACENCY_EDGE_TYPES in domain/recall.py is exactly ('RELATES_TO', 'MENTIONS') and adjacency_edge_pattern reads the module global at call time, so a swapped ruling reaches the emitted pattern."
     }
   ],
   "audits": [

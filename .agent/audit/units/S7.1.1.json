@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S7.1.1",
   "title": "Graph drivers (Neo4j, FalkorDBLite, Falkor atomic writes)",
-  "responsibility": "Neo4j and FalkorDBLite driver behaviour: Neo4j retry, mutation window and ownership revocation; the embedded Falkor store lock, namespace fence locks and unlinked-twin cleanup; and the Falkor atomic write composer. Owns src/menhir/infrastructure/neo4j.py, falkor.py and falkor_atomic.py. It also owns src/menhir/infrastructure/graph_telemetry.py. It also owns the FalkorDB instant encoding and the shared saga mutation timeout (falkor_instant.py and saga_timeout.py).",
+  "responsibility": "Neo4j and FalkorDBLite driver behaviour: Neo4j retry, mutation window and ownership revocation; the embedded Falkor store lock, namespace fence locks and unlinked-twin cleanup; and the Falkor atomic write composer. Owns src/menhir/infrastructure/neo4j.py, falkor.py and falkor_atomic.py. It also owns src/menhir/infrastructure/graph_telemetry.py. It also owns the FalkorDB instant encoding and the shared saga mutation timeout (falkor_instant.py and saga_timeout.py). It also owns the embedded FalkorDB write log (falkor_write_log.py) and the refusal of Neo4j servers older than 2026.11 (neo4j_version.py).",
   "parent": "S7.1",
   "risk": "high",
   "owns": [
@@ -12,7 +12,9 @@
     "src/menhir/infrastructure/graph_write_plan.py",
     "src/menhir/infrastructure/graph_telemetry.py",
     "src/menhir/infrastructure/falkor_instant.py",
-    "src/menhir/infrastructure/saga_timeout.py"
+    "src/menhir/infrastructure/saga_timeout.py",
+    "src/menhir/infrastructure/falkor_write_log.py",
+    "src/menhir/infrastructure/neo4j_version.py"
   ],
   "watches": [
     "src/menhir/infrastructure/erasure_fence.py",
@@ -29,7 +31,15 @@
     "src/menhir/infrastructure/falkor.py#FalkorLiteRepository",
     "src/menhir/infrastructure/falkor.py#NamespaceFenceLocks",
     "src/menhir/infrastructure/falkor_atomic.py#compose_atomic_write",
-    "src/menhir/infrastructure/falkor_atomic.py#FalkorWritePlan"
+    "src/menhir/infrastructure/falkor_atomic.py#FalkorWritePlan",
+    "src/menhir/infrastructure/falkor_write_log.py#copy_log",
+    "src/menhir/infrastructure/falkor_write_log.py#prepare_open",
+    "src/menhir/infrastructure/falkor_write_log.py#retire_after_shutdown",
+    "src/menhir/infrastructure/falkor_write_log.py#start_log",
+    "src/menhir/infrastructure/falkor_write_log.py#stop_leftover",
+    "src/menhir/infrastructure/neo4j_version.py#check_server_agent",
+    "src/menhir/infrastructure/neo4j_version.py#guard_connections",
+    "src/menhir/infrastructure/neo4j_version.py#guard_connections_async"
   ],
   "tests": [
     "tests/test_neo4j_mutation_budget.py",
@@ -40,7 +50,11 @@
     "tests/infrastructure/test_graph_write_plan.py",
     "tests/infrastructure/test_falkor_decay_delete_command.py",
     "tests/infrastructure/test_structure_adopt_online.py",
-    "tests/test_candidate_write.py"
+    "tests/test_candidate_write.py",
+    "tests/infrastructure/test_falkor_write_log.py",
+    "tests/infrastructure/test_falkor_write_log_copy_live.py",
+    "tests/infrastructure/test_falkor_write_log_live.py",
+    "tests/infrastructure/test_neo4j_version_refusal.py"
   ],
   "invariants": [
     {
@@ -82,6 +96,22 @@
     {
       "id": "I10",
       "text": "src/menhir/infrastructure/falkor_atomic.py: compose_atomic_write (264-356) re-asks every snapshot first and proves an empty snapshot still empty (295-329), wraps each step in an inner CALL, and ends with the RETURN size(range(0,0,CASE WHEN guard THEN 1 ELSE 0 END)) AS committed postcondition (353-355); _DeferredRows (102-116) raises on inspection."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/infrastructure/falkor_write_log.py: prepare_open starts the server from the log only when the marker file exists, the RDB beside it exists and check_log_manifest finds a manifest whose base and incremental files are present and whose base files are not empty; a log without a marker is deleted and the RDB is used; every other case raises and changes no file."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/infrastructure/falkor_write_log.py: the marker is written durably and only after the server reported the log build ok with the log enabled (start_log), and copy_log writes it last. retire_after_shutdown removes marker then log only when the final save succeeded and changed the RDB; in any doubt both stay and the next open recovers from them."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/infrastructure/falkor_write_log.py: stop_leftover shuts a dead owner's server down with SAVE and without FORCE, never kills it, leaves a server of another store alone, and raises without touching a store file when the server cannot be stopped or its state is unknown."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/infrastructure/neo4j_version.py: every connection of every Neo4j driver Menhir creates is checked against MIN_NEO4J_VERSION (2026.11) from its handshake before any statement is sent; an older or unreadable version closes the connection and raises Neo4jServerTooOld, and a driver without the private connection opener raises instead of running unguarded."
     }
   ],
   "audits": [
