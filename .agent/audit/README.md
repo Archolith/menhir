@@ -313,6 +313,9 @@ Every entry has all five fields:
   report. Validation rejects a superseding A01 record that omits the field.
 - The report lists all entries under `Unwired code`, with the A01 state, so a
   stale review is visible.
+- When the entries make up a feature rather than a stray helper, also add it to
+  "Unwired features" in [`default-off-features.md`](../default-off-features.md).
+  Unwired features are always documented, whether or not they are kept.
 - An entry is not a finding. If the unwired code is a problem, file a normal
   finding as well. Nothing is removed based on this field alone.
 

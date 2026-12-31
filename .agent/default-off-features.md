@@ -14,6 +14,8 @@ flag is set (or a bench lift verdict flips the default). Enabling any of these i
 
 **Maintenance.** When a new default-off feature ships, add a row. When one is activated by default
 (flag flips to `True` or the gate is removed), move it to the "Activated" section with the date.
+A feature with no supported way to turn it on goes in "Unwired features" instead, in the same PR that
+adds, finds or unwires it (owner rule, 2026-12-31).
 
 ---
 
@@ -42,6 +44,26 @@ than experiments and are not listed.
 | Hiding a memory whose value was replaced, on a "now" question | `HIDE_REPLACED_MEMORIES` in `src/menhir/domain/scalar_view_suppression.py` (a constant, no env) | off since 2026-12-24 by owner decision, which reverses the default kept in #568; kept until a reader test decides whether to delete it | #1672 |
 | Automatic deletion (TTL sweep, decay, orphan episodes) | `auto_delete_mode` / `MENHIR_AUTO_DELETE_MODE` | `off`; `propose` records `delete_proposal` rows; `on` deletes | — |
 
+## Unwired features
+
+Code that is built and tested, but that no setting, MCP tool, REST request or CLI command can turn on.
+Being listed here is not a plan to remove it. Before removing or wiring in any of these, ask the owner.
+
+This list comes from the section 3 (recall) audit, finished 2026-12-30. Other sections are added as their
+audits confirm entries. Small unused helpers are not listed here: they are in the `unwired_code` field of
+each unit's audit record, and `python -m scripts.section_audit report --format markdown` lists them all.
+Paths are under `src/menhir/`.
+
+| Feature | Where | What it would do | What is missing | Status |
+|---|---|---|---|---|
+| Facet candidates and facet shadow | `domain/facets.py`, `domain/facet_candidate_source.py`, `domain/facet_derivation.py`, `infrastructure/facet_graph_reader.py`, `services/hybrid_retrieval.py`; `enable_facet_candidates` and `enable_facet_shadow` in `domain/retrieval_tuning.py` | Finds and ranks memories by shared attributes such as file, symbol, project or operation | `Settings.retrieval_tuning()` never sets either option, so only Python code that passes its own `RetrievalTuningConfig` can use it (tests) | Kept, owner decision 2026-12-31. Not measured for a default (#348) |
+| Retrieval exhaustion guard | `domain/exhaustion.py`, `ExhaustionWarden` in `domain/warden.py` | Lowers a memory that is recalled again and again in a session with no progress | Per-session retrieval counters do not exist | Undecided (#1289) |
+| Self-reinforcement guards | `domain/self_reinforcement.py` (`resolve_touch`, `durable_heat_allowed`, `has_external_anchor`, `is_synthetic_only`, `within_meta_depth_budget`) | Stops recall from strengthening a memory only because it was recalled, or because agents repeated it | Nothing calls the guards. Other parts of the module are in use | Undecided |
+| Evidence oracle | `EvidenceOracle` in `services/retrieval_oracles.py` | Scores how well a memory's source is anchored outside the agent | Left out of the default oracles on purpose, and its family has zero weight | Kept as a diagnostic |
+| Date filters for facts | `matches_query`, `is_valid_at`, `was_known_at` in `domain/temporal.py` | Keeps only facts true, or known, at a given date | Recall uses its own date rules instead | Undecided |
+| World-time ordering and labels | `order_by_world_time`, `world_time_key`, `format_temporal_provenance` in `domain/temporal.py` | Orders facts by when they happened and shows happened and learned dates separately | No caller; depends on the timeline plan | Undecided |
+| Fact-level candidate lookup | `fetch_candidate_fact_edges` in `infrastructure/memory_queries_provenance.py` | Returns each fact's own id, so context could pick single facts rather than whole entities | The context composition plan it belongs to is archived | Undecided |
+
 ## Decisions from the #168 campaign (#169 to #173)
 
 What was decided for each option, and what it is now. "Then" links to the decision comment. Where the two
@@ -66,7 +88,7 @@ differ, the later change won.
 | **#171: candidate sources** | | |
 | Source memories | [2026-10-20](https://github.com/Archolith/menhir/issues/168#issuecomment-6297672034): on | Always on since 2026-10-27 |
 | Content vector, BM25 hybrid, fact edges | [2026-10-20](https://github.com/Archolith/menhir/issues/168#issuecomment-6297672034): opt-in | Removed 2026-10-27 |
-| Facet candidates and facet shadow | [2026-10-20](https://github.com/Archolith/menhir/issues/168#issuecomment-6297672034): opt-in | Off. No environment variable: per-request tuning only (`enable_facet_candidates`, `enable_facet_shadow`) |
+| Facet candidates and facet shadow | [2026-10-20](https://github.com/Archolith/menhir/issues/168#issuecomment-6297672034): opt-in | Off and unwired; kept by owner decision 2026-12-31. See "Unwired features" |
 | **#172: ranking and presentation** | | |
 | Oracle ranking (weight 0.25) | [2026-10-20](https://github.com/Archolith/menhir/issues/168#issuecomment-6296289985): always on (#346) | Sets the order only when the reranker is off or unavailable, since 2026-11-25 (#981, `MENHIR_RECALL_RANKING_STRATEGY=reranker_only`) |
 | Intent lens | [2026-10-20](https://github.com/Archolith/menhir/issues/168#issuecomment-6296289985): always on (#346) | Always on |
