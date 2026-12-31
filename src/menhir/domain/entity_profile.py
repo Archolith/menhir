@@ -19,7 +19,7 @@ from menhir.domain.assertion_operations import sets_value
 from menhir.domain.profile_relations import Relation
 from menhir.domain.scalar_changes import EntityValues, SlotChanges, ValueChange
 from menhir.domain.scalar_state_fold import AMBIGUOUS_ANCHOR
-from menhir.domain.temporal import parse_iso8601
+from menhir.domain.temporal import RecallTemporalContext, holds_until_change, parse_iso8601
 from menhir.domain.typed_assertion import normalize_scalar, slot_of
 
 MAX_FACTS = 200
@@ -225,13 +225,13 @@ def _holds_until_change(
 ) -> bool:
     """True for a fact already replaced in the store by one that only starts later.
 
-    Graphiti sets ``expired_at`` when it learns of the replacement, even when the change is
-    dated ahead, so the old fact is still true until its ``invalid_at``.
+    Recall's date rule. It needs no recorded reason: ``ended_by_*`` is off by default and never
+    written on FalkorDB. A fact with no readable start also holds when its replacement is proven.
     """
-    if kind != "replaced" or invalid_dt is None or invalid_dt <= now:
-        return False
-    valid_dt = parse_iso8601(_opt_text(row.get("valid_at")))
-    return valid_dt is None or valid_dt < invalid_dt
+    if holds_until_change(row, RecallTemporalContext.capture(now=now)):
+        return True
+    undated = parse_iso8601(_opt_text(row.get("valid_at"))) is None
+    return kind == "replaced" and undated and invalid_dt is not None and invalid_dt > now
 
 
 def fact_from_row(
