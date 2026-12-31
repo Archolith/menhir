@@ -271,7 +271,7 @@ async def test_recall_excludes_view_whose_durable_provenance_is_not_live(
     ],
     ids=["non-fact", "operator", "noncurrent", "retired", "provenance-mismatch"],
 )
-async def test_recall_view_contract_is_fail_closed_even_with_superseded_opt_in(
+async def test_recall_view_contract_is_fail_closed(
     stub_graphiti_client, stub_memory_graph_adapter, override
 ) -> None:
     _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
@@ -288,7 +288,7 @@ async def test_recall_view_contract_is_fail_closed_even_with_superseded_opt_in(
     stub_memory_graph_adapter.candidate_metadata[0].update(view_meta)
     svc = _build_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
 
-    result = await svc.recall("test query", include_superseded=True)
+    result = await svc.recall("test query")
 
     assert [row.uuid for row in result.results] == ["entity-2"]
 

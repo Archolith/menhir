@@ -201,8 +201,7 @@ class ScoredMemory:
     # None on the old path and for ADMITted items. Always a WardenLabel value when set.
     warden_label: WardenLabel | None = None
     temporal_facts: tuple[TemporalFact, ...] = ()
-    # True only for a superseded View version (view_current=false) surfaced via
-    # include_superseded — the "clearly labeled" flag for historical/provenance/debug recall.
+    # True for a View version that is no longer current. Recall leaves those out, so it is normally False.
     is_superseded_view: bool = False
     # Claim shape identifier: present only for counter-View surfaces, used in dedup to avoid
     # collapsing distinct view kinds against each other. Rank-inert (display/dedup only).

@@ -129,8 +129,7 @@ The read-side echo of "confidence is a gate, never a stored score":
 
 - `CANDIDATE` scope is **never** recalled — approval promotes it; no score can surface it.
 - `SESSION` scope is excluded by default; inclusion is an explicit caller decision.
-- Superseded View versions are excluded by default; `include_superseded` is a provenance/debug
-  affordance that labels them.
+- Superseded View versions are always left out; no recall option brings them back.
 - Namespace membership is filtered defensively even after the search already scoped it.
 - Write-side receipts (`view_audit_*`, `source_confidence`) stay **out of the surface, the
   embedding, and the scorer**. The scorer reads similarity, adjacency, recency, prominence,

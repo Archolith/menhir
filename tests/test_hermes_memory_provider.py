@@ -218,7 +218,6 @@ class HermesMenhirProviderTests(unittest.TestCase):
         self.assertEqual(result["authority_layer"][0]["value"], 7)
         self.assertNotIn("namespace", opener.calls[0][2])
         self.assertEqual(opener.calls[0][0].get_header("X-menhir-client-name"), "hermes")
-        self.assertFalse(opener.calls[0][2]["include_superseded"])
 
     def test_a_changed_value_reaches_the_agent_with_its_dates(self):
         self._init()
