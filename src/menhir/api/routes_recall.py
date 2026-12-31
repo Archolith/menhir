@@ -77,7 +77,6 @@ async def recall(request: Request, body: RecallRequest) -> RecallResponse:
             preset=body.preset,
             limit=body.limit,
             include_session=body.include_session,
-            include_superseded=body.include_superseded,
             include_invalidated=body.include_invalidated,
             namespace=resolved_namespace,
             **recall_kwargs,

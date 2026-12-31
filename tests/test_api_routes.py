@@ -236,7 +236,7 @@ class TestRecall:
         assert data["results"][0]["temporal_facts"] == []
         fake_backend.recall.assert_awaited_once_with(
             "test query", preset="knowledge", limit=10, include_session=True,
-            include_superseded=False, include_invalidated=False, namespace=None,
+            include_invalidated=False, namespace=None,
         )
 
     def test_recall_can_request_historical_source_time_evidence(self, client, fake_backend):
@@ -460,7 +460,7 @@ class TestRecall:
         assert resp.status_code == 200
         fake_backend.recall.assert_awaited_once_with(
             "test", preset="recent", limit=5, limit_is_explicit=True, include_session=True,
-            include_superseded=False, include_invalidated=False, namespace=None,
+            include_invalidated=False, namespace=None,
         )
 
     def test_recall_invalid_preset_returns_422(self, client, fake_backend):

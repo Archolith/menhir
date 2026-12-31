@@ -38,7 +38,7 @@
     },
     {
       "id": "I2",
-      "text": "Facade defaults: preset KNOWLEDGE, limit 10, limit_is_explicit False, candidate_k 50, include_session False, include_invalidated False, include_superseded False, trace False, update_access True. These differ from the context builder (which passes include_session and include_invalidated True) and from the MCP tools' own defaults, so a caller that omits them gets the narrowest recall."
+      "text": "Facade defaults: preset KNOWLEDGE, limit 10, limit_is_explicit False, candidate_k 50, include_session False, include_invalidated False, trace False, update_access True. These differ from the context builder (which passes include_session and include_invalidated True) and from the MCP tools' own defaults, so a caller that omits them gets the narrowest recall."
     },
     {
       "id": "I3",

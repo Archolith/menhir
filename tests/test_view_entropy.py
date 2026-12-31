@@ -281,13 +281,13 @@ async def test_trace_view_reachability_none_without_views(
 async def test_trace_view_reachability_ignores_superseded_views(
     stub_graphiti_client, stub_memory_graph_adapter
 ) -> None:
-    """A stale View version surfaced via include_superseded must not count as reached."""
+    """A stale View version must not count as reached."""
     _setup(
         stub_graphiti_client, stub_memory_graph_adapter,
         view_meta=_counter_view_meta(current=False),
     )
     svc = _service(stub_graphiti_client, stub_memory_graph_adapter)
 
-    result = await svc.recall("test query", trace=True, include_superseded=True)
+    result = await svc.recall("test query", trace=True)
 
     assert result.trace.view_reachability is None

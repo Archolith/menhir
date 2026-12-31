@@ -613,9 +613,7 @@ async def test_an_ordinary_working_session(stack, tmp_path) -> None:
         f"importers={sorted(importers)} testers={ctx.get('tested_by')}",
     )
 
-    r_hist = await a.recall(
-        "refund approval threshold history", include_superseded=True
-    )
+    r_hist = await a.recall("refund approval threshold history")
     hist_text = _text_of(r_hist)
     hist_ok = "500" in hist_text
     report.check("historical $500 fact", hist_ok, f"$500 recoverable={hist_ok}")

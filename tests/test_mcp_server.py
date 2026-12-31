@@ -389,7 +389,6 @@ class StubRecallService:
         file_context_project=None,
         namespace=None,
         include_invalidated=False,
-        include_superseded=False,
         trace=False,
     ):
         from menhir.domain.recall import RecallResult, ScoredMemory

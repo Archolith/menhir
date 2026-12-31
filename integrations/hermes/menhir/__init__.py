@@ -498,8 +498,7 @@ class MenhirMemoryProvider(MemoryProvider):
                 if type(limit) is not int or not 1 <= limit <= 15:
                     return json.dumps({"error": "limit must be an integer from 1 to 15"})
                 payload = {"query": query.strip(), "preset": "knowledge", "limit": limit,
-                           "include_session": True, "include_superseded": False,
-                           "include_invalidated": False}
+                           "include_session": True, "include_invalidated": False}
                 response = self._post("/recall", payload)
                 results = response.get("results", [])
                 if not isinstance(results, list):

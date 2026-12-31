@@ -108,7 +108,7 @@ def test_scored_memory_has_required_fields() -> None:
     # Optional additions beyond the required core:
     #   warden_label       — frontier warden-gate FLAG label (None on live path without warden)
     #   temporal_facts     — rung1a bi-temporal facts attached post-rank (empty list by default)
-    #   is_superseded_view — True only for a superseded View version surfaced via include_superseded
+    #   is_superseded_view — True for a View version that is no longer current
     #   view_kind          — counter-View claim-shape id; used in dedup to keep distinct view kinds
     #                        from collapsing (rank-inert; display/dedup only)
     #   stale_anchor_info  — Hook Center stale-anchor labeling metadata (None when not evaluated;

@@ -25,10 +25,6 @@ class RecallRequest(BaseModel):
     # A cold-start evaluator only found the fix by reading this comment. Pass false to see
     # promoted knowledge only.
     include_session: bool = True
-    # Whether to include superseded View versions (view_current=false) — stale state kept for
-    # history/provenance. Default false so they never compete with current state; set true for
-    # historical/provenance/debug recall, where results carry is_superseded_view=true.
-    include_superseded: bool = False
     # Whether source-time evidence may include expired/superseded relationship beliefs.
     # This enriches returned memories with history; it does not add invalidated candidates.
     include_invalidated: bool = False
@@ -97,7 +93,7 @@ class RecallMemory(BaseModel):
     retrieval_score: float | None = None
     retrieval_score_kind: str = "graphiti_rrf"
     relevance_basis: str = "rank_score_threshold_not_similarity"
-    # True only for a superseded View surfaced via include_superseded (the "clearly labeled" flag).
+    # True for a View that is no longer current. Recall leaves those out, so this is normally false.
     is_superseded_view: bool = False
     # True for the deterministically-injected current scalar_state View: the authoritative CURRENT
     # value for a surfaced slot (Phase 4a.4/4c). The consumer leads its answer with this.

@@ -207,7 +207,6 @@ async def _run_recall(
     candidate_k: int = 50,
     include_session: bool = False,
     session_id: str | None = None,
-    include_superseded: bool = False,
     file_context: str | None = None,
     file_context_project: str | None = None,
     namespace: str | None = None,

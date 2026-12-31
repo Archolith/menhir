@@ -470,7 +470,7 @@ def _name_markers(mem: ScoredMemory) -> list[str]:
     """What the entry says about the memory in brackets, right after its name."""
     # Build verdict markers: append inline after name when features that produce
     # them are active. Markers only activate when their gates are on (warden_label
-    # needs enable_warden_gate; is_superseded_view needs include_superseded).
+    # needs enable_warden_gate; recall leaves out superseded Views).
     markers = []
     lifecycle_note = memory_lifecycle_note(
         status=mem.status, artifact_status=mem.artifact_status, superseded_by=mem.superseded_by,
