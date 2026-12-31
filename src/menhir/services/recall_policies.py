@@ -60,6 +60,7 @@ from menhir.domain.temporal import (
     RecallTemporalContext, TemporalRole, is_current_belief, iso8601_sort_key, parse_iso8601,
     temporal_fact_metadata, temporal_role,
 )
+from menhir.domain.value_change import compared_words, states_different_value
 from menhir.services.scheduler_protocols import LifecycleServiceProtocol
 from menhir.services.scoring_service import (
     GRAPHITI_RRF_DUAL_METHOD_MAX,
@@ -340,7 +341,8 @@ def label_and_collapse_self_tiers(
     """Label the two self entities by tier and collapse cross-tier duplicate facts.
 
     An inferred fact is dropped only when a near-duplicate anchored fact is visible on the
-    anchored item of the same result, which is then marked ``corroborated``. With ``replaced_apart``
+    anchored item of the same result, which is then marked ``corroborated``. Facts that state
+    different values are not duplicates, however long the text they share (#1908). With ``replaced_apart``
     (#1672) a replaced fact is never a duplicate of one that still holds, however alike they read
     ("has 20 coins", "has 37 coins"). Recall-time only.
     """
@@ -364,7 +366,10 @@ def label_and_collapse_self_tiers(
         tokens = _tier_fact_tokens(tf.fact)
         hits = [
             i for i, a in enumerate(anchored_tokens)
-            if _tier_facts_match(tokens, a) and not (replaced_apart and (
+            if _tier_facts_match(tokens, a)
+            and not states_different_value(
+                compared_words(tf.fact), compared_words(anchored_facts[i].fact))
+            and not (replaced_apart and (
                 (anchored_facts[i].temporal_role == "superseded_belief") != (tf.temporal_role == "superseded_belief")))
         ]
         if not hits:
