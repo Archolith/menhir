@@ -46,15 +46,15 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "A replacement is named only when exactly one readable current View and one latest setter answer for the value and no other current View disagrees. (src/menhir/infrastructure/replaced_value_cypher.py:49-112)"
+      "text": "A replacement is named only when the slot has exactly one current View, that View is readable, and one latest setter answers for the value. A second current View blocks the label even when it agrees. (src/menhir/infrastructure/replaced_value_cypher.py:49-112)"
     },
     {
       "id": "I2",
-      "text": "A line that also states the new value gets no change label, and a text over 2,000 characters is never marked. (src/menhir/services/replaced_value_match.py:80; src/menhir/services/replaced_value_match.py:232-240; src/menhir/services/replaced_value_match.py:496-515)"
+      "text": "A line that also states the new value gets no change label, and a text over 2,000 characters is never marked; a source message that holds the user's quote of three or more words is labelled in both cases. (src/menhir/services/replaced_value_match.py:80; src/menhir/services/replaced_value_match.py:232-240; src/menhir/services/replaced_value_match.py:496-515)"
     },
     {
       "id": "I3",
-      "text": "A label needs a later and different value, and a counted value replaces nothing; at most 3 changes are labelled on one line. (src/menhir/services/value_change_labels.py:137-145; src/menhir/services/value_change_labels.py:231-241; src/menhir/domain/value_change.py:16)"
+      "text": "A label needs a later and different value, and a counted value replaces nothing; at most 3 changes are labelled in one recall. (src/menhir/services/value_change_labels.py:137-145; src/menhir/services/value_change_labels.py:231-241; src/menhir/domain/value_change.py:16)"
     },
     {
       "id": "I4",
@@ -66,7 +66,7 @@
     },
     {
       "id": "I6",
-      "text": "A memory mentioned by more than 25 episodes, such as the user's own entity, is never traced to a source message, which also bounds the read. (src/menhir/infrastructure/typed_assertion_change_reads.py:42; src/menhir/infrastructure/typed_assertion_change_reads.py:161-185)"
+      "text": "A memory with more than 25 episode mentions, readable or not, such as the user's own entity, is never traced to a source message, which also bounds the read. (src/menhir/infrastructure/typed_assertion_change_reads.py:42; src/menhir/infrastructure/typed_assertion_change_reads.py:161-185)"
     }
   ],
   "audits": [

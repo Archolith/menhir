@@ -60,7 +60,7 @@
     },
     {
       "id": "I2",
-      "text": "Suppression requires the same resolved subject, an exact slot match, a grounded evidence tier, exactly one view_current View, and a strictly older fact with a different value."
+      "text": "Suppression requires the same resolved subject, an exact slot match, an evidence tier of agent, trusted_tool, manual or user, exactly one view_current View, and a strictly older fact with a different value."
     },
     {
       "id": "I3",
@@ -68,15 +68,15 @@
     },
     {
       "id": "I4",
-      "text": "The authority decision is pure and side-effect-free: it computes a decision from materialised inputs and does not touch recall or storage."
+      "text": "The authority decision is pure and side-effect-free: it computes a decision from complete, materialised inputs and does not touch recall or storage."
     },
     {
       "id": "I5",
-      "text": "The authority value is the value in effect now: an assertion whose valid_at is after now (activation_pending) never acts as the latest value."
+      "text": "The authority value is the value in effect now: an assertion whose valid_at is after now (activation_pending) never acts as the latest value. The database reads enforce this; the pure decision trusts them."
     },
     {
       "id": "I6",
-      "text": "Queries with an as-of date or a history cue stay advisory even when they also contain a current cue, because those are matched first (src/menhir/domain/temporal_intent.py:99-120). Future wording has no cue of its own: a future question that contains a current cue is treated as a current-state query."
+      "text": "Queries with an as-of date or a history cue stay advisory even when they also contain a current cue, because those are matched first (src/menhir/domain/temporal_intent.py:112-123), wherever in the question they stand. Future wording has no cue of its own: a future question that contains a current cue is treated as a current-state query."
     },
     {
       "id": "I7",
@@ -88,7 +88,7 @@
     },
     {
       "id": "I9",
-      "text": "Suppression is provenance-linked and text-checked: a candidate is dropped solely when its source (the episode that mentions it, or the user turn that episode was projected from) holds a superseded predecessor whose slot has a current View, and the candidate's own text states that replaced value and names the slot's topic and has no other topic word than the slot, that value and a one-clause original quote use, and no number outside the value and slot (is_replaced_value_memory). Recall does not run this step while HIDE_REPLACED_MEMORIES is off (#1672), so nothing is dropped. An unmarked row stays advisory; rows for absent candidates are ignored."
+      "text": "Suppression is provenance-linked and text-checked: a candidate is dropped solely when its source (the episode that mentions it, or the user turn that episode was projected from) holds a superseded predecessor whose slot has a current View, and the candidate's own text states that replaced value and names the slot's topic and has no other topic word than the slot, that value and a one-clause original quote use, and no number outside the value and slot (is_replaced_value_memory). Recall does not run this step while HIDE_REPLACED_MEMORIES is off (#1672), so nothing is dropped; the report-only 'menhir retire judge' command uses the same reads and marks. An unmarked row stays advisory; rows for absent candidates are ignored."
     },
     {
       "id": "I10",
