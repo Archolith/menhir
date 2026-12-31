@@ -49,9 +49,9 @@ than experiments and are not listed.
 Code that is built and tested, but that no setting, MCP tool, REST request or CLI command can turn on.
 Being listed here is not a plan to remove it. Before removing or wiring in any of these, ask the owner.
 
-This list comes from the section 3 (recall) audit, finished 2026-12-30. Other sections are added as their
-audits confirm entries. Small unused helpers are not listed here: they are in the `unwired_code` field of
-each unit's audit record, and `python -m scripts.section_audit report --format markdown` lists them all.
+This list comes from the section 3 (recall) audit, finished 2026-12-30, and the section 2 audit,
+2026-12-31. Other sections are added as their audits confirm entries. Small unused helpers are not
+listed here: they are in the `unwired_code` field of each unit's audit record, and `python -m scripts.section_audit report --format markdown` lists them all.
 Paths are under `src/menhir/`.
 
 | Feature | Where | What it would do | What is missing | Status |
@@ -63,6 +63,8 @@ Paths are under `src/menhir/`.
 | Date filters for facts | `matches_query`, `is_valid_at`, `was_known_at` in `domain/temporal.py` | Keeps only facts true, or known, at a given date | Recall uses its own date rules instead | Undecided |
 | World-time ordering and labels | `order_by_world_time`, `world_time_key`, `format_temporal_provenance` in `domain/temporal.py` | Orders facts by when they happened and shows happened and learned dates separately | No caller; depends on the timeline plan | Undecided |
 | Fact-level candidate lookup | `fetch_candidate_fact_edges` in `infrastructure/memory_queries_provenance.py` | Returns each fact's own id, so context could pick single facts rather than whole entities | The context composition plan it belongs to is archived | Undecided |
+| Scalar proposer and reviewer | `services/typed_scalar_proposer_reviewer.py` | One model call names the facts, and two more check each one against the source, so samples no longer fail to agree only because they chose different names | Only `scripts/probe_scalar_proposer_reviewer.py` uses it; the scheduler still takes three independent samples | Experiment only; using it needs its own migration plan |
+| Projections | `domain/projection.py`, `extensions.py`, `services/projection_reconciliation.py`, `services/scalar_projection_definition.py`, `services/scalar_projection_reconciliation.py`, `infrastructure/scalar_projection_materializer.py` | Rebuilds stored Views from their evidence through a shared work queue | Menhir registers no projection workers itself, not even for its own scalar projection. Only a host program that passes extensions or worker registrations in Python can run one | Experimental host interface (#576) |
 
 ## Decisions from the #168 campaign (#169 to #173)
 
