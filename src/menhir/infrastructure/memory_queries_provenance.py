@@ -348,7 +348,7 @@ class MemoryProvenanceMixin(MemoryQueryBase):
         predicates = ["n.uuid IS NOT NULL"]
         if kind is not None:
             predicates.append("n.entity_kind = $entity_kind")
-            params["entity_kind"] = kind
+            params["entity_kind"] = kind.lower()  # ingest stores kinds in lowercase
         # The cursor carries only the previous page's last uuid; the anchor row is resolved to its
         # own sort key in a separate query, so the cursor never has to carry the name (names are
         # scrubbed text). An anchor that vanished or may no longer be served matches no row, which
