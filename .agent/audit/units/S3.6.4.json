@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S3.6.4",
   "title": "Replaced-value matching and change labels",
-  "responsibility": "Tell a reader that a recalled value is out of date: match a recalled statement to the scalar View that replaced it, label changed values (\"was X until a date\") on recall and profile results, and move the current value ahead of the old one. Annotates and orders results; This unit never removes a line.",
+  "responsibility": "Tell a reader that a recalled value is out of date: match a recalled statement to the scalar View that replaced it, label changed values (\"was X until a date\") on recall and profile results, and move the current value ahead of the old one. Annotates and orders results; this unit never removes a line.",
   "parent": "S3.6",
   "risk": "high",
   "owns": [

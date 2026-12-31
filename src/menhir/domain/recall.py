@@ -266,9 +266,9 @@ class NewerApproximateValue:
 
 @dataclass(frozen=True)
 class ScalarAuthorityVerdict:
-    """Structured current/expired/as-of authority, distinct from ranked memory candidates."""
+    """Structured current/expired/as-of/history authority, distinct from ranked memory candidates."""
 
-    kind: str  # current | expired | as_of
+    kind: str  # current | expired | as_of | history
     status: str  # leads | advisory
     subject_uuid: str
     attribute: str

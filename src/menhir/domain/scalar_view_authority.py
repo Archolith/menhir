@@ -1,7 +1,6 @@
 """How a question relates to a scalar value over time, and which evidence tiers let a View lead.
 
-:class:`QueryIntent` names the relation (current state, history, previous value, comparison,
-ambiguous). :func:`authority_query_intent` maps a question to it with the deterministic temporal lens.
+:class:`QueryIntent` names the relation (current state, previous value, comparison, ambiguous). :func:`authority_query_intent` maps a question to it with the deterministic temporal lens.
 :data:`FOUNDATION_TIERS` lists the evidence tiers on which a current ``scalar_state`` View may lead
 recall as the authoritative current verdict. Pure and side-effect free.
 """
@@ -38,7 +37,6 @@ class QueryIntent(str, Enum):
     """How the user's question relates to a slot's value over time."""
 
     CURRENT_STATE = "current_state"   # "How many coins do I own now?"
-    HISTORY = "history"               # "How many coins have I owned over time?"
     PREVIOUS_VALUE = "previous_value" # "How many coins did I used to own?"
     COMPARISON = "comparison"         # "Do I own more coins than last year?"
     AMBIGUOUS = "ambiguous"           # intent could not be resolved

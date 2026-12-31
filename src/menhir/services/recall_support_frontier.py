@@ -58,7 +58,7 @@ async def _record_frontier_failure(query: str, namespace: str | None) -> None:
 
 
 class RecallFrontierMixin:
-    """Facet pass, frontier application/metadata, and authority suppression planning."""
+    """Facet pass and frontier application/metadata."""
 
     async def _run_facet_pass(
         self,

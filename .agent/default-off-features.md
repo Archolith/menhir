@@ -245,11 +245,11 @@ Not yet measured (non-blocking, #345): AMA stale-before-current and answer-level
 
 ### Graduated to default-on 2026-10-23: scalar View authority (inert until the scalar lane is on)
 
-Hiding an older fact, the part described below as "may suppress", was turned off on 2026-12-24 and deleted on 2026-12-31 (#1672, ADR 0025). A View still leads or advises.
+It could also hide an older fact until that part was turned off on 2026-12-24 and deleted on 2026-12-31 (#1672, ADR 0025). A View still leads or advises.
 
 | Feature | Flag / env | Gate location | Evidence | Source plan |
 |---|---|---|---|---|
-| Scalar View authority (a current scalar_state View may suppress an older overlapping graph fact, only when all six authority gates pass) | `personal_memory_scalar_view_authority_enabled` / `MENHIR_PERSONAL_MEMORY_SCALAR_VIEW_AUTHORITY_ENABLED` (retired 2026-10-27: always on with the #168 freeze; opt out with `MENHIR_PERSONAL_MEMORY_SCALAR_STATE_ENABLED=false`) | `scalar_view_authority_effective` in `config/authority_gates.py`: applied only while `personal_memory_scalar_state_enabled` is on (default on). Observation dedup is on by default; collapse and echo-drop were removed (2026-10-27, 2026-10-28) | canonical +0.795 lift on the frozen LME panel (scalar roadmap 2026-08-07); E2E-17 and E2E-18 cover authority on and the opt-out | `menhir-scalar-default-enablement-plan.md` (owner decision 2026-10-23, #168; `menhir-agent-memory-writer-plan-2026-10-23` P1b) |
+| Scalar View authority (a current scalar_state View leads recall as the current value, or is shown as advisory) | `personal_memory_scalar_view_authority_enabled` / `MENHIR_PERSONAL_MEMORY_SCALAR_VIEW_AUTHORITY_ENABLED` (retired 2026-10-27: always on with the #168 freeze; opt out with `MENHIR_PERSONAL_MEMORY_SCALAR_STATE_ENABLED=false`) | `scalar_view_authority_effective` in `config/authority_gates.py`: applied only while `personal_memory_scalar_state_enabled` is on (default on). Observation dedup is on by default; collapse and echo-drop were removed (2026-10-27, 2026-10-28) | canonical +0.795 lift on the frozen LME panel (scalar roadmap 2026-08-07); E2E-17 and E2E-18 cover authority on and the opt-out | `menhir-scalar-default-enablement-plan.md` (owner decision 2026-10-23, #168; `menhir-agent-memory-writer-plan-2026-10-23` P1b) |
 
 ### Graduated to default-on 2026-10-20: Warden gate with the contradiction guard
 

@@ -632,9 +632,9 @@ async def _run_recall(
     # scalar_scope preserves the existing single-spelling reads and winner preference (#1183, #1360).
     if service.scalar_view_authority_enabled or service.scalar_history_enabled:
         _t = perf_counter()
-        # Phase 4b instrumentation: the additive authority path emits its own recall_audit events
-        # (the legacy suppression path's events cover only suppression). One `authority_annotation`
-        # event per injected slot records whether it LEADS or stays ADVISORY and the basis
+        # Phase 4b instrumentation: the additive authority path emits its own recall_audit events.
+        # One `authority_annotation` event per injected slot
+        # records whether it LEADS or stays ADVISORY and the basis
         # (tier vs user-FOUNDS) -- so a MEASURE run can compute the wrongful-authority rate (a
         # `leads` with no user foundation) and confirm the lane fired. No-op when the toggle is off.
         from menhir.infrastructure.audit_trail import RECALL as _authority_audit
@@ -726,7 +726,7 @@ async def _run_recall(
                     if _subj and subject_display:
                         obs_subject_displays.setdefault(_subj, subject_display)
                     # History-only mode deliberately collects the matched slot but does not inject
-                    # the raw observation or run scalar-state authority/suppression work.
+                    # the raw observation or run scalar-state authority work.
                     if not service.scalar_view_authority_enabled:
                         continue
                     if aid in obs_dedup_skip:

@@ -29,7 +29,7 @@ _SNAKE_RE = re.compile(r"[a-z][a-z0-9_]{0,63}")
 _KINDS: frozenset[str] = frozenset({"as_of", "expiry", "current"})
 _STAGES: frozenset[str] = frozenset({"authority", "observation"})
 _INTENTS: frozenset[str] = frozenset({
-    "current_state", "history", "previous_value", "comparison", "ambiguous",
+    "current_state", "previous_value", "comparison", "ambiguous",
 })
 _REASONS: frozenset[str] = frozenset({
     "no_anchor", "ambiguous_anchor", "delta_on_range", "routine_only", "not_countable",

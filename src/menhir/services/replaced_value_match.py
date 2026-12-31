@@ -1,6 +1,6 @@
 """Does a recalled memory say nothing but the outdated value of a slot? (#568, #1253)
 
-The suppression read links a memory to an outdated typed assertion through a shared source message.
+The replaced-value read links a memory to an outdated typed assertion through a shared source message.
 A message names many things, so that link alone does not show that the memory is about the value.
 These checks read the memory's own text. They can only keep a memory: a word that neither the
 slot, its old value nor a one-clause quote accounts for is taken as something else it says, and so is
