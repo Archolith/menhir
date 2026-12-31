@@ -108,9 +108,42 @@ def test_jaccard_exactly_point_eight_is_not_a_match():
 
 def test_jaccard_above_point_eight_is_a_match():
     # 5 shared of 6 = 0.833 > 0.8 -> collapsed.
-    anchored, inferred = _collapse(["a1 b2 c3 d4 e5"], ["a1 b2 c3 d4 e5 f6"])
+    anchored, inferred = _collapse(
+        ["alpha beta gamma delta epsilon"], ["alpha beta gamma delta epsilon zeta"])
     assert inferred.temporal_facts == ()
     assert anchored.temporal_facts[0].corroborated is True
+
+
+@pytest.mark.parametrize(("anchored_fact", "inferred_fact"), [
+    ("user has a dentist appointment with Dr. Lee in Austin on March 3 at 9",
+     "The user has a dentist appointment with Dr. Lee in Austin on March 4 at 9"),
+    ("user paid 1200 dollars rent for the apartment on Main Street in Austin last month",
+     "The user paid 1500 dollars rent for the apartment on Main Street in Austin last month"),
+    ("user is allergic to peanuts and carries an epinephrine pen in his bag every day",
+     "The user is not allergic to peanuts and carries an epinephrine pen in his bag every day"),
+    ("user is moving with his family from Austin to Denver at the end of next summer",
+     "The user is moving with his family from Denver to Austin at the end of next summer"),
+])
+def test_long_facts_with_different_values_are_both_kept(anchored_fact, inferred_fact):
+    """One changed value in a long fact is below the word-overlap limit (#1908)."""
+    anchored, inferred = _collapse([anchored_fact], [inferred_fact])
+    assert [tf.fact for tf in inferred.temporal_facts] == [inferred_fact]
+    assert anchored.temporal_facts[0].corroborated is False
+
+
+def test_long_fact_repeated_with_extra_detail_still_collapses():
+    anchored, inferred = _collapse(
+        ["user is allergic to peanuts and carries an epinephrine pen in his bag"],
+        ["The user is allergic to peanuts and always carries an epinephrine pen in his bag."])
+    assert inferred.temporal_facts == ()
+    assert anchored.temporal_facts[0].corroborated is True
+
+
+def test_a_repeat_corroborates_only_the_anchored_fact_with_the_same_value():
+    stem = "user paid {} dollars rent for the apartment on Main Street in Austin last month"
+    anchored, inferred = _collapse([stem.format(1200), stem.format(1500)], ["The " + stem.format(1500)])
+    assert inferred.temporal_facts == ()
+    assert [tf.corroborated for tf in anchored.temporal_facts] == [False, True]
 
 
 def test_none_and_blank_facts_never_match():
