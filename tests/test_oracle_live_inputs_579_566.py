@@ -394,6 +394,34 @@ def test_edge_temporal_projection_invariants_respect_350_safety() -> None:
 
 
 @pytest.mark.unit
+def test_edge_projection_for_a_past_date_reads_replaced_facts() -> None:
+    mixed = {
+        "total": 2, "active": 1, "expired": 1,
+        "valid_ats": ["2026-06-01T00:00:00Z"], "invalid_ats": ["2026-08-01T00:00:00Z"],
+        "all_valid_ats": ["2025-01-01T00:00:00Z", "2026-06-01T00:00:00Z"],
+        "all_invalid_ats": ["2026-06-01T00:00:00Z", "2026-08-01T00:00:00Z"],
+    }
+    assert derive_edge_temporal_projection(mixed) == {
+        "valid_at": "2026-06-01T00:00:00Z", "invalid_at": "2026-08-01T00:00:00Z",
+    }
+    assert derive_edge_temporal_projection(mixed, include_replaced=True) == {
+        "valid_at": "2025-01-01T00:00:00Z", "invalid_at": "2026-08-01T00:00:00Z",
+    }
+
+    # A fact without a start or an end leaves that bound open instead of using the active edge's.
+    unknown = {**mixed, "all_valid_ats": [], "all_invalid_ats": []}
+    assert derive_edge_temporal_projection(unknown, include_replaced=True) == {}
+
+    # Nothing was replaced: the active edges are all the edges.
+    only_active = {"total": 1, "active": 1, "expired": 0, "valid_ats": ["2026-06-01T00:00:00Z"]}
+    assert derive_edge_temporal_projection(only_active, include_replaced=True) == {
+        "valid_at": "2026-06-01T00:00:00Z",
+    }
+    all_replaced = {"total": 2, "active": 0, "expired": 2}
+    assert derive_edge_temporal_projection(all_replaced, include_replaced=True) == {"all_facts_expired": True}
+
+
+@pytest.mark.unit
 def test_fetch_candidate_provenance_projects_fact_temporal_dynamically() -> None:
     class _FakeNeo4j:
         def __init__(self) -> None:

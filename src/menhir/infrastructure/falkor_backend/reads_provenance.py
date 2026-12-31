@@ -240,6 +240,18 @@ class ReadsProvenanceMixin:
                             AND all(e IN _active_fe WHERE e.invalid_at IS NOT NULL)
                        THEN [e IN _active_fe | e.invalid_at]
                        ELSE []
+                     END,
+                     all_valid_ats: CASE
+                       WHEN size(_active_fe) > 0 AND size(_active_fe) < size(_fe) AND size(_fe) <= 64
+                            AND all(e IN _fe WHERE e.valid_at IS NOT NULL)
+                       THEN [e IN _fe | e.valid_at]
+                       ELSE []
+                     END,
+                     all_invalid_ats: CASE
+                       WHEN size(_active_fe) > 0 AND size(_active_fe) < size(_fe) AND size(_fe) <= 64
+                            AND all(e IN _fe WHERE e.invalid_at IS NOT NULL)
+                       THEN [e IN _fe | e.invalid_at]
+                       ELSE []
                      END
                    } AS fact_temporal
         """
