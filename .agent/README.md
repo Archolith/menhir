@@ -53,8 +53,9 @@ Start with one file:
 - open design questions, weak spots, roadmap-ish ideas -> `memory-backlog.md`
 - live TODO on the shipped system (bugs, ops, deferred features) -> `post-v1-todo.md`
 - known edge cases and testing gaps, by severity -> `edge-case-testing.md`
-- shipped-but-default-off features (what's built but not live) -> `default-off-features.md`
+- shipped-but-default-off features (what's built but not live), and unwired ones -> `default-off-features.md`
 - turning off a default, and what its stored data does -> `../docs/default-features.md`
+- **changing audited code while a section audit is under way?** -> `audit/README.md`, "Pull requests during an active audit"
 - what was run before the 0.3.0 release, and what was not -> `../docs/release-evidence.md`
 - conflict-resolution history and suppression-recording semantics -> `conflict-resolution-history-proposal.md`
 - exploring new View shapes (design exploration, not settled) -> `memory-view-kinds-frontier-transfer.md`
