@@ -166,14 +166,14 @@ def _fact_labels(
 ) -> dict[str, set[str]]:
     """``label -> episodes`` for one person's current fact rows (X OF the user only).
 
-    Facts are classified current/past first (ended and past facts are ignored), then turned into
+    Facts are classified current/past first (ended, past and not-yet-started facts are ignored), then turned into
     relations from the person's side. A relation is kept only when it points at the user's self
     entity AND the person holds the role; where the user is the holder it is dropped.
     """
     if not rows:
         return {}
     self_uuids = _self_uuids_for(namespace)
-    current, _past = classify_facts(
+    current, _upcoming, _past = classify_facts(
         rows, now=_utc_now(), visible_by_uuid={str(row.get("uuid") or ""): row for row in rows}
     )
     relations = build_fact_relations(
