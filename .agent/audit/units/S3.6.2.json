@@ -37,9 +37,12 @@
     "tests/test_assertion_operations_fail_closed.py",
     "tests/test_authority_requires_lane.py",
     "tests/test_counting_recall_authority_only.py",
+    "tests/test_history_intent_current_advisory.py",
     "tests/test_issue_923_922_recall_degradation.py",
+    "tests/test_s3_f1f2_enum_and_timestamp_fixes.py",
     "tests/test_scalar_view_freshness.py",
-    "tests/test_stale_lead_demotion.py"
+    "tests/test_stale_lead_demotion.py",
+    "tests/test_past_period_current_advisory.py"
   ],
   "invariants": [
     {
@@ -48,15 +51,15 @@
     },
     {
       "id": "I2",
-      "text": "Only a same-slot occurrence strictly newer than the verdict's valid_at demotes it; a missing or unparseable time never demotes."
+      "text": "In the same-slot check, only an occurrence or approximate statement strictly newer than the verdict's valid_at, and not after the time asked about, demotes it; a missing, date-only or unparseable time never demotes, and a newer one whose source cannot be verified makes the verdict advisory."
     },
     {
       "id": "I3",
-      "text": "A counted View never leads, and a previous-value intent never lets the current View lead."
+      "text": "A counted View never leads, and a previous-value intent never lets the current View lead. Nor does it lead a question that asks_about_past_period recognises as being about a named past period, even when the value has not changed since (#1945); the value is then advisory. An expiry verdict can still lead such a question."
     },
     {
       "id": "I4",
-      "text": "The lane commits in two stages: a failure restores the pre-lane candidates and authority layer, leaves recall otherwise unchanged and adds a note."
+      "text": "The lane commits in two stages: a failure restores the pre-lane candidates and authority layer, leaves recall otherwise unchanged and adds a note. A read that fails inside a stage only makes that verdict advisory or absent, without a note, and audit events already written stay."
     },
     {
       "id": "I5",

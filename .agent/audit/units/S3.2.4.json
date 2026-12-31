@@ -21,12 +21,14 @@
     "src/menhir/domain/stale_lead.py#attribute_nouns"
   ],
   "tests": [
+    "tests/infrastructure/test_s3_r7_newer_evidence_contract.py",
+    "tests/test_s3_c16_recall_facade.py",
     "tests/test_stale_lead_demotion.py"
   ],
   "invariants": [
     {
       "id": "I1",
-      "text": "attribute_nouns lowercases the attribute and splits it on runs of non-alphanumerics. A token longer than 3 characters that ends in 's' but not 'ss' loses the trailing 's' (a crude singular), and tokens of 3 or more characters that are not in the generic set (count, total, number, num, owned, own, owns, current, amount, value, the, and, for, per, with) are kept. None or empty gives an empty set."
+      "text": "attribute_nouns lowercases the attribute and splits it on runs of non-alphanumerics. A token longer than 3 characters that ends in 's' but not 'ss' loses the trailing 's' (a crude singular: stories gives storie, status gives statu). A token is kept when it has 3 or more characters or is exactly 'tv', and is not in the generic set (count, total, number, num, owned, own, owns, current, amount, value, the, and, for, per, with). None or empty gives an empty set."
     },
     {
       "id": "I2",
@@ -34,15 +36,15 @@
     },
     {
       "id": "I3",
-      "text": "Enforced in the watched recall_pipeline_run (_newer_related): only value_kind in DEMOTABLE_VALUE_KINDS (just 'count') is checked, and with service.stale_lead_demotion false or no 'after' time the lead stands unchanged. For a count it reads newer_subject_assertions (same value kind, valid_at after the lead's, and at or before 'before' when given) and keeps only attributes for which related_attributes(lead attribute, other) is true; the lead stands only when that list is empty."
+      "text": "Enforced in the watched recall_pipeline_run (_newer_related): only value_kind in DEMOTABLE_VALUE_KINDS (just 'count') is checked, and the check is always on in production (the service switch has no setting). It reads one RelatedEvidencePage per (subjects, value kind, before) through newer_subject_assertions and reuses it for every lead of that subject. The page holds the newest effective time per attribute (per occurrence family and object under count_match) for visible, not superseded, same-scope assertions clear of erase markers, with a listed value-claim operation, plus counting occurrences only when counting is enabled. Times after 'before' are left out; 'before' is the recall's captured now, or the as-of date at the as-of site. The lead stands only when no related attribute in the page is newer than the lead. A lead whose own time is blank, date-only or unparseable is advisory."
     },
     {
       "id": "I4",
-      "text": "Enforced in the watched recall_pipeline_run: when the newer-assertion read raises, or returns the _STALE_LEAD_ATTR_LIMIT (500) rows so it may be truncated, the check returns None and the lead is kept advisory (is_scalar_authority False), never silently kept as the lead."
+      "text": "Enforced in the watched recall_pipeline_run: when the newer-assertion read raises, the check returns None and the lead is advisory (is_scalar_authority False). When the page is full (_STALE_LEAD_ATTR_LIMIT, 500 rows), a related newer attribute found in it still demotes the lead; if none was found, the check returns None (advisory) unless the page's last time shows that everything newer than the lead was read. The audit log records None for both a failed read and an inconclusive full page."
     },
     {
       "id": "I5",
-      "text": "Enforced in the watched recall_pipeline_run: the check applies at three sites, the as-of View (bounded with before=<as-of date>), the EXPIRED marker and the current scalar_state View, and when the subject is one of the namespace's two self identities and the inferred-self lane is on, both self uuids are queried."
+      "text": "Enforced in the watched recall_pipeline_run: the check applies at three sites, the as-of View (bounded with before=<as-of date>), the EXPIRED marker and the current scalar_state View, and when the subject is one of the namespace's two self identities and the inferred-self lane is on, both self uuids are queried. Each site first requires the View's foundation and an effective time."
     }
   ],
   "audits": [

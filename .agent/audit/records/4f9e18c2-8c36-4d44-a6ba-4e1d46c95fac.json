@@ -1,0 +1,438 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "b557825bc3baa05caa50aec31cd3bd082a5c34b4",
+        "path": "src/menhir/cli/bootstrap.py"
+      },
+      {
+        "blob": "a84002a535a59fc47faa85e48fc0361d86107140",
+        "path": "src/menhir/config/authority_gates.py"
+      },
+      {
+        "blob": "83e343bc6302a1da553323c24a85fc4161eb27ea",
+        "path": "src/menhir/config/feature_flags.py"
+      },
+      {
+        "blob": "adef1f7449ca3fbd22dc3dca6dbf8d4b5ff5c3e6",
+        "path": "src/menhir/config/settings_model.py"
+      },
+      {
+        "blob": "595f6d5d172492b40f8c5ebcfb0da3342c1bcefb",
+        "path": "src/menhir/core/bootstrap.py"
+      },
+      {
+        "blob": "0f19d2d52047ca2a6d93825daa45b48dfe95db2a",
+        "path": "src/menhir/domain/facet_derivation.py"
+      },
+      {
+        "blob": "c36158284ff91ac08e85b45d00a8e7a8d240a323",
+        "path": "src/menhir/domain/namespace.py"
+      },
+      {
+        "blob": "2df7dcfacc5c6bc46b6640021d14e3963bf64551",
+        "path": "src/menhir/domain/scalar_state_fold.py"
+      },
+      {
+        "blob": "3a02d5b174f273e419996d2e0f0f66fd92c77348",
+        "path": "src/menhir/domain/scalar_view_authority.py"
+      },
+      {
+        "blob": "4b8b93e2e0812c94cc88cb01ed60214c4879ecfd",
+        "path": "src/menhir/domain/scalar_view_suppression.py"
+      },
+      {
+        "blob": "64076b6b6b9d0fdc4e1f6743fc0d48a4d4f1ba54",
+        "path": "src/menhir/domain/temporal_intent.py"
+      },
+      {
+        "blob": "61b79fe69d9003eaa16eb60431a8c70892c02cd2",
+        "path": "src/menhir/domain/temporal_lexicon.py"
+      },
+      {
+        "blob": "9b6bf87cf6aad4cc736c48cc507c34ee53276414",
+        "path": "src/menhir/domain/typed_assertion.py"
+      },
+      {
+        "blob": "f5622ad2d4ef764f76bc70848f74fb209b27ccb3",
+        "path": "src/menhir/infrastructure/falkor_backend/reads_provenance.py"
+      },
+      {
+        "blob": "7b1813aa84e9a879983f3b8bca92a1bfd4bf18e8",
+        "path": "src/menhir/infrastructure/neo4j_backend/timeline_replay.py"
+      },
+      {
+        "blob": "a6776c23b83d047f128640e8623f592881979efa",
+        "path": "src/menhir/infrastructure/replaced_value_cypher.py"
+      },
+      {
+        "blob": "11030bc7456ffa8cc5d39d083d104765463e2be5",
+        "path": "src/menhir/infrastructure/scalar_read_guards.py"
+      },
+      {
+        "blob": "90a2a4fffa8871f880252b4a5643ac85ce06947f",
+        "path": "src/menhir/infrastructure/typed_assertion_models.py"
+      },
+      {
+        "blob": "937bfc09d9b9ce69f3a783d05def54f1ca01d92c",
+        "path": "src/menhir/infrastructure/typed_assertion_write_repository.py"
+      },
+      {
+        "blob": "43e3dc5be90e25891c7673bb31f148257d444b55",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "eecdb849e807143884a4a4e51869fdb0756294e8",
+        "path": "src/menhir/services/recall_service.py"
+      },
+      {
+        "blob": "96f4843d09b7f90131d7114d2a01582def332d25",
+        "path": "src/menhir/services/recall_support_adjacency.py"
+      },
+      {
+        "blob": "f2b0c7cfff02c226e5f2b63a55cd5fc8014b315f",
+        "path": "src/menhir/services/recall_support_frontier.py"
+      },
+      {
+        "blob": "c71f895487b20573d4d051c0e01417132e8d04ee",
+        "path": "src/menhir/services/replaced_value_match.py"
+      },
+      {
+        "blob": "e1d92685695bd3f411a1a7b50f3739f356344dc0",
+        "path": "src/menhir/services/retire_judge.py"
+      },
+      {
+        "blob": "8d67cd4fc09ebcc9b718f44a210dfb85b6fda770",
+        "path": "src/menhir/services/scalar_state_service.py"
+      },
+      {
+        "blob": "23abeead005d5ef6bfbf21258d55c2b2aa294009",
+        "path": "tests/domain/test_cf58_shared_temporal_lexicon.py"
+      },
+      {
+        "blob": "78a6bb5eb84eecd5c962bc0a60847651c94b2fd4",
+        "path": "tests/domain/test_temporal_intent.py"
+      },
+      {
+        "blob": "acd83e0a6fbae716ecd434c157965cd422d4fc7a",
+        "path": "tests/infrastructure/test_falkor_operation_matrix_parity.py"
+      },
+      {
+        "blob": "c07c6a5692abb0abf5cf8d9bdbf2d5fe0747b067",
+        "path": "tests/infrastructure/test_suppression_turn_source_live.py"
+      },
+      {
+        "blob": "f06c843a98ffe08625104736e4de0d5bdac36017",
+        "path": "tests/infrastructure/test_user_turn_suppression_live.py"
+      },
+      {
+        "blob": "13d6aaf2f21026640e565c60de0d53831a16b5a8",
+        "path": "tests/test_authority_requires_lane.py"
+      },
+      {
+        "blob": "265235f092e24a2175d962c0e9fb93bfd2f34646",
+        "path": "tests/test_counting_recall_authority_only.py"
+      },
+      {
+        "blob": "b12f2ab19f8c62c61fb39a23fd417894a8f201e7",
+        "path": "tests/test_history_intent_current_advisory.py"
+      },
+      {
+        "blob": "199325d458d1af037244859a5cbcc9b66dafefae",
+        "path": "tests/test_replaced_value_match.py"
+      },
+      {
+        "blob": "c006e933f83ac6319f7dd803483c013b6bb844a5",
+        "path": "tests/test_scalar_view_authority.py"
+      },
+      {
+        "blob": "ae756eb9793740cb6ea78a6f0cd26f08d3eb7956",
+        "path": "tests/test_scalar_view_authority_phase_d.py"
+      },
+      {
+        "blob": "39aa6e46794998bcb516fd32294f694e8d74cd7f",
+        "path": "tests/test_scalar_view_suppression.py"
+      },
+      {
+        "blob": "0f58faaadbcd4329730bca317e49a041744a98ea",
+        "path": "tests/test_scalar_view_suppression_provenance_live.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/domain/facet_derivation.py",
+      "src/menhir/services/assertion_pipeline.py",
+      "src/menhir/services/recall_pipeline_run.py",
+      "src/menhir/services/recall_support_adjacency.py",
+      "src/menhir/services/recall_support_frontier.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/domain/test_cf58_shared_temporal_lexicon.py tests/domain/test_temporal_intent.py tests/infrastructure/test_falkor_operation_matrix_parity.py tests/infrastructure/test_suppression_turn_source_live.py tests/infrastructure/test_user_turn_suppression_live.py tests/test_authority_requires_lane.py tests/test_counting_recall_authority_only.py tests/test_history_intent_current_advisory.py tests/test_replaced_value_match.py tests/test_scalar_view_authority.py tests/test_scalar_view_authority_phase_d.py tests/test_scalar_view_suppression.py tests/test_scalar_view_suppression_provenance_live.py [229 passed, 89 skipped]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "b2655fb63b6a32b732a7825199db7ef6838e59a92b309188be27bf77e07d31f9"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A14",
+      "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F09",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "Gate 4 checks GROUNDED_TIERS (including probabilistic 'agent') instead of FOUNDATION_TIERS / user FOUNDS, allowing unverified agent-tier assertions to suppress facts even though they are forbidden from leading (scalar_view_authority.py:51-66,167-169)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "fb022c2a-59db-4bb1-bb2d-9aae2d1ba25a/F14",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A history word anywhere in a question overrides an explicit current one. 'What is my current rare coin count? I counted earlier' and 'how many do I own now, before I buy more' are read as questions about a previous value, so the current value is shown as advisory and an ended value gets no 'ended, current unknown' line."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "fb022c2a-59db-4bb1-bb2d-9aae2d1ba25a/F15",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. An impossible date in a question removes the authority answer. 'How many do I have on 2026-02-30' matches the date pattern and is read as a comparison, but the date does not parse, so the lane has no cutoff and skips the slot without a note. A real date mentioned only in an aside also takes over the question."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "fb022c2a-59db-4bb1-bb2d-9aae2d1ba25a/F16",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The switched-off decision function compares numbers as text and fails on missing input. decide_view_authority treats 5.0 and 5 as different values and raises on a missing value or fact, although its docstring says it never raises. No effect while the step is off."
+    },
+    {
+      "audit": "A12",
+      "finding_id": "fb022c2a-59db-4bb1-bb2d-9aae2d1ba25a/F17",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The switched-off hiding step is kept with known faults. Its own comment lists them: it compares with the last stated value and not the current one, ignores the question's topic, and joins each memory's name and text. The step, its planner and its tests stay in the code with no setting that runs them."
+    },
+    {
+      "audit": "A12",
+      "finding_id": "fb022c2a-59db-4bb1-bb2d-9aae2d1ba25a/F18",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Leftover constants. _EPOCH in scalar_view_authority.py is never read; _HISTORY_CUES and _CURRENT_CUES in temporal_intent.py are read only by a test."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "fb022c2a-59db-4bb1-bb2d-9aae2d1ba25a/F19",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Test gaps around dates. No live test gives suppressible_provenance a newest value that starts in the future or is waiting for activation, and no test covers an impossible date or a question with both a history and a current word."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-refresh-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": "fb022c2a-59db-4bb1-bb2d-9aae2d1ba25a",
+  "repository": "Archolith/menhir",
+  "review_uuid": "4f9e18c2-8c36-4d44-a6ba-4e1d46c95fac",
+  "reviewed_at": "2026-12-31T16:22:51Z",
+  "reviewed_commit": "17b5bc7de761897fcdea25ca6f70b2d44238c4b3",
+  "reviewer": "Claude Code (orchestrator)",
+  "schema": 1,
+  "scope_notes": "Refresh of fb022c2a-59db-4bb1-bb2d-9aae2d1ba25a after the pull requests merged up to #1948. The source diff f1155bb99..1275cdaef was read against this unit's invariants and open findings, and the unit's tests were rerun. Unchanged code was not reviewed again; its verdicts and open findings are carried forward.",
+  "supersedes_review_uuid": "fb022c2a-59db-4bb1-bb2d-9aae2d1ba25a",
+  "unit": "S3.6.1",
+  "unknowns": [
+    "Neo4j and FalkorDB returning the same rows from suppressible_provenance was not observed; the live tests need a database."
+  ],
+  "unwired_code": [
+    {
+      "disposition": "undecided",
+      "evidence": "Reached only through plan_view_suppression, which recall calls only when the constant HIDE_REPLACED_MEMORIES is True; it is False and has no setting.",
+      "reachability": "INERT",
+      "reason": "Kept unused by the comment above HIDE_REPLACED_MEMORIES (#1672) until a reader test of the change labels decides whether the hiding step can be deleted.",
+      "symbol": "src/menhir/domain/scalar_view_authority.py#decide_view_authority"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Reached only through plan_view_suppression, which recall calls only when the constant HIDE_REPLACED_MEMORIES is True; it is False and has no setting.",
+      "reachability": "INERT",
+      "reason": "Kept unused by the comment above HIDE_REPLACED_MEMORIES (#1672) until a reader test of the change labels decides whether the hiding step can be deleted.",
+      "symbol": "src/menhir/domain/scalar_view_authority.py#AuthorityOutcome"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Reached only through plan_view_suppression, which recall calls only when the constant HIDE_REPLACED_MEMORIES is True; it is False and has no setting.",
+      "reachability": "INERT",
+      "reason": "Kept unused by the comment above HIDE_REPLACED_MEMORIES (#1672) until a reader test of the change labels decides whether the hiding step can be deleted.",
+      "symbol": "src/menhir/domain/scalar_view_authority.py#AuthorityQuery"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Reached only through plan_view_suppression, which recall calls only when the constant HIDE_REPLACED_MEMORIES is True; it is False and has no setting.",
+      "reachability": "INERT",
+      "reason": "Kept unused by the comment above HIDE_REPLACED_MEMORIES (#1672) until a reader test of the change labels decides whether the hiding step can be deleted.",
+      "symbol": "src/menhir/domain/scalar_view_authority.py#ViewCandidate"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Reached only through plan_view_suppression, which recall calls only when the constant HIDE_REPLACED_MEMORIES is True; it is False and has no setting.",
+      "reachability": "INERT",
+      "reason": "Kept unused by the comment above HIDE_REPLACED_MEMORIES (#1672) until a reader test of the change labels decides whether the hiding step can be deleted.",
+      "symbol": "src/menhir/domain/scalar_view_authority.py#OverlappingFact"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Reached only through plan_view_suppression, which recall calls only when the constant HIDE_REPLACED_MEMORIES is True; it is False and has no setting.",
+      "reachability": "INERT",
+      "reason": "Kept unused by the comment above HIDE_REPLACED_MEMORIES (#1672) until a reader test of the change labels decides whether the hiding step can be deleted.",
+      "symbol": "src/menhir/domain/scalar_view_authority.py#AuthorityDecision"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Its only src caller is RecallFrontierMixin._plan_view_authority_suppression, which recall runs only when the constant HIDE_REPLACED_MEMORIES is True; it is False and has no setting.",
+      "reachability": "INERT",
+      "reason": "Kept unused by the comment above HIDE_REPLACED_MEMORIES (#1672) until a reader test of the change labels decides whether the hiding step can be deleted.",
+      "symbol": "src/menhir/domain/scalar_view_suppression.py#plan_view_suppression"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Reached only through plan_view_suppression, which recall calls only when the constant HIDE_REPLACED_MEMORIES is True; it is False and has no setting.",
+      "reachability": "INERT",
+      "reason": "Kept unused by the comment above HIDE_REPLACED_MEMORIES (#1672) until a reader test of the change labels decides whether the hiding step can be deleted.",
+      "symbol": "src/menhir/domain/scalar_view_suppression.py#SuppressionPlan"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Reached only through plan_view_suppression, which recall calls only when the constant HIDE_REPLACED_MEMORIES is True; it is False and has no setting.",
+      "reachability": "INERT",
+      "reason": "Kept unused by the comment above HIDE_REPLACED_MEMORIES (#1672) until a reader test of the change labels decides whether the hiding step can be deleted.",
+      "symbol": "src/menhir/domain/scalar_view_suppression.py#SuppressionDecision"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Reached only through plan_view_suppression, which recall calls only when the constant HIDE_REPLACED_MEMORIES is True; it is False and has no setting.",
+      "reachability": "INERT",
+      "reason": "Kept unused by the comment above HIDE_REPLACED_MEMORIES (#1672) until a reader test of the change labels decides whether the hiding step can be deleted.",
+      "symbol": "src/menhir/domain/scalar_view_suppression.py#_view_from_row"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Reached only through plan_view_suppression, which recall calls only when the constant HIDE_REPLACED_MEMORIES is True; it is False and has no setting.",
+      "reachability": "INERT",
+      "reason": "Kept unused by the comment above HIDE_REPLACED_MEMORIES (#1672) until a reader test of the change labels decides whether the hiding step can be deleted.",
+      "symbol": "src/menhir/domain/scalar_view_suppression.py#_fact_from_row"
+    }
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F14, F15, F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F19.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F17, F18.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}

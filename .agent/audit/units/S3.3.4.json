@@ -28,18 +28,21 @@
     "src/menhir/domain/artifact_role.py#derive_work_artifact_projection"
   ],
   "tests": [
-    "tests/test_query_intent.py",
+    "tests/test_artifact_role.py",
     "tests/test_intent_oracle.py",
-    "tests/test_artifact_role.py"
+    "tests/test_oracle_live_inputs_579_566.py",
+    "tests/test_oracle_wiring_p1_p2.py",
+    "tests/test_query_intent.py",
+    "tests/test_s3_c9_oracle_intent.py"
   ],
   "invariants": [
     {
       "id": "I1",
-      "text": "classify_intent lowercases the text and scans intents in _PRECEDENCE order (AVOID_REPEAT, RECALL_PERSONAL_HISTORY, DEBUG_FAILURE, EXPLAIN_DECISION, VERIFY_CURRENTNESS, EVIDENCE_LOOKUP, CHANGE_ANALYSIS, PLAN_NEXT_ACTION, UNDERSTAND_SYSTEM), recording at most one IntentHit per intent (the first matching cue, then break) and returning the hits in precedence order with IntentConfidence.HIGH. With no cue match it returns ([IntentHit(UNDERSTAND_SYSTEM, '')], LOW), and primary_intent returns hits[0].intent or UNDERSTAND_SYSTEM for an empty list. Cue patterns are whole-word lookarounds (?<!\\w ... (?!\\w)) with internal whitespace as \\s+; the stem cue 'crash' allows any \\w* suffix, other alphanumeric-final cues allow an optional (?:s|es|ed|ing|ly)? inflection, and non-alphanumeric-final cues allow no suffix."
+      "text": "classify_intent lowercases the text and scans intents in _PRECEDENCE order (AVOID_REPEAT, RECALL_PERSONAL_HISTORY, DEBUG_FAILURE, EXPLAIN_DECISION, VERIFY_CURRENTNESS, EVIDENCE_LOOKUP, CHANGE_ANALYSIS, PLAN_NEXT_ACTION, UNDERSTAND_SYSTEM), recording at most one IntentHit per intent (the first matching cue, then break) and returning the hits in precedence order with IntentConfidence.HIGH. With no cue match it returns ([IntentHit(UNDERSTAND_SYSTEM, '')], LOW), and primary_intent returns hits[0].intent or UNDERSTAND_SYSTEM for an empty list. Cue patterns start at a word boundary, with internal whitespace as \\s+. The cues 'when i ', 'after i ' and 'before i ' match only when a past-tense verb follows, with at most two listed or -ly adverbs between; verbs spelled the same in both tenses, and irregular verbs missing from _PAST_IRREGULAR, do not count. Any other cue that ends in a space must be followed by whitespace and takes no inflection; the stem cue 'crash' allows any \\w* suffix; other cues that end in a letter or digit are whole words with an optional (?:s|es|ed|ing|ly)? inflection; the remaining cues allow no suffix."
     },
     {
       "id": "I2",
-      "text": "INTENT_ROLE_MATRIX is the full 9 x 10 table keyed by TaskIntent then ContentRole in _ROLES column order (FAILURE, INCIDENT, DECISION, EXPERIMENT, BENCHMARK, TEST, PLAN, RUNBOOK, EVIDENCE, REFERENCE). affinity() is direct dict indexing INTENT_ROLE_MATRIX[intent][role]. Affinity weights are PREFER=1.0, NEUTRAL=0.25, PENALIZE=0.05 and IGNORE=0.0, with ranking order IGNORE(0) < PENALIZE(1) < NEUTRAL(2) < PREFER(3); for example DEBUG_FAILURE prefers FAILURE/INCIDENT/TEST/RUNBOOK/EVIDENCE and penalizes BENCHMARK/PLAN/REFERENCE, while UNDERSTAND_SYSTEM prefers only REFERENCE."
+      "text": "INTENT_ROLE_MATRIX is the full 9 x 10 table keyed by TaskIntent then ContentRole in _ROLES column order (FAILURE, INCIDENT, DECISION, EXPERIMENT, BENCHMARK, TEST, PLAN, RUNBOOK, EVIDENCE, REFERENCE). affinity() is direct dict indexing INTENT_ROLE_MATRIX[intent][role]. Affinity weights are PREFER=1.0, NEUTRAL=0.25, PENALIZE=0.0 and IGNORE=0.0, with ranking order IGNORE(0) < PENALIZE(1) < NEUTRAL(2) < PREFER(3); for example DEBUG_FAILURE prefers FAILURE/INCIDENT/TEST/RUNBOOK/EVIDENCE and penalizes BENCHMARK/PLAN/REFERENCE, while UNDERSTAND_SYSTEM prefers only REFERENCE."
     },
     {
       "id": "I3",
@@ -51,11 +54,11 @@
     },
     {
       "id": "I5",
-      "text": "derive_content_role builds a set of ContentRoles from prefetched metadata: artifact_type lowercased through _ARTIFACT_TYPE (including doc->REFERENCE, review->DECISION, and implementation_report/investigation/handoff->EVIDENCE), then each artifact_types entry stripped/lowercased through the same table, then anchor roles ('/plans/' or a '-plan.md' suffix -> PLAN, substring 'bench' -> BENCHMARK, substring 'runbook' -> RUNBOOK, startswith 'test_' or '/tests/' in the anchor or a '_test.py' suffix -> TEST), then TEST when 'test' is in evidence_kinds. If nothing matched it returns {REFERENCE}; multiple roles are returned together for the downstream max-affinity reduction."
+      "text": "derive_content_role builds a set of ContentRoles from prefetched metadata: artifact_type and each artifact_types entry, stripped and lowercased, through _ARTIFACT_TYPE (including doc->REFERENCE, review->DECISION, and implementation_report/investigation/handoff->EVIDENCE); then anchor roles from the lowercased path split on '/' after '\\' becomes '/' (a 'plans' directory or a '-plan.md' name -> PLAN, a benchmark marker as a whole word -> BENCHMARK, 'runbook' anywhere in the path -> RUNBOOK, a 'tests' directory, a 'test_' name or a '_test.py' name -> TEST); then TEST when 'test' is in the lowercased evidence_kinds. A bare string counts as one value. If nothing matched it returns {REFERENCE}; multiple roles are returned together for the downstream max-affinity reduction."
     },
     {
       "id": "I6",
-      "text": "derive_work_artifact_projection skips non-Mapping rows and rows with no status, superseded_by or artifact_type. A row is superseded when its uppercased status is 'SUPERSEDED' or superseded_by is non-empty, otherwise active. artifact_status='historical' and superseded_by (the first of the sorted distinct replacements) are projected only when there is at least one superseded row and no active row. artifact_type/artifact_types come from the preferred bucket (active if any, else superseded), restricted to known _ARTIFACT_TYPE values and sorted: one known type yields a single artifact_type string, several yield an artifact_types tuple, and none yields no type keys."
+      "text": "derive_work_artifact_projection skips non-Mapping rows and rows with no status, no superseded_by and no known artifact_type; a row of unknown type that has a status is kept. A row is superseded when its uppercased status is 'SUPERSEDED' or superseded_by is non-empty, otherwise active. artifact_status='historical' and superseded_by (the first of the sorted distinct replacements) are projected only when there is at least one superseded row and no active row. artifact_type/artifact_types come from the preferred bucket (active if any, else superseded), restricted to known _ARTIFACT_TYPE values and sorted: one known type yields a single artifact_type string, several yield an artifact_types tuple, and none yields no type keys. merge_work_artifact_roles adds the projected types to the types the entity already has instead of replacing them."
     }
   ],
   "audits": [

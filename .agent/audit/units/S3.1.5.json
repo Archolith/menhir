@@ -43,7 +43,7 @@
     },
     {
       "id": "I2",
-      "text": "RecallReadsMixin.recall (backend_runtime_data_ops_recall.py) runs the note beside the recall, so it adds no wait before the search. When the recall raises, the note task is cancelled and awaited before the error is re-raised. A count failure is logged by exception class and yields no note; _PROGRAMMING_ERRORS (recall_pipeline_core.py) propagate. The note is appended to an existing note with ' | '."
+      "text": "RecallReadsMixin.recall (backend_runtime_data_ops_recall.py) runs the note beside the recall, so it adds no wait before the search; after the recall finishes the count gets at most _PENDING_NOTE_GRACE_S (0.5 s), then it is dropped with a warning. When the recall raises, the note task is cancelled and awaited before the error is re-raised. A count failure is logged by exception class and yields no note; _PROGRAMMING_ERRORS (recall_pipeline_core.py) propagate. The note is appended to an existing note with ' | '."
     },
     {
       "id": "I3",
@@ -55,11 +55,11 @@
     },
     {
       "id": "I5",
-      "text": "Namespace admission differs by path: the waiting count filters by the tenant scope predicate when a namespace is given and by no namespace when it is None, whereas _memory_admitted (recall_pipeline_history.py) compares stamped_namespace(candidate namespace or the default) with stamped_namespace(requested namespace), and when namespace is None additionally excludes non-default scalar_state/scalar_history Views while a scalar lane is enabled; _memory_admitted also drops structural, raw-capture, CANDIDATE, GONE, retired non-View, session-inadmissible, non-current/non-FACT/non-RECALL/no-live-provenance View, and feature-disabled scalar/counting nodes before ranking."
+      "text": "Both paths compare the effective stored owner (namespace, else group_id) with the normalised request, accept both spellings of the default silo, and apply no namespace filter when namespace is None. The waiting count does this in Cypher and refuses a row with no owner for an explicit scope. _memory_admitted (recall_pipeline_history.py) also drops structural, raw-capture, rederive-pending, activation-pending, unparseable valid_at, CANDIDATE, GONE, retired and session-inadmissible nodes, Views that are not current FACT/RECALL with live provenance, and Views whose feature is off, before ranking. With namespace=None and a scalar lane on it drops scalar Views from other silos."
     },
     {
       "id": "I6",
-      "text": "_observation_dedup_skip_ids (recall_pipeline_core.py) groups observation hits by slot (subject_uuid, attribute, scope, value_kind, unit) plus normalized stated_span (whitespace-collapsed, casefolded), excludes counting-occurrence, delta (adjusts_value) and non-value-claim rows and hits with empty assertion_id/span or unparseable/non-finite cosine, and per group of 2+ keeps only the highest cosine, then latest valid_at instant, then lowest assertion_id, returning the rest as skip ids; run_recall applies it only when tuning.enable_observation_dedup is true. The effective default is True through settings/bootstrap (MemorySettings.personal_memory_observation_dedup_enabled=True, mapped into RetrievalTuningConfig by settings.retrieval_tuning() and passed by bootstrap) but False for a bare RetrievalTuningConfig(), which run_recall falls back to when tuning is omitted, so dedup is off on that path."
+      "text": "_observation_dedup_skip_ids (recall_pipeline_core.py) groups observation hits by slot (subject_uuid, attribute, scope, value_kind, unit) plus normalized stated_span (whitespace-collapsed, casefolded), excludes counting-occurrence, delta (adjusts_value) and non-value-claim rows and hits with empty assertion_id/span or unparseable/non-finite cosine, and per group of 2+ keeps only the highest cosine, then latest valid_at instant, then lowest assertion_id, returning the rest as skip ids. An id that wins any group is never skipped. run_recall applies it only when tuning.enable_observation_dedup is true, which is the default in settings and in a bare RetrievalTuningConfig()."
     }
   ],
   "audits": [

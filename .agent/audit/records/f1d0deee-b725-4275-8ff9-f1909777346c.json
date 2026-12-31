@@ -1,0 +1,292 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "c36158284ff91ac08e85b45d00a8e7a8d240a323",
+        "path": "src/menhir/domain/namespace.py"
+      },
+      {
+        "blob": "5a785cd9a24584af440da59642b406ce705eadf8",
+        "path": "src/menhir/domain/query_privacy.py"
+      },
+      {
+        "blob": "a9d2b06c3ce7408da5e588319926ddfec98d112e",
+        "path": "src/menhir/domain/recall.py"
+      },
+      {
+        "blob": "ca8b05ff461074609078efaa5d3c97ad2563926f",
+        "path": "src/menhir/domain/temporal.py"
+      },
+      {
+        "blob": "794e1b8da03bf25075e2f351409d0f9b9d9e79f3",
+        "path": "src/menhir/infrastructure/consolidation_queries_maintenance.py"
+      },
+      {
+        "blob": "9068d35ec772b35bb1f79df34f49c25ddc1a4643",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_memory_queries.py"
+      },
+      {
+        "blob": "6becc99664fcb14becc146f0304471a8e1284fd2",
+        "path": "src/menhir/infrastructure/memory_queries_provenance.py"
+      },
+      {
+        "blob": "eca46e205b8f519ee940bcbc6514edb6d7d251fe",
+        "path": "src/menhir/infrastructure/memory_queries_retention.py"
+      },
+      {
+        "blob": "43e3dc5be90e25891c7673bb31f148257d444b55",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "c61a6a1af3151c27ca787d826bea5f529e3a9435",
+        "path": "src/menhir/services/recall_policies.py"
+      },
+      {
+        "blob": "bc239013f7382fe8c4235274267c80498788495e",
+        "path": "src/menhir/services/recall_support.py"
+      },
+      {
+        "blob": "96f4843d09b7f90131d7114d2a01582def332d25",
+        "path": "src/menhir/services/recall_support_adjacency.py"
+      },
+      {
+        "blob": "55db7156fc2a06094d4f3fe4b8cf74fb7d648634",
+        "path": "src/menhir/services/recall_support_core.py"
+      },
+      {
+        "blob": "6eab8cd9e9fc01f7cbb4fdae25422edde72063fe",
+        "path": "tests/infrastructure/test_adjacency_read_uses_uuid_index_online.py"
+      },
+      {
+        "blob": "27b596ccf4841087f17d066d7104c3b7f3949b61",
+        "path": "tests/infrastructure/test_cf75_batched_recall_round_trips.py"
+      },
+      {
+        "blob": "ef8322d9b10e32b6d8610b88a257c829ecfe9fa4",
+        "path": "tests/infrastructure/test_recall_write_scope.py"
+      },
+      {
+        "blob": "fdd03bbca893fa050734a5ee604855c78d96c049",
+        "path": "tests/test_cf247_adjacency_edge_types.py"
+      },
+      {
+        "blob": "04785558bce75e0dca54ab5c0746050d307ac5d8",
+        "path": "tests/test_issue_923_922_recall_degradation.py"
+      },
+      {
+        "blob": "d89e918953d04a02199b366fc3d66fa4610d3739",
+        "path": "tests/test_recall_future_replacement.py"
+      },
+      {
+        "blob": "e606bcb6eeae5e0926a28d9c5948d05e7424ec38",
+        "path": "tests/test_s3_c7_adjacency_groundwork.py"
+      },
+      {
+        "blob": "54b9445cb456f4f8fc8bf3883acc0e99d5462c20",
+        "path": "tests/test_s3_r3_read_contracts.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/consolidation_queries.py",
+      "src/menhir/services/recall_support.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_adjacency_read_uses_uuid_index_online.py tests/infrastructure/test_cf75_batched_recall_round_trips.py tests/infrastructure/test_recall_write_scope.py tests/test_cf247_adjacency_edge_types.py tests/test_issue_923_922_recall_degradation.py tests/test_s3_c7_adjacency_groundwork.py tests/test_s3_r3_read_contracts.py tests/test_recall_future_replacement.py [145 passed, 63 skipped]",
+        "result": "pass"
+      },
+      {
+        "command": "Not repeated for this record; passed for 233ba172-7c76-47be-8006-ca300b72fbf0: python -m pytest -m online --run-online tests/infrastructure/test_adjacency_read_uses_uuid_index_online.py tests/infrastructure/test_cf75_batched_recall_round_trips.py tests/infrastructure/test_recall_write_scope.py tests/test_cf247_adjacency_edge_types.py tests/test_issue_923_922_recall_degradation.py tests/test_s3_c7_adjacency_groundwork.py tests/test_s3_r3_read_contracts.py, on Neo4j 2026.11.0 and falkordblite 1.0.0 [63 passed]",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "34008b6ee2c5a432650cc5d142148e87ae13d3bce4deb1ccbd54c15ba806e440"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A01",
+      "finding_id": "d3d836ab-fd97-492c-a2e3-72868ba84644/F01",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The shadow pass still lives in the adjacency module. _run_assertion_shadow belongs to S3.4 but is in recall_support_adjacency.py and calls the pipeline's private _resolve_intent."
+    },
+    {
+      "audit": "A13",
+      "finding_id": "d3d836ab-fd97-492c-a2e3-72868ba84644/F02",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A docstring says the adjacency read drops unstamped links. adjacency_write_scope_cypher in namespace.py says so, but the read keeps an unstamped link whose two ends share a silo, on purpose. The namespace check after the last OPTIONAL MATCH in the read looks like a row filter but only limits that match."
+    },
+    {
+      "audit": "A09",
+      "finding_id": "d3d836ab-fd97-492c-a2e3-72868ba84644/F03",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Memories removed later still affect their neighbours' ranking. Adjacency is computed before the time fence, so a memory then dropped as not yet valid or not yet known has already added weight to its neighbours and may have set the maximum."
+    },
+    {
+      "audit": "A07",
+      "finding_id": "d3d836ab-fd97-492c-a2e3-72868ba84644/F04",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A failed adjacency read logs the full error message. The other failure paths in this file log only the class, status code and stack frames, because a database message can echo stored data. This one uses logger.exception. That a real driver message carries memory text was not shown."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "d3d836ab-fd97-492c-a2e3-72868ba84644/F05",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The adjacency read's exclusions are tested only as text. Tests check that the query contains the retired, withheld, CANDIDATE, GONE, erase-marker and erase-fence clauses. None puts such a row in a database and checks that it stays out, and none covers an unstamped link inside one silo."
+    },
+    {
+      "audit": "A09",
+      "finding_id": "d3d836ab-fd97-492c-a2e3-72868ba84644/F06",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Links with an unreadable date are dropped without a count. Such a row is treated as invalid and skipped, but unlike other bad rows it is not counted or logged."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-refresh-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": "c0764d62-eefe-4232-992a-bd2c272f650b",
+  "repository": "Archolith/menhir",
+  "review_uuid": "f1d0deee-b725-4275-8ff9-f1909777346c",
+  "reviewed_at": "2026-12-31T16:22:10Z",
+  "reviewed_commit": "17b5bc7de761897fcdea25ca6f70b2d44238c4b3",
+  "reviewer": "Claude Code (orchestrator)",
+  "schema": 1,
+  "scope_notes": "Refresh of c0764d62-eefe-4232-992a-bd2c272f650b after the pull requests merged up to #1948. The source diff a92f94b2f..1275cdaef was read against this unit's invariants and open findings, and the unit's tests were rerun. Unchanged code was not reviewed again; its verdicts and open findings are carried forward.",
+  "supersedes_review_uuid": "c0764d62-eefe-4232-992a-bd2c272f650b",
+  "unit": "S3.2.3",
+  "unknowns": [
+    "Whether a similarity-based RELATES_TO weight can be stored as 0, which is reported as a bad weight on each recall, was not checked.",
+    "The FalkorDB version of complete_rehydration was not read.",
+    "Unconfirmed (A10): the reinforcement write finds links by uuid without a label or index, as its docstring says. Its cost on a large graph was not measured in this review."
+  ],
+  "unwired_code": [
+    {
+      "disposition": "remove",
+      "evidence": "Recall reinforces edges with the batched increment_edge_weights. The only references to the single-edge version in src are the graph adapter wrapper, the repository interface and the FalkorDB override; nothing calls the wrapper.",
+      "reachability": "SUPERSEDED",
+      "reason": "CF-75 replaced it with the batched version. Remove the wrapper, interface entry and FalkorDB override with it.",
+      "symbol": "src/menhir/infrastructure/consolidation_queries_maintenance.py#MaintenanceMixin.increment_edge_weight"
+    }
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F03, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded. The touch and the edge ratchet do not repeat the read's erase filters; they only match existing rows and write no memory text.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}

@@ -41,7 +41,7 @@ the deployment limit. An explicit `source_memory_limit` still controls hit selec
 cuts snippets to 1000 characters. Cut entries end in "…" and carry `truncated: true`.
 Pass `compact=false` to get the full form.
 
-On Neo4j, deployments can set `MENHIR_FRONTIER_SOURCE_MEMORY_SESSION_WINDOW` (default `0`, range
+Deployments can set `MENHIR_FRONTIER_SOURCE_MEMORY_SESSION_WINDOW` (default `0`, range
 `0..5`) to add up to that many earlier and later turns from the top cosine hit's session. Expansion
 requires session spreading to fill every source-memory slot without same-session backfill. Eligible
 neighbors share the namespace and source filter, and duplicate UUIDs or normalized snippets are
