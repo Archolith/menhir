@@ -87,14 +87,20 @@ def _is_structurally_dense(text: str) -> bool:
 # Redundancy filter
 # ---------------------------------------------------------------------------
 
-# A mark between two digits is part of the number: "1.5" is not "15".
-_PUNCTUATION_RE = re.compile(r"(?<!\d)[^\w\s]|[^\w\s](?!\d)")
+# A mark that belongs to a number stays: "1.5" is not "15", "-5" is not "5", "5%" is not "5".
+_PUNCTUATION_RE = re.compile(
+    r"(?!(?<!\w)[-+$\u20ac\u00a3]{1,2}\d|(?<=\d)%)(?:(?<!\d)[^\w\s]|[^\w\s](?!\d))")
 _FILLER_WORDS = frozenset({"a", "an", "the", "that", "also"})
 _NEGATIONS = frozenset({
     "no", "not", "never", "none", "without", "cannot", "cant", "wont", "dont", "doesnt", "didnt",
     "isnt", "arent", "wasnt", "werent", "hasnt", "havent", "shouldnt", "mustnt",
 })
-_PLURAL_RE = re.compile(r"^([a-z]{2,}[a-rt-z])s$")
+# Only endings with one possible singular: "caches" loses its "s", not its "es".
+_PLURALS = (
+    (re.compile(r"^([a-z]+[b-df-hj-np-tv-z])ies$"), r"\1y"),
+    (re.compile(r"^([a-z]+(?:x|sh|ss|tch|nch))es$"), r"\1"),
+    (re.compile(r"^([a-z]{2,}[a-rt-z])s$"), r"\1"),
+)
 _WHITESPACE_RE = re.compile(r"\s+")
 
 
@@ -115,6 +121,13 @@ def _jaccard(a: set[str], b: set[str]) -> float:
     return len(a & b) / len(union)
 
 
+def _singular(word: str) -> str:
+    for pattern, singular in _PLURALS:
+        if pattern.match(word):
+            return pattern.sub(singular, word)
+    return word
+
+
 def _compared_words(memory: ScoredMemory) -> list[tuple[str, str]]:
     """Each word that carries meaning, as (form to compare, form as written)."""
     # The first word is capitalised whether or not it is a name. "host" and "hosts" are the
@@ -122,7 +135,7 @@ def _compared_words(memory: ScoredMemory) -> list[tuple[str, str]]:
     words = [
         word if index else word.lower()
         for index, word in enumerate(_PUNCTUATION_RE.sub("", memory.content or memory.name).split())]
-    return [(_PLURAL_RE.sub(r"\1", word).lower(), word) for word in words if word.lower() not in _FILLER_WORDS]
+    return [(_singular(word).lower(), word) for word in words if word.lower() not in _FILLER_WORDS]
 
 
 def _states_different_value(a: list[tuple[str, str]], b: list[tuple[str, str]]) -> bool:

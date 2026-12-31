@@ -420,6 +420,9 @@ class TestDeduplication:
          "the main store for the new billing service is mysql today"),
         ("The request timeout for the billing service in seconds is 1.5",
          "The request timeout for the billing service in seconds is 15"),
+        ("The clock offset in hours for the new billing service is -5", "The clock offset in hours for the new billing service is 5"),
+        ("The late payment fee for the new billing service is 5%", "The late payment fee for the new billing service is $5"),
+        ("The billing service for our team must never silently drop a note", "The billing service for our team must never silently drop a not"),
         ("The billing service retries each failed call 3 times", "The billing service retries each failed call times"),
         ("The billing service is ready for the public launch", "The billing service is not ready for the public launch"),
         ("The person who owns the billing service is Dana", "The person who owns the billing service is Dana Kim"),
@@ -440,6 +443,14 @@ class TestDeduplication:
     def test_copies_that_differ_in_wording_are_still_combined(self, second):
         first = "The deploy window for the billing service is Tuesday at 3pm Eastern"
         result = _deduplicate([_mem("a", "fact", first, 0.9), _mem("b", "fact", second, 0.8)])
+        assert [m.uuid for m in result] == ["a"]
+
+    @pytest.mark.parametrize("one, many", [
+        ("host", "hosts"), ("box", "boxes"), ("policy", "policies"), ("branch", "branches"), ("cache", "caches")])
+    def test_copies_that_differ_in_a_plural_are_still_combined(self, one, many):
+        text = "The billing service team always checks the {} by hand before every single release"
+        result = _deduplicate([
+            _mem("a", "fact", text.format(one), 0.9), _mem("b", "fact", text.format(many), 0.8)])
         assert [m.uuid for m in result] == ["a"]
 
     def test_never_dedup_across_claim_shapes(self):
