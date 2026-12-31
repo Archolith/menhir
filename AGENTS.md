@@ -15,6 +15,8 @@ These instructions apply to the entire repository.
    [section SME consultation workflow](.agent/workflows/sme-consult.md): route each changed file, run
    `sme_impact` before review or commit, and record an `SME:` receipt, or say why it is unavailable or
    not applicable.
+6. While a section audit is under way, a pull request that changes audited code also
+   [rechecks the units it makes stale](.agent/audit/README.md#pull-requests-during-an-active-audit).
 
 ## Implementation rules
 

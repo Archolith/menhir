@@ -1,0 +1,390 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "2f5a3a9e74d29c2511189a94234f8e868c23ac8c",
+        "path": ".agent/adr/0026-graphiti-soft-fork-with-native-hooks.md"
+      },
+      {
+        "blob": "d92f1d384384a6bf6859ccb91c111b4ba587caad",
+        "path": ".agent/adr/0028-one-write-admission-for-erased-sources.md"
+      },
+      {
+        "blob": "1492bd3677bd32754e0841c2f4108e0cb5fa338a",
+        "path": ".agent/architecture.md"
+      },
+      {
+        "blob": "26fc972fa80b7c92597446e6a2ad79a2a76ee25f",
+        "path": "src/menhir/core/runtime_init.py"
+      },
+      {
+        "blob": "5e9d086671addbf277c7e5acc80f21925c146dea",
+        "path": "src/menhir/core/runtime_scheduler.py"
+      },
+      {
+        "blob": "99f61a844f7f7658fc7446537e448e9cfd27b0f4",
+        "path": "src/menhir/core/runtime_shutdown.py"
+      },
+      {
+        "blob": "7280095ad2e8fba4363138f278e1340aecf0e798",
+        "path": "src/menhir/core/runtime_support.py"
+      },
+      {
+        "blob": "e5f78fc81a29574eec1e7d484fb6171884aaca43",
+        "path": "src/menhir/domain/keyword_ranking.py"
+      },
+      {
+        "blob": "c36158284ff91ac08e85b45d00a8e7a8d240a323",
+        "path": "src/menhir/domain/namespace.py"
+      },
+      {
+        "blob": "9c9c64bb0050311133813a56a9b711dbcfa304cb",
+        "path": "src/menhir/infrastructure/cypher_dialect.py"
+      },
+      {
+        "blob": "f561f5bed04b58c6b01846296eac03e477425607",
+        "path": "src/menhir/infrastructure/falkor.py"
+      },
+      {
+        "blob": "61e0ce6d637425733a26d82267171c349d21f4cb",
+        "path": "src/menhir/infrastructure/graphiti_candidate_capture.py"
+      },
+      {
+        "blob": "e6ee270428aff3882899e474322b875bfbca1970",
+        "path": "src/menhir/infrastructure/graphiti_client_search.py"
+      },
+      {
+        "blob": "e7c7b5224930724e9e48ae85676088aa6a970565",
+        "path": "src/menhir/infrastructure/graphiti_fulltext_ranking.py"
+      },
+      {
+        "blob": "fb16f3ad5542c1d38d036f39c37593690bce6a23",
+        "path": "src/menhir/infrastructure/graphiti_keyword_search.py"
+      },
+      {
+        "blob": "3bbbadc2ec9ac1515c7896fa56f4d16ebb1fbe8f",
+        "path": "src/menhir/infrastructure/graphiti_resolution_policy.py"
+      },
+      {
+        "blob": "de53b3f23185ea7932a05654be67ca4342e929d0",
+        "path": "src/menhir/infrastructure/graphiti_vector_search.py"
+      },
+      {
+        "blob": "75255cd1cf7655057e2ea7044418e65f7752cb4a",
+        "path": "src/menhir/infrastructure/keyword_statistics.py"
+      },
+      {
+        "blob": "d21a895dc5936d28a8a129abca8780dac9964fe6",
+        "path": "src/menhir/infrastructure/neo4j_backend/__init__.py"
+      },
+      {
+        "blob": "b54987d834955e5af209656e24d232104732ea79",
+        "path": "src/menhir/infrastructure/schema.py"
+      },
+      {
+        "blob": "c2279be1c1f715e48002bed4786cc06975b73e7e",
+        "path": "src/menhir/infrastructure/search_step_records.py"
+      },
+      {
+        "blob": "eae73ec4e2e237b10a65649dfe6adf4478e90de6",
+        "path": "src/menhir/infrastructure/view_models_core.py"
+      },
+      {
+        "blob": "b114064ee8cd18e96a7de9ba1f8901f5972edade",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "a6595c20dc23b0de5d89a3e761c1676a2046556b",
+        "path": "tests/infrastructure/test_keyword_ranking_backend_parity.py"
+      },
+      {
+        "blob": "a02903bf91f6838c9dec47faebcbc999bc437f25",
+        "path": "tests/infrastructure/test_search_ops_installed.py"
+      },
+      {
+        "blob": "928c149bb41fc7ea2b22fced6f0888cfe5f136c7",
+        "path": "tests/test_fulltext_ranking_search_path.py"
+      },
+      {
+        "blob": "e191d4ed1f8121a5d9570e12196581608891f517",
+        "path": "tests/test_keyword_ranking.py"
+      },
+      {
+        "blob": "73de57cd4691e02cee5ed4906dd2992538aa8db3",
+        "path": "tests/test_keyword_search_wiring.py"
+      },
+      {
+        "blob": "a56abfaa7440d680d70fda6de537fcea96b4710f",
+        "path": "tests/test_keyword_statistics.py"
+      },
+      {
+        "blob": "a4f7e2fb38f08a3f60dfffef6a1c626ae0bba615",
+        "path": "tests/test_replay_fulltext_ranking.py"
+      },
+      {
+        "blob": "67502dae38203d6c5614708e49d67fd73562d414",
+        "path": "tests/test_search_step_records.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/graphiti_candidate_capture.py",
+      "src/menhir/infrastructure/graphiti_client_search.py",
+      "src/menhir/infrastructure/graphiti_resolution_policy.py",
+      "src/menhir/infrastructure/graphiti_vector_search.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_keyword_ranking_backend_parity.py tests/infrastructure/test_search_ops_installed.py tests/test_fulltext_ranking_search_path.py tests/test_keyword_ranking.py tests/test_keyword_search_wiring.py tests/test_keyword_statistics.py tests/test_replay_fulltext_ranking.py tests/test_search_step_records.py [190 passed, 13 skipped]",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q --run-online tests/infrastructure/test_keyword_ranking_backend_parity.py",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "9f97b4e30ee9ebb9cde7309bd9c98949b9d62195accc4fe2fbe3e085dc154520"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "7df97e05-47a9-423e-accd-bd03dba93836/F01",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A stop word beside punctuation does not select an entity. For 'IT policy' the filter (src/menhir/infrastructure/graphiti_keyword_search.py) tests 'it' only between spaces or at a field's ends, so 'IT Security' is found and 'IT-Security' or 'Helpdesk (IT)' is not, unless another word selects the row. Both databases agree. changelog.d/2026-12-29-keyword-ranking-real-text.md says filler words also find rows."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "7df97e05-47a9-423e-accd-bd03dba93836/F02",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A failed row count fails the search although a usable set is in memory. KeywordStatistics.get (src/menhir/infrastructure/keyword_statistics.py) reads the row count first, with no time limit and no fallback."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "7df97e05-47a9-423e-accd-bd03dba93836/F03",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. With no set, every search starts another full build after a failure. The pause after a failure applies only when a set exists (src/menhir/infrastructure/keyword_statistics.py)."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "7df97e05-47a9-423e-accd-bd03dba93836/F04",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A stale small lane can hold a search for 60 s per page. Up to 5000 rows the search waits for the rebuild and uses the old set only when it fails (src/menhir/infrastructure/keyword_statistics.py)."
+    },
+    {
+      "audit": "A04",
+      "finding_id": "7df97e05-47a9-423e-accd-bd03dba93836/F05",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A search after close() starts a new build. There is no closed state, and the final gather has no time limit (src/menhir/infrastructure/keyword_statistics.py). It needs a search during shutdown."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "7df97e05-47a9-423e-accd-bd03dba93836/F06",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. If the entity warm-up fails, the fact lane is not warmed. warm (src/menhir/infrastructure/keyword_statistics.py) stops at the first error."
+    },
+    {
+      "audit": "X01",
+      "finding_id": "7df97e05-47a9-423e-accd-bd03dba93836/F07",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Counts of erased words can stay for a while. Only a word hash and a number remain, in memory, until a search finds the set stale. Erased rows themselves are not returned. The invariant now says so."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "7df97e05-47a9-423e-accd-bd03dba93836/F08",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Every candidate's text is read and ranked, and stop words more than double that. The candidate query has no limit (src/menhir/infrastructure/graphiti_keyword_search.py). Ranking alone took 0.27 s for 14,000 synthetic entities and 1.29 s for 68,000, against 0.13 s and 0.55 s without stop words. The changelog's search times predate stop words."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "7df97e05-47a9-423e-accd-bd03dba93836/F09",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Fast growth rebuilds the counts again and again. A change of more than 1% makes the set stale with no minimum interval (src/menhir/infrastructure/keyword_statistics.py)."
+    },
+    {
+      "audit": "A04",
+      "finding_id": "7df97e05-47a9-423e-accd-bd03dba93836/F10",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A cancelled search frees its slot while its ranking still runs. Eight rankings ran at once with a limit of four (src/menhir/infrastructure/graphiti_keyword_search.py)."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "7df97e05-47a9-423e-accd-bd03dba93836/F11",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A failing telemetry count fails the search when a sink is installed. Nothing in src installs a sink (src/menhir/infrastructure/graphiti_keyword_search.py)."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "7df97e05-47a9-423e-accd-bd03dba93836/F12",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Keyword search test gaps. Not covered: lower-casing of characters above U+FFFF on the live databases, the real warm and close operations, a stop word beside punctuation, a failing row count, a search after close(), and long texts in the live score comparison."
+    },
+    {
+      "audit": "A13",
+      "finding_id": "7df97e05-47a9-423e-accd-bd03dba93836/F13",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Full-text indexes are still built, and comments say they are used. No Menhir query reads them (src/menhir/infrastructure/schema.py, falkor_schema.py), but comments there, in view_models_core.py and in graphiti_candidate_capture.py say so."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "7df97e05-47a9-423e-accd-bd03dba93836/F14",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Small inaccuracies with damaged or shared uuids, and late fact filters. Rows with a shared, null or empty uuid can be missing from the word counts (src/menhir/infrastructure/keyword_statistics.py); a duplicated uuid returns whichever row the database gives first; the fact lane applies endpoint filters after reading all facts of the group (src/menhir/infrastructure/graphiti_keyword_search.py)."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-recheck-pr1963-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": "81a6ea45-750a-4de4-94c5-ac74050e76ba",
+  "repository": "Archolith/menhir",
+  "review_uuid": "0040b334-e8fd-479c-8744-3e5ed0d72992",
+  "reviewed_at": "2026-12-31T18:00:46Z",
+  "reviewed_commit": "16ac44533ddd76271ac63976b36c822d36a0590e",
+  "reviewer": "Claude Code (orchestrator)",
+  "schema": 1,
+  "scope_notes": "Recheck of 81a6ea45-750a-4de4-94c5-ac74050e76ba after #1963, not a second full review. The diff since 17b5bc7de in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "81a6ea45-750a-4de4-94c5-ac74050e76ba",
+  "unit": "S3.1.6",
+  "unknowns": [
+    "The live keyword parity test was not run for this review; engine agreement rests on reading the queries.",
+    "Database time, transfer and query plans were not measured.",
+    "Which settings turn a candidate capture on was not traced."
+  ],
+  "unwired_code": [
+    {
+      "disposition": "keep",
+      "evidence": "Only tests install a sink. No setting, environment variable or endpoint does, so production records no search steps.",
+      "reachability": "TEST_ONLY",
+      "reason": "The tests that compare search on Neo4j and FalkorDB step by step depend on it.",
+      "symbol": "src/menhir/infrastructure/search_step_records.py#set_search_step_sink"
+    }
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F05, F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F02, F03, F05, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F11, F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F02, F03, F04, F08, F09, F10, F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F01, F07, F08, F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded. Accepted: word counts cover the whole database, so a score can show how common a word is in other namespaces. No text or uuid is exposed.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}

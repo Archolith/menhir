@@ -66,6 +66,9 @@ as they are; they are the proof that behaviour did not change.
   fragments in verbatim.
 - If the change touches anything a user or an agent sees (an MCP tool, its output, agent
   instructions, setup, defaults or docs), check it against [docs/usability/](docs/usability/README.md).
+- While a section audit is under way, recheck the audited code your change touches in the same pull
+  request: [how](.agent/audit/README.md#pull-requests-during-an-active-audit). If you can't, say so in
+  the description and a maintainer will do it.
 - Never commit secrets. Configuration for LLM providers, embeddings, Neo4j and auth lives in
   environment variables.
 - All required CI checks must pass before a merge, on the pull request and again in the merge queue. If
