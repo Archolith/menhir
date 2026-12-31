@@ -28,6 +28,7 @@
   "tests": [
     "tests/domain/test_temporal.py",
     "tests/domain/test_temporal_s3_f3r1.py",
+    "tests/infrastructure/test_as_of_replaced_facts_backend_parity.py",
     "tests/test_cf136_parser_copies.py",
     "tests/test_high_wave8_domain_authority.py",
     "tests/test_oracle_live_inputs_579_566.py",
@@ -56,7 +57,7 @@
     },
     {
       "id": "I6",
-      "text": "derive_edge_temporal_projection returns {} for a falsy mapping, for a total, active or expired count that int() rejects with TypeError or ValueError, or for total <= 0, and {'all_facts_expired': True} only when active == 0 and expired > 0; mixed active and expired edges never set all_facts_expired, and active <= 0 otherwise returns {}. For active > 0 it projects valid_at only when the number of non-empty valid_ats equals active and every one parses, taking the earliest by parsed instant while preserving the raw string, and projects invalid_at only under the same completeness condition for invalid_ats, taking the latest parsed instant; equal instants resolve by the raw string. A missing or unparseable bound omits that projection entirely instead of raising."
+      "text": "derive_edge_temporal_projection returns {} for a falsy mapping, for a total, active or expired count that int() rejects with TypeError or ValueError, or for total <= 0, and {'all_facts_expired': True} only when active == 0 and expired > 0; mixed active and expired edges never set all_facts_expired, and active <= 0 otherwise returns {}. For active > 0 it projects valid_at only when the number of non-empty valid_ats equals active and every one parses, taking the earliest by parsed instant while preserving the raw string, and projects invalid_at only under the same completeness condition for invalid_ats, taking the latest parsed instant; equal instants resolve by the raw string. A missing or unparseable bound omits that projection entirely instead of raising. With include_replaced=True and expired > 0 the same two rules read all_valid_ats and all_invalid_ats and need total bounds instead of active ones, so a replaced fact that held on a past date counts; the all_facts_expired rule does not change."
     }
   ],
   "audits": [
