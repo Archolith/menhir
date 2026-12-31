@@ -25,10 +25,10 @@
     "src/menhir/infrastructure/telemetry/recall_store_query_log.py#TelemetryRecallQueryLogMixin.record_recall_query"
   ],
   "tests": [
+    "tests/test_context_builder.py",
     "tests/test_recall_query_log.py",
     "tests/test_recall_query_log_ownership.py",
     "tests/test_recall_rating_removed.py",
-    "tests/test_context_builder.py",
     "tests/test_sidecar_inventory_coverage.py"
   ],
   "invariants": [
@@ -42,11 +42,11 @@
     },
     {
       "id": "I3",
-      "text": "Callers of log_recall_query are BaseJsonTool.render_recall_json (watched contracts_tool.py:409-416), which passes every JSON recall response to it before rendering (a payload with no query, as from read_flagged_memories, is not logged), and build_context (watched tools/recall/build_context.py:163-175), which calls it off the event loop with asyncio.to_thread and supplies items built from the packed memory_ids plus {'namespace': ...}. Both paths are logged, so build_context responses are in the query log like the JSON recall tools. recall_query_log.py imports menhir.config and menhir.mcp.telemetry inside the function."
+      "text": "Callers of log_recall_query are BaseJsonTool.render_recall_json (watched contracts_tool.py), which passes every JSON recall response to it before rendering (a payload with no query, as from read_flagged_memories, is not logged), and build_context (watched tools/recall/build_context.py), which calls it off the event loop with asyncio.to_thread and supplies items built from the packed memory_ids plus the namespace. Both paths are logged, but build_context passes no limit or preset, so those columns are NULL in its rows. recall_query_log.py imports menhir.config and the telemetry store inside the function."
     },
     {
       "id": "I4",
-      "text": "recall_store_query_log.py: initialize_recall_query_log_schema (:21-47) creates recall_query_log with created_at and token indexes; record_recall_query (:60-110) is the only writer and its INSERT column list omits token, so new rows always have token NULL (:85-92). The namespace is normalized before insert (:98) so an unowned legacy spelling cannot escape a namespace erasure. _storable_query (:50-56) stores the credential-redacted text, and returns None with a WARNING when the scan fails, so unchecked text is never stored; store_query_text=False stores only query_sha256 (:101-102). A failed write is swallowed at DEBUG (:109-110)."
+      "text": "recall_store_query_log.py: initialize_recall_query_log_schema creates recall_query_log with created_at and token indexes; record_recall_query is the only writer and its INSERT column list omits token, so new rows always have token NULL. The namespace is normalized before insert so an unowned legacy spelling cannot escape a namespace erasure. _storable_query prepares the text with non_refusing_policy(), so a 'refuse' credential policy redacts here instead of refusing, and it returns None with a WARNING when the scan fails, so unchecked text is never stored. store_query_text=False stores no text. query_sha256 is always the hash of the query as asked, before redaction. A failed write is swallowed at DEBUG."
     },
     {
       "id": "I5",
