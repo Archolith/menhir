@@ -457,6 +457,7 @@ class EntityProfileResponse(BaseModel):
     is_self: bool = False
     names: list[EntityProfileNameCountResponse] = Field(default_factory=list)
     facts: list[EntityProfileFactResponse] = Field(default_factory=list)
+    upcoming_facts: list[EntityProfileFactResponse] = Field(default_factory=list)
     past_facts: list[EntityProfilePastFactResponse] = Field(default_factory=list)
     values: list[EntityProfileValueResponse] = Field(default_factory=list)
     ended_values: list[EntityProfileEndedValueResponse] = Field(default_factory=list)
