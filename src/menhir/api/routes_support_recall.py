@@ -273,6 +273,8 @@ class RecallTimelineEntryResponse(BaseModel):
     content: str | None = None
     facts: list[RecallTimelineFactResponse] = Field(default_factory=list)
     is_anchor: bool = False
+    # A memory retired via retire_memory stays on the timeline, labelled.
+    retired: bool = False
 
 
 class RecallTimelineHistoryEntryResponse(BaseModel):

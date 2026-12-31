@@ -307,6 +307,17 @@ async def test_context_without_tuning_preserves_existing_call_shape() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.fixture
+def special_token_encoding(monkeypatch: pytest.MonkeyPatch):
+    """A one-token-per-byte tiktoken encoding, so no vocabulary download is needed."""
+    tiktoken = pytest.importorskip("tiktoken")
+    encoding = tiktoken.Encoding(
+        "bytes", pat_str=r"(?s:.)", mergeable_ranks={bytes([i]): i for i in range(256)},
+        special_tokens={"<|endoftext|>": 256})
+    monkeypatch.setattr("menhir.services.context_builder._tiktoken_enc", encoding)
+    monkeypatch.setattr("menhir.services.context_builder._tiktoken_available", True)
+
+
 class TestTokenEstimation:
     def test_tiktoken_mode_when_available(self):
         """estimate_tokens uses tiktoken when the library is importable."""
@@ -319,7 +330,20 @@ class TestTokenEstimation:
             count, mode = estimate_tokens("hello world")
             assert mode == "tokenizer"
             assert count == 5
-            mock_enc.encode.assert_called_once_with("hello world")
+            mock_enc.encode.assert_called_once_with("hello world", disallowed_special=())
+
+    def test_special_token_text_is_counted_as_ordinary_text(self, special_token_encoding):
+        """Memory text may quote a tokenizer marker; tiktoken raises on it by default."""
+        text = "note: <|endoftext|> marks the end"
+        assert estimate_tokens(text) == (len(text), "tokenizer")
+
+    def test_hook_lists_render_a_pinned_memory_with_a_special_token(self, special_token_encoding):
+        from menhir.cli.output import format_hook_output
+
+        pinned = [{"uuid": "p1", "name": "marker", "content": "ends with <|endoftext|> here"}]
+        output = format_hook_output(
+            pinned, None, None, None, None, todos=[], temporal_memories=[], max_tokens=2000)
+        assert "<|endoftext|>" in output
 
     def test_heuristic_fallback_when_tiktoken_unavailable(self):
         """estimate_tokens falls back to len/3 heuristic when tiktoken is absent."""

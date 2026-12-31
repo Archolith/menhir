@@ -66,7 +66,8 @@ _STRUCTURAL_DENSITY_THRESHOLD = 0.15
 def estimate_tokens(text: str) -> tuple[int, str]:
     """Return (token_count, mode) where mode is 'tokenizer' or 'heuristic'."""
     if _tiktoken_available and _tiktoken_enc is not None:
-        return len(_tiktoken_enc.encode(text)), "tokenizer"
+        # Memory text may contain "<|endoftext|>" and the like; encode() raises on them by default.
+        return len(_tiktoken_enc.encode(text, disallowed_special=())), "tokenizer"
     return math.ceil(len(text) / 3), "heuristic"
 
 
