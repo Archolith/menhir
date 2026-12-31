@@ -1,0 +1,266 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "Neo4j 2026.11.0 community, throwaway container",
+      "embedded FalkorDB, private store per process",
+      "stub embedding and model server"
+    ],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "40aa80cdf344f3fce6052a27f86aec230839bdf6",
+        "path": "src/menhir/domain/__init__.py"
+      },
+      {
+        "blob": "1a2c763c611b9555cf5d176a6430968a5ba47e7b",
+        "path": "src/menhir/domain/belief.py"
+      },
+      {
+        "blob": "ca05ca71e4b590c2cbd088dc793b39423c4a4a9d",
+        "path": "src/menhir/domain/truth/attestation.py"
+      },
+      {
+        "blob": "4074f7c4224bd2597a2f8fab30efcdfc1aa85d8b",
+        "path": "src/menhir/domain/truth/kinds.py"
+      },
+      {
+        "blob": "9cb22787529a54cfed51e0794edf18e7e13ab19b",
+        "path": "src/menhir/domain/warden.py"
+      },
+      {
+        "blob": "6bfe48ad93bdf0f8584308b5b1c09291354082d5",
+        "path": "src/menhir/services/assertion_pipeline.py"
+      },
+      {
+        "blob": "806e4a73db4e2262d0f6b6114389e824cc925c0c",
+        "path": "tests/domain/test_belief.py"
+      },
+      {
+        "blob": "34d7e155bcbadd3a1da9f2350b77ec2484f6d474",
+        "path": "tests/domain/test_belief_currentness.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/domain/__init__.py",
+      "src/menhir/domain/truth/attestation.py",
+      "src/menhir/domain/truth/kinds.py",
+      "src/menhir/domain/warden.py",
+      "src/menhir/services/assertion_pipeline.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest, this unit's 2 registered files, in the 435-test offline run",
+        "result": "pass"
+      },
+      {
+        "command": "python mutate.py (scratch copy in wt) [25 mutations over S4.1.3, S4.1.4, S4.1.7; results in the A11 notes]",
+        "result": "pass"
+      },
+      {
+        "command": "pytest -q -p no:cacheprovider --basetemp=pt the two registered files [part of 195 passed]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "df1fa4a4d381ee3dcb003a659c8e85336afaf6c62c87bd8e43c903cb4e520784"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A01",
+      "finding_id": "1d8dccd2-aa79-42cf-9637-8c0a2b2608d9/F01",
+      "status": "open",
+      "summary": "scorer/currentness policy has no production consumer, docstring implies baseline in use (src/menhir/domain/belief.py:1-5, 189-416; src/menhir/domain/__init__.py:3-14) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "1d8dccd2-aa79-42cf-9637-8c0a2b2608d9/F06",
+      "status": "open",
+      "summary": "no score/evidence pairing validation (src/menhir/domain/belief.py:156-167, 386-403) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "1d8dccd2-aa79-42cf-9637-8c0a2b2608d9/F08",
+      "status": "open",
+      "summary": "missing boundary tests (tests/domain/test_belief.py:1-198; tests/domain/test_belief_currentness.py:1-126) [P3]"
+    },
+    {
+      "audit": "A14",
+      "finding_id": "1d8dccd2-aa79-42cf-9637-8c0a2b2608d9/F09",
+      "status": "open",
+      "summary": "supersession polarity/strength/time agnostic (src/menhir/domain/belief.py:334-347, 141-149) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "5003303c-ce4d-4458-a8e2-18122f5ffb1c/F10",
+      "status": "open",
+      "summary": "The 0.80 and 0.35 thresholds of the belief scorer are not pinned, though #1581 F08 is ticked [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "5003303c-ce4d-4458-a8e2-18122f5ffb1c/F11",
+      "status": "open",
+      "summary": "Unit invariants I2 and I4 describe the scorer before its fixes [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S4-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": "1d8dccd2-aa79-42cf-9637-8c0a2b2608d9",
+  "repository": "Archolith/menhir",
+  "review_uuid": "5003303c-ce4d-4458-a8e2-18122f5ffb1c",
+  "reviewed_at": "2026-12-31T18:24:00Z",
+  "reviewed_commit": "f8801301c5b2e7c9752e99e03753fdfc7c920175",
+  "reviewer": "claude-code",
+  "schema": 1,
+  "scope_notes": "Full review of the unit at this commit, with wiring traced from every entry point to Neo4j and FalkorDB. See the linked review.",
+  "supersedes_review_uuid": "1d8dccd2-aa79-42cf-9637-8c0a2b2608d9",
+  "unit": "S4.1.7",
+  "unknowns": [
+    "e1.py ran on FalkorDB only.",
+    "Watched file not fully read: src/menhir/domain/warden.py (first 90 lines and intent uses)",
+    "Watched file not fully read: src/menhir/services/assertion_pipeline.py (intent mapping only)"
+  ],
+  "unwired_code": [
+    {
+      "disposition": "undecided",
+      "evidence": "No caller in src outside belief.py and re-exports; tests/domain/test_belief*.py use it.",
+      "reachability": "TEST_ONLY",
+      "reason": "Already raised in #1292; the module says it waits for a benchmark result.",
+      "symbol": "src/menhir/domain/belief.py#BeliefScorer"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "No caller in src outside belief.py and re-exports; tests/domain/test_belief*.py use it.",
+      "reachability": "TEST_ONLY",
+      "reason": "Already raised in #1292; the module says it waits for a benchmark result.",
+      "symbol": "src/menhir/domain/belief.py#currentness_bucket"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "No caller in src outside belief.py and re-exports; tests/domain/test_belief*.py use it.",
+      "reachability": "TEST_ONLY",
+      "reason": "Already raised in #1292; the module says it waits for a benchmark result.",
+      "symbol": "src/menhir/domain/belief.py#build_intent_aware_packet"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Only the member CONFLICT. services/assertion_pipeline.py:50 maps only current, historical and any; no other producer in src.",
+      "reachability": "INERT",
+      "reason": "Goes with #1292.",
+      "symbol": "src/menhir/domain/belief.py#QueryIntent"
+    }
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Known #1292: the scorer and currentness policy are test-only.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "Fixed boundaries run in dd.py: superseded at 0.6, NaN strength, empty weights, all seven buckets kept.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A03",
+      "notes": "20,000 random evidence sets, three intents each: every score lands in exactly one group, probability stays in 0..1, a superseded belief is never assertable under CURRENT (u1.py).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No shared state: frozen dataclasses, and the scorer copies its weights.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No durable step; pure module.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No record is written. Grouping checked by the same fuzz.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No stored text is read; the module imports only the standard library.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No engine or adapter; the enum values used by the warden give the expected labels in e1.py.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "Known #1292: nothing constructs the scorer. QueryIntent does reach the warden.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "100,000 evidence items in 0.04 s, linear.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "P3: two thresholds can move without a failing test.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Known #1292: a scorer nobody calls was changed again in #1624.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "No memory is created or graded by it in production; policy outcome checked by the fuzz.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "Bad input raises ValueError; the rationale lists every weight.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No text copied from memory.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No namespace or graph access.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No clock: expiry arrives as a signal chosen by the caller.",
+      "verdict": "pass"
+    }
+  ]
+}

@@ -1,0 +1,309 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "Neo4j 2026.11.0 community, throwaway container",
+      "embedded FalkorDB, private store per process",
+      "stub embedding and model server"
+    ],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "34a7f176a4218f97434eb6a42ad0a74b98084769",
+        "path": "src/menhir/core/backend_client_ops_todos.py"
+      },
+      {
+        "blob": "068456d85b81378a40faf0a8770191eebfc92630",
+        "path": "src/menhir/core/backend_protocol_telemetry.py"
+      },
+      {
+        "blob": "02233d7864a4064815052f995f01307fdbb087b2",
+        "path": "src/menhir/core/backend_runtime_admin_ops.py"
+      },
+      {
+        "blob": "460307cb24d1e964850b33425f142aa019357a5c",
+        "path": "src/menhir/infrastructure/memory_queries_overview.py"
+      },
+      {
+        "blob": "5ee89d24c91b6271b20727ad13e3a24c124d0db5",
+        "path": "src/menhir/infrastructure/migration_batches.py"
+      },
+      {
+        "blob": "86fbfb9491443186d56ad2509854baf66d9f1056",
+        "path": "src/menhir/infrastructure/observability.py"
+      },
+      {
+        "blob": "6f02a1fd09492a836f22e55be635cf4da831f360",
+        "path": "src/menhir/infrastructure/telemetry/helpers.py"
+      },
+      {
+        "blob": "09a7071a1779bcd68c04cd934f481266516ee074",
+        "path": "src/menhir/infrastructure/telemetry/operator_warnings_store.py"
+      },
+      {
+        "blob": "e32a622640f579a70fdc00d1b036cb7c8e09094c",
+        "path": "src/menhir/infrastructure/telemetry/store.py"
+      },
+      {
+        "blob": "64f2d02c26640f9d8ff1a2c70e141d1189d3653c",
+        "path": "src/menhir/mcp/formatters_warnings.py"
+      },
+      {
+        "blob": "67e62091338e4931ff166f69f2e6a864b34ecf98",
+        "path": "src/menhir/mcp/tools/ops/acknowledge_warning.py"
+      },
+      {
+        "blob": "8f280aae54b328174b44157b48869b6a3e7381ed",
+        "path": "tests/mcp/test_error_contract_ops.py"
+      },
+      {
+        "blob": "228a2b7b606b129afa2455263b9a22cfba0aa174",
+        "path": "tests/test_conflict_operator_warning.py"
+      },
+      {
+        "blob": "57d7ec67497886ca56abef1eb47053f34be9eb14",
+        "path": "tests/test_operator_warnings.py"
+      },
+      {
+        "blob": "c4430bdb78a721b421ef4b259d115624b0a000cf",
+        "path": "tests/test_operator_warnings_followups.py"
+      },
+      {
+        "blob": "ff9ca413ce23df15d7bb4949375dba628d9d6931",
+        "path": "tests/test_sidecar_inventory_coverage.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/core/backend_runtime_admin_ops.py",
+      "src/menhir/infrastructure/memory_queries_overview.py",
+      "src/menhir/infrastructure/telemetry/__init__.py",
+      "src/menhir/infrastructure/telemetry/store.py",
+      "src/menhir/mcp/formatters_warnings.py",
+      "src/menhir/mcp/tools/ops/__init__.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_operator_warnings.py tests/test_operator_warnings_followups.py tests/test_conflict_operator_warning.py tests/mcp/test_error_contract_ops.py tests/test_sidecar_inventory_coverage.py tests/test_object_ownership_at_load.py tests/test_high_wave4_pin_scope.py tests/test_secret_scrub_writers.py tests/domain/test_cf61_workspace_marker.py tests/test_cf76_default_namespace_single_source.py tests/test_high_wave3_retention_scans.py tests/test_write_ownership_exact.py tests/te",
+        "result": "pass"
+      },
+      {
+        "command": "(Neo4j) python -m pytest -q --run-online tests/test_context_todo_namespace_live.py tests/test_todo_file_link_online.py tests/test_conflict_operator_warning.py tests/test_object_ownership_at_load.py tests/test_candidate_review_431.py [107 passed]",
+        "result": "pass"
+      },
+      {
+        "command": "pytest -q -p no:cacheprovider --basetemp=pt the five registered files [part of 273 passed, 13 skipped]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "217a27800e9de9f98a26ba0549645849bc6d00bd4b98eff1ee539df2ea7c751d"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "332d9afa-de9b-473d-8271-401e94f83017/F01",
+      "status": "open",
+      "summary": "unknown newest timestamp keeps ack open (store:264-269) (src/menhir/infrastructure/telemetry/operator_warnings_store.py:264-269,33-45; src/menhir/infrastructure/memory_queries_overview.py:38-53,188,197-199) [P2]"
+    },
+    {
+      "audit": "X03",
+      "finding_id": "332d9afa-de9b-473d-8271-401e94f83017/F02",
+      "status": "open",
+      "summary": "future-dated watermark suppresses later failures (operator_warnings_store.py:264-269; admin_ops:520) (src/menhir/infrastructure/telemetry/operator_warnings_store.py:264-269,310-322,324-342; src/menhir/core/backend_runtime_admin_ops.py:518-522; src/menhir/infrastructure/memory_queries_overview.py:116-117,134-143) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "332d9afa-de9b-473d-8271-401e94f83017/F03",
+      "status": "open",
+      "summary": "benchmark branch bypasses pinned redaction (formatters_warnings.py:252-254, legacy entry at :75-80) (src/menhir/mcp/formatters_warnings.py:75-81,249-256) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "332d9afa-de9b-473d-8271-401e94f83017/F04",
+      "status": "open",
+      "summary": "non-durable ack unpinned (admin_ops:514-530) (src/menhir/core/backend_runtime_admin_ops.py:514-530; src/menhir/infrastructure/telemetry/operator_warnings_store.py:111-137) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "332d9afa-de9b-473d-8271-401e94f83017/F05",
+      "status": "open",
+      "summary": "empty tier fails open in redaction (src/menhir/infrastructure/telemetry/operator_warnings_store.py:221-240; src/menhir/core/request_context.py:91-94) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "332d9afa-de9b-473d-8271-401e94f83017/F06",
+      "status": "open",
+      "summary": "module docstring omits conflicts (store:1) (src/menhir/infrastructure/telemetry/operator_warnings_store.py:1) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "332d9afa-de9b-473d-8271-401e94f83017/F07",
+      "status": "open",
+      "summary": "no tests for future/unparseable newest or pinned benchmark (tests/test_operator_warnings.py:207-214; tests/test_conflict_operator_warning.py:60-74; tests/test_operator_warnings_followups.py:415-423) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "332d9afa-de9b-473d-8271-401e94f83017/F08",
+      "status": "open",
+      "summary": "acked False while acked_by shown when watermark None (src/menhir/infrastructure/telemetry/operator_warnings_store.py:264-269,271-286,310-322) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "c0a209f5-661d-43fa-8d99-91bebb68d297/F09",
+      "status": "open",
+      "summary": "One failed memory can be reported as two failed memories [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "c0a209f5-661d-43fa-8d99-91bebb68d297/F10",
+      "status": "open",
+      "summary": "The warning kinds are listed in the tool and in the store [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "c0a209f5-661d-43fa-8d99-91bebb68d297/F11",
+      "status": "open",
+      "summary": "When the graph cannot be read, acknowledge_warning says there is nothing to acknowledge [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "c0a209f5-661d-43fa-8d99-91bebb68d297/F12",
+      "status": "open",
+      "summary": "A pinned operator client can acknowledge graph-wide conflict and failed-memory warnings it is not allowed to see [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S4-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": "332d9afa-de9b-473d-8271-401e94f83017",
+  "repository": "Archolith/menhir",
+  "review_uuid": "c0a209f5-661d-43fa-8d99-91bebb68d297",
+  "reviewed_at": "2026-12-31T18:24:06Z",
+  "reviewed_commit": "f8801301c5b2e7c9752e99e03753fdfc7c920175",
+  "reviewer": "claude-code",
+  "schema": 1,
+  "scope_notes": "Full review of the unit at this commit, with wiring traced from every entry point to Neo4j and FalkorDB. See the linked review.",
+  "supersedes_review_uuid": "332d9afa-de9b-473d-8271-401e94f83017",
+  "unit": "S4.2.6",
+  "unknowns": [
+    "Provider failure from a real call was not provoked; record_provider_auth_failure was called directly",
+    "Neo4j on port 7690 stopped accepting commits at 17:53 after c1.py wrote 60,000 nodes in one transaction (512 MB heap). Runs before that are valid. Runs after it are FalkorDB only: c1.py cost part, c2.py, t6.py, t7.py, e1.py.",
+    "Watched file not fully read: src/menhir/infrastructure/migration_batches.py (first 80 lines)",
+    "Watched file not fully read: src/menhir/infrastructure/observability.py (searched only)",
+    "Watched file not fully read: src/menhir/infrastructure/telemetry/store.py",
+    "Watched file not fully read: src/menhir/infrastructure/telemetry/helpers.py"
+  ],
+  "unwired_code": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Tool, internal operations, sink and every surface traced; run on both engines",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "Known #1515 reproduced; F08",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Reopened row loses its ack; repeat ack reported as already acknowledged, live",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "Known F04",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Reopen and reload by tests and reading",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "P3: one memory can count as two failures. 240 parallel records gave exactly 240 occurrences, and an ack pinned to an old incident is refused, on both engines (c1.py).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "Identity hidden below operator; pinned caller sees no graph-wide kinds",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "Same results on both engines",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "Recorded auth failure reached the durable row, read_flagged_memories and get_memory_stats",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "One row per kind and subject; the graph count is cached for 60 s. FalkorDB: 0.26 s at 60,000 nodes, 0.01 s cached. Not timed on Neo4j, where the seed failed; the bound there is from the code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "Known F07",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "P3: the kind list exists twice.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "Known #1515 and #1581 F06; also the P3 on a failed read, because endpoints.md promises \"or that nothing was active\".",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "No memory is made or graded; the count comes from the graph on each fresh read. Its accuracy is under A06.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "Changes the first-pass pass: P3 below, a failed graph read reads as no warning.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "The table holds kind, subject, times, counts and the acknowledging client, no memory text (columns listed in c2.py). During an erase only a number is shown.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "Pinned caller can acknowledge what it cannot see",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "Known F02",
+      "verdict": "fail"
+    }
+  ]
+}
