@@ -41,7 +41,8 @@
     "tests/test_issue_923_922_recall_degradation.py",
     "tests/test_s3_f1f2_enum_and_timestamp_fixes.py",
     "tests/test_scalar_view_freshness.py",
-    "tests/test_stale_lead_demotion.py"
+    "tests/test_stale_lead_demotion.py",
+    "tests/test_past_period_current_advisory.py"
   ],
   "invariants": [
     {
@@ -54,7 +55,7 @@
     },
     {
       "id": "I3",
-      "text": "A counted View never leads, and a previous-value intent never lets the current View lead. A past period with no history cue is not recognised as such (#1945)."
+      "text": "A counted View never leads, and a previous-value intent never lets the current View lead. Nor does it lead a question that asks_about_past_period recognises as being about a named past period, even when the value has not changed since (#1945); the value is then advisory. An expiry verdict can still lead such a question."
     },
     {
       "id": "I4",

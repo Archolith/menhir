@@ -32,7 +32,9 @@
     "tests/test_cf136_parser_copies.py",
     "tests/test_high_wave8_domain_authority.py",
     "tests/test_oracle_live_inputs_579_566.py",
-    "tests/test_s3_f3_temporal_cutoffs.py"
+    "tests/test_s3_f3_temporal_cutoffs.py",
+    "tests/test_recall_future_replacement.py",
+    "tests/infrastructure/test_future_replacement_backend_parity.py"
   ],
   "invariants": [
     {
@@ -57,7 +59,11 @@
     },
     {
       "id": "I6",
-      "text": "derive_edge_temporal_projection returns {} for a falsy mapping, for a total, active or expired count that int() rejects with TypeError or ValueError, or for total <= 0, and {'all_facts_expired': True} only when active == 0 and expired > 0; mixed active and expired edges never set all_facts_expired, and active <= 0 otherwise returns {}. For active > 0 it projects valid_at only when the number of non-empty valid_ats equals active and every one parses, taking the earliest by parsed instant while preserving the raw string, and projects invalid_at only under the same completeness condition for invalid_ats, taking the latest parsed instant; equal instants resolve by the raw string. A missing or unparseable bound omits that projection entirely instead of raising. With include_replaced=True and expired > 0 the same two rules read all_valid_ats and all_invalid_ats and need total bounds instead of active ones, so a replaced fact that held on a past date counts; the all_facts_expired rule does not change."
+      "text": "derive_edge_temporal_projection returns {} for a falsy mapping, for a total, active or expired count that int() rejects with TypeError or ValueError, or for total <= 0, and {'all_facts_expired': True} only when active == 0 and expired > 0; mixed active and expired edges never set all_facts_expired, and active <= 0 otherwise returns {}. For active > 0 it projects valid_at only when the number of non-empty valid_ats equals active and every one parses, taking the earliest by parsed instant while preserving the raw string, and projects invalid_at only under the same completeness condition for invalid_ats, taking the latest parsed instant; equal instants resolve by the raw string. A missing or unparseable bound omits that projection entirely instead of raising. With include_replaced=True and expired > 0 the same two rules read all_valid_ats and all_invalid_ats and need total bounds instead of active ones, so a replaced fact that held on a past date counts; the all_facts_expired rule does not change. Before these rules run, every ends_later edge for which holds_until_change is True under the context (captured now when none is given) moves from expired to active, and its two dates join the active bounds."
+    },
+    {
+      "id": "I7",
+      "text": "holds_until_change is True only for a row with an expired_at, an ended_by_reason that is not 'own_end' (a missing one counts), readable valid_at and invalid_at with start before end, and an end after both the context's pivot and its now. fact_edge_temporal returns the row's stamps, without expired_at while that holds. Both are for fact edges only: a node's expired_at is a real withdrawal."
     }
   ],
   "audits": [

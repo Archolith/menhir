@@ -36,7 +36,9 @@
     "tests/test_query_privacy.py",
     "tests/test_recall_service.py",
     "tests/test_s3_c10_frontier.py",
-    "tests/test_warden_execution_status.py"
+    "tests/test_warden_execution_status.py",
+    "tests/test_recall_future_replacement.py",
+    "tests/infrastructure/test_future_replacement_backend_parity.py"
   ],
   "invariants": [
     {
@@ -61,7 +63,7 @@
     },
     {
       "id": "I6",
-      "text": "Merging in _attach_frontier_metadata: evidence_kinds is overwritten with the sorted union of the trimmed lowercase evidence_node_kinds, 'file' when any anchor project or path is present, and episode_source_evidence_kind for each non-None episode source. project is set only when exactly one anchor project is present, and a multi-project row does not clear an existing value. Normalized anchor paths (trimmed, forward slashes, leading './' removed) become files when non-empty and are unioned into anchors. artifact_status and superseded_by from derive_work_artifact_projection, and valid_at and invalid_at from derive_edge_temporal_projection, are filled only when the existing value is falsy; merge_work_artifact_roles merges the artifact roles; all_facts_expired is set to True only when the projection reports it. include_current_edge_projection=False leaves out the fact-edge projection; include_replaced_edges is passed on as include_replaced, and recall sets it only for a world-time cutoff before now."
+      "text": "Merging in _attach_frontier_metadata: evidence_kinds is overwritten with the sorted union of the trimmed lowercase evidence_node_kinds, 'file' when any anchor project or path is present, and episode_source_evidence_kind for each non-None episode source. project is set only when exactly one anchor project is present, and a multi-project row does not clear an existing value. Normalized anchor paths (trimmed, forward slashes, leading './' removed) become files when non-empty and are unioned into anchors. artifact_status and superseded_by from derive_work_artifact_projection, and valid_at and invalid_at from derive_edge_temporal_projection, are filled only when the existing value is falsy; merge_work_artifact_roles merges the artifact roles; all_facts_expired is set to True only when the projection reports it. include_current_edge_projection=False leaves out the fact-edge projection; include_replaced_edges is passed on as include_replaced, and recall sets it only for a world-time cutoff before now. The recall's temporal context is passed on as context, so a fact whose replacement starts later counts as active until that change (#1916)."
     },
     {
       "id": "I7",

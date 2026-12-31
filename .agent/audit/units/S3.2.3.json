@@ -31,7 +31,8 @@
     "tests/test_cf247_adjacency_edge_types.py",
     "tests/test_issue_923_922_recall_degradation.py",
     "tests/test_s3_c7_adjacency_groundwork.py",
-    "tests/test_s3_r3_read_contracts.py"
+    "tests/test_s3_r3_read_contracts.py",
+    "tests/test_recall_future_replacement.py"
   ],
   "invariants": [
     {
@@ -40,7 +41,7 @@
     },
     {
       "id": "I2",
-      "text": "A malformed row is skipped and counted without losing the rest, with one warning per recall that gives the reason counts (not_a_row, missing_endpoint, self_loop, bad_weight) and no row data. Endpoints are stripped strings and equal endpoints are a self-loop. A None weight means 1.0; a bool, non-numeric, non-finite, zero or negative weight is bad_weight and its row is skipped. A row with a blank edge_uuid still ranks but is not indexed. Rows that are not CURRENT or UNKNOWN at the recall's captured time are dropped, uncounted. Each endpoint that is in eligible_uuids gets the weight added; an endpoint outside it gets no score."
+      "text": "A malformed row is skipped and counted without losing the rest, with one warning per recall that gives the reason counts (not_a_row, missing_endpoint, self_loop, bad_weight) and no row data. Endpoints are stripped strings and equal endpoints are a self-loop. A None weight means 1.0; a bool, non-numeric, non-finite, zero or negative weight is bad_weight and its row is skipped. A row with a blank edge_uuid still ranks but is not indexed. Rows that are not CURRENT or UNKNOWN at the recall's captured time are dropped, uncounted; the role is read through fact_edge_temporal, so the link of a fact whose replacement starts later counts until that change (#1916). Each endpoint that is in eligible_uuids gets the weight added; an endpoint outside it gets no score."
     },
     {
       "id": "I3",
