@@ -609,6 +609,8 @@ async def _run_recall(
     _obs_slots_for_history: set[tuple[str, str, str, str, str]] = set()
     # Best observation cosine per slot: the history lane's relevance score (#243).
     _obs_slot_best_cosine: dict[tuple[str, str, str, str, str], float] = {}
+    # Who the question is about (G17); empty when it does not say. Gates both verdict lanes.
+    query_subjects: set[str] = set()
     # Counted authority only (unit R): counted Views and their occurrences stay out of the ranked
     # list. _occurrence_obs_ids are the injected occurrence observations, dropped below when their
     # slot gets a counted verdict.
@@ -721,14 +723,14 @@ async def _run_recall(
                         _obs_times.append(ObservationTime(
                             assertion_id=aid, slot=_slot, operation=str(hit.get("operation") or ""),
                             valid_at=hit.get("valid_at")))
-                    # History-only mode deliberately collects the matched slot but does not inject
-                    # the raw observation or run scalar-state authority/suppression work.
-                    if not service.scalar_view_authority_enabled:
-                        continue
                     # A hit can supply the subject label without injecting its raw quote.
                     subject_display = str(hit.get("subject_display") or "").strip()
                     if _subj and subject_display:
                         obs_subject_displays.setdefault(_subj, subject_display)
+                    # History-only mode deliberately collects the matched slot but does not inject
+                    # the raw observation or run scalar-state authority/suppression work.
+                    if not service.scalar_view_authority_enabled:
+                        continue
                     if aid in obs_dedup_skip:
                         continue
                     if aid in existing_uuids:
@@ -1356,7 +1358,10 @@ async def _run_recall(
                     _obs_slots_for_history, _obs_slot_best_cosine):
                 if not subj or not attr or not vk:
                     continue
-                # Same relevance gate as the authority loop: a history verdict is a verdict too.
+                # Same subject and relevance gates as the authority loop: a history verdict is a
+                # verdict too, and context prints it without naming its subject.
+                if query_subjects and subj not in query_subjects:
+                    continue
                 if _sh_min_sim > 0 and _obs_slot_best_cosine.get(
                         (subj, attr, scp, vk, un), float("-inf")) < _sh_min_sim:
                     continue
