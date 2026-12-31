@@ -57,7 +57,7 @@ from menhir.infrastructure.telemetry import record_mcp_event
 from menhir.domain.utils import days_ago
 from datetime import datetime
 from menhir.domain.temporal import (
-    RecallTemporalContext, TemporalRole, is_current_belief, iso8601_sort_key, parse_iso8601,
+    RecallTemporalContext, TemporalRole, fact_edge_temporal, is_current_belief, iso8601_sort_key, parse_iso8601,
     temporal_fact_metadata, temporal_role,
 )
 from menhir.services.scheduler_protocols import LifecycleServiceProtocol
@@ -204,7 +204,7 @@ def _filter_to_current_beliefs(rows: list[dict[str, object]]) -> list[dict[str, 
     """Filter facts eligible for current assertion; world and belief end dates differ."""
 
     ctx = RecallTemporalContext.capture()
-    return [r for r in rows if is_current_belief(temporal_fact_metadata(r), now=ctx.now)]
+    return [r for r in rows if is_current_belief(fact_edge_temporal(r, ctx), now=ctx.now)]
 
 
 _FACT_SLOTS = 5
@@ -218,7 +218,7 @@ def replaced_fact_texts(
     """Per memory, the fact texts that only replaced facts state; a text said again since is not one."""
     texts: dict[str, dict[bool, set[str]]] = {}
     for row in rows:
-        replaced = temporal_role(temporal_fact_metadata(row), context=temporal) is TemporalRole.HISTORICAL
+        replaced = temporal_role(fact_edge_temporal(row, temporal), context=temporal) is TemporalRole.HISTORICAL
         by_state = texts.setdefault(str(row.get("node_uuid") or ""), {True: set(), False: set()})
         by_state[replaced].add(" ".join(str(row.get("fact") or "").split()))
     return {uuid: by_state[True] - by_state[False] for uuid, by_state in texts.items()}
@@ -252,7 +252,8 @@ def _build_temporal_facts(
     """Group fact-edge rows by node_uuid, cap to 5 most recent, and build TemporalFact tuples.
 
     Sorts by created_at DESC (None last), caps to 5 most recent per node,
-    and assigns temporal_role based on whether expired_at is None.
+    and assigns temporal_role based on whether expired_at is None. A fact whose replacement
+    starts later stays current until then.
     With ``replaced_last`` (#1672) replaced facts come after the others, and without
     ``include_invalidated`` up to `DEFAULT_REPLACED_FACTS` of them fill slots that are left free, so
     they never cost another fact its place.
@@ -280,7 +281,7 @@ def _build_temporal_facts(
             if len(facts) + (len(replaced) if include_invalidated else 0) == _FACT_SLOTS:
                 break
             stamps = temporal_fact_metadata(row)
-            role = temporal_role(stamps, context=ctx)
+            role = temporal_role(fact_edge_temporal(row, ctx), context=ctx)
             if role in (TemporalRole.INVALID_BOUNDS, TemporalRole.NOT_YET_KNOWN, TemporalRole.NOT_YET_VALID):
                 continue
             if ctx.world_only and ctx.cutoff is not None and role is TemporalRole.EXPIRED_WORLD:

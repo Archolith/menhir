@@ -6,7 +6,7 @@ Part of RecallSupportMixin; composed by menhir.services.recall_support.
 from __future__ import annotations
 
 from menhir.domain.temporal import (
-    RecallTemporalContext, TemporalRole, temporal_fact_metadata, temporal_role,
+    RecallTemporalContext, TemporalRole, fact_edge_temporal, temporal_role,
 )
 
 import asyncio
@@ -93,7 +93,7 @@ def _current_adjacency_rows(
             skipped[row] += 1
             continue
         # Edges that were not valid at this recall's captured time do not shape its ranking.
-        if temporal_role(temporal_fact_metadata(raw_row), context=temporal) not in (
+        if temporal_role(fact_edge_temporal(raw_row, temporal), context=temporal) not in (
             TemporalRole.CURRENT, TemporalRole.UNKNOWN,
         ):
             continue

@@ -171,7 +171,10 @@ class ReadsProvenanceMixin:
         if not node_uuids:
             return []
         from menhir.domain.namespace import same_memory_scope_params, tenant_scope_params
-        from menhir.infrastructure.base.candidate_provenance import candidate_provenance_admission_cypher
+        from menhir.infrastructure.base.candidate_provenance import (
+            candidate_provenance_admission_cypher,
+            ends_later_from_day,
+        )
         from menhir.infrastructure.cypher_dialect import FALKOR
 
         query = candidate_provenance_admission_cypher(FALKOR) + """
@@ -188,7 +191,8 @@ class ReadsProvenanceMixin:
                    | {
                        valid_at: toString(r[$valid_at_key]),
                        invalid_at: toString(r[$invalid_at_key]),
-                       expired_at: toString(r[$expired_at_key])
+                       expired_at: toString(r[$expired_at_key]),
+                       ended_by_reason: r[$ended_by_reason_key]
                      } ] AS _fe
             WITH n, _fe, episode_sources, evidence_node_kinds,
                  [e IN _fe WHERE e.expired_at IS NULL] AS _active_fe
@@ -229,6 +233,11 @@ class ReadsProvenanceMixin:
                      total: size(_fe),
                      active: size(_active_fe),
                      expired: size(_fe) - size(_active_fe),
+                     ends_later: [e IN _fe
+                       WHERE e.expired_at IS NOT NULL AND e.valid_at IS NOT NULL
+                         AND left(e.invalid_at, 10) >= $ends_later_from
+                       | {valid_at: e.valid_at, invalid_at: e.invalid_at,
+                          ended_by_reason: e.ended_by_reason}],
                      valid_ats: CASE
                        WHEN size(_active_fe) > 0 AND size(_active_fe) <= 64
                             AND all(e IN _active_fe WHERE e.valid_at IS NOT NULL)
@@ -267,6 +276,8 @@ class ReadsProvenanceMixin:
                 "valid_at_key": "valid_at",
                 "invalid_at_key": "invalid_at",
                 "expired_at_key": "expired_at",
+                "ended_by_reason_key": "ended_by_reason",
+                "ends_later_from": ends_later_from_day(),
                 "supported_by_type": "SUPPORTED_BY",
                 "evidence_kind_key": "kind",
                 "wa_label": "WorkArtifact",

@@ -1295,7 +1295,8 @@ class MemoryProvenanceMixin(MemoryQueryBase):
             RETURN a.uuid AS source, b.uuid AS target,
                    r.weight AS weight, r.uuid AS edge_uuid,
                    toString(r.valid_at) AS valid_at, toString(r.invalid_at) AS invalid_at,
-                   toString(r.created_at) AS created_at, toString(r.expired_at) AS expired_at
+                   toString(r.created_at) AS created_at, toString(r.expired_at) AS expired_at,
+                   r['ended_by_reason'] AS ended_by_reason
             """
         params = {
             "candidate_uuids": unique_uuids,
