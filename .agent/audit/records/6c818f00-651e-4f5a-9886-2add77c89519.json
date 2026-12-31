@@ -1,0 +1,275 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "e128b26abe53e88f229f473ac199c3ec67600ace",
+        "path": "src/menhir/api/routes_recall.py"
+      },
+      {
+        "blob": "64d904d888aad2f41906c44989350ad8fccadbbf",
+        "path": "src/menhir/core/backend_client_ops_recall.py"
+      },
+      {
+        "blob": "f1225a35841ece4eb68116c1d5a4735a7804934d",
+        "path": "src/menhir/core/backend_protocol_recall.py"
+      },
+      {
+        "blob": "e4fe14890c977668f4963b84c6281c97cc89ae08",
+        "path": "src/menhir/core/backend_runtime_data_ops_recall.py"
+      },
+      {
+        "blob": "d3959815b91c3024a912e3a861ab5cd99d9d8b03",
+        "path": "src/menhir/domain/recall.py"
+      },
+      {
+        "blob": "0a07e5d7c37ef2988c1d51fa297823b3aaea48fc",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_views.py"
+      },
+      {
+        "blob": "e0abaac8c5de7ae4991eedf280a3bbd6987d7bb3",
+        "path": "src/menhir/infrastructure/scalar_view_repository.py"
+      },
+      {
+        "blob": "27e15774922839bc889ef4873055b1f557fe184a",
+        "path": "src/menhir/mcp/tool_profiles.py"
+      },
+      {
+        "blob": "34ea876b6881c1da54d1f9c7339db7851a989b77",
+        "path": "src/menhir/mcp/tools/recall/get_scalar_view_items.py"
+      },
+      {
+        "blob": "c61a6a1af3151c27ca787d826bea5f529e3a9435",
+        "path": "src/menhir/services/recall_policies.py"
+      },
+      {
+        "blob": "4fcb2e42b74854f8a229f2732fc16e936551304c",
+        "path": "src/menhir/services/scalar_view_items.py"
+      },
+      {
+        "blob": "86a452ed243bd6120fa912f21c7c0e65acae7269",
+        "path": "tests/e2e/test_e2e_09_scalar_state.py"
+      },
+      {
+        "blob": "c9e3738672697eee8612651cfc38e966d862cedc",
+        "path": "tests/infrastructure/test_cf113_contributor_pagination.py"
+      },
+      {
+        "blob": "4c70067388b846e10e07dff77db826f3c8a2ec7b",
+        "path": "tests/infrastructure/test_scalar_view_read_default_silo_spelling.py"
+      },
+      {
+        "blob": "3d48644146d6a317561c9c6bd2f386dce9931e30",
+        "path": "tests/test_api_response_scrub.py"
+      },
+      {
+        "blob": "0c4f6ccf1ff068a0b0c45e3f8bc01cd1141b8c34",
+        "path": "tests/test_api_routes.py"
+      },
+      {
+        "blob": "d33d887e88d1a4d2007e0d25b59fa4ff2ff5e71b",
+        "path": "tests/test_mcp_gateway.py"
+      },
+      {
+        "blob": "45ab48da624604fc341598966e3138a00e405449",
+        "path": "tests/test_s3_c18_scalar_drilldown.py"
+      },
+      {
+        "blob": "6fcf71d205968de30d15b80fa4d06e3c9f451d94",
+        "path": "tests/test_scalar_view_collapse_drilldown.py"
+      },
+      {
+        "blob": "4474e37d22a775c568fc7c2f036812de6f32e3da",
+        "path": "tests/test_scalar_view_items_live.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/routes_recall.py",
+      "src/menhir/core/backend_runtime_data_ops_recall.py",
+      "src/menhir/mcp/tools/recall/__init__.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/e2e/test_e2e_09_scalar_state.py tests/infrastructure/test_cf113_contributor_pagination.py tests/infrastructure/test_scalar_view_read_default_silo_spelling.py tests/test_api_response_scrub.py tests/test_api_routes.py tests/test_mcp_gateway.py tests/test_s3_c18_scalar_drilldown.py tests/test_scalar_view_collapse_drilldown.py tests/test_scalar_view_items_live.py [221 passed, 8 skipped]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "b9c7a05ef3aedae822ad2b2e28edcbcb45a291f2eb8a2b6c2c66dd968c541024"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "X01",
+      "finding_id": "16367e1a-9085-4720-8b3b-34f2f52f6ddd/F12",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The drill-down and foundation reads check fewer erase markers than the other reads. They check the View and the source, not markers keyed by the assertion or its subject. The erase deletes assertions by all of these keys in the same transaction as the memory, so nothing erased was found readable; this is a missing second guard."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "16367e1a-9085-4720-8b3b-34f2f52f6ddd/F13",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The page offset has no upper limit. An offset beyond a 64-bit integer passes the service, both routes and the tool unchanged and would reach the database."
+    },
+    {
+      "audit": "X02",
+      "finding_id": "16367e1a-9085-4720-8b3b-34f2f52f6ddd/F14",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A blank namespace reads a different silo on one of the two routes. The contributors route keeps a namespace of spaces and finds nothing; the items route reads the default silo."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "16367e1a-9085-4720-8b3b-34f2f52f6ddd/F15",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The tool page and the REST page describe the same item differently. The tool leaves out event_basis and mentioned_at, the two routes use different field names and default limits, a value stored only as JSON is returned as its text, and the runtime method does not pass its result through the JSON conversion that recall_history uses."
+    },
+    {
+      "audit": "A04",
+      "finding_id": "16367e1a-9085-4720-8b3b-34f2f52f6ddd/F16",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The total and the page come from two reads. A write between them makes the reported total wrong by the difference. Paging itself still ends correctly."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "16367e1a-9085-4720-8b3b-34f2f52f6ddd/F17",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Test gaps on the drill-down. No test covers a namespace of spaces, a very large offset, or erase markers keyed by assertion or subject."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-recheck-pr1963-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": "16367e1a-9085-4720-8b3b-34f2f52f6ddd",
+  "repository": "Archolith/menhir",
+  "review_uuid": "6c818f00-651e-4f5a-9886-2add77c89519",
+  "reviewed_at": "2026-12-31T18:01:48Z",
+  "reviewed_commit": "16ac44533ddd76271ac63976b36c822d36a0590e",
+  "reviewer": "Claude Code (orchestrator)",
+  "schema": 1,
+  "scope_notes": "Recheck of 16367e1a-9085-4720-8b3b-34f2f52f6ddd after #1963, not a second full review. The diff since f1155bb99 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "16367e1a-9085-4720-8b3b-34f2f52f6ddd",
+  "unit": "S3.6.3",
+  "unknowns": [
+    "Paging, history fallback and the counting switch were not run on a live database."
+  ],
+  "unwired_code": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F13, F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F17.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}

@@ -1,0 +1,261 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "adef1f7449ca3fbd22dc3dca6dbf8d4b5ff5c3e6",
+        "path": "src/menhir/config/settings_model.py"
+      },
+      {
+        "blob": "c36158284ff91ac08e85b45d00a8e7a8d240a323",
+        "path": "src/menhir/domain/namespace.py"
+      },
+      {
+        "blob": "9c48a69fdca84c0318bb06e87eceacb448fecc68",
+        "path": "src/menhir/domain/oracle_combiner.py"
+      },
+      {
+        "blob": "ce90ea4059ff1bec89292aad9c6e44e635a85712",
+        "path": "src/menhir/domain/oracles.py"
+      },
+      {
+        "blob": "3fe1f650bbc78058a5906eda49a9019e7a0a111f",
+        "path": "src/menhir/domain/retrieval_tuning.py"
+      },
+      {
+        "blob": "db9e7708d1b87fc89ae9cee331dfb1fef2e94069",
+        "path": "src/menhir/domain/scope.py"
+      },
+      {
+        "blob": "9cb22787529a54cfed51e0794edf18e7e13ab19b",
+        "path": "src/menhir/domain/warden.py"
+      },
+      {
+        "blob": "43667c2a1fb2292fbffb2184ff399d58559c9ebe",
+        "path": "src/menhir/infrastructure/cypher.py"
+      },
+      {
+        "blob": "de6f429084a2f78455550529d9c9fc6bdd773232",
+        "path": "src/menhir/infrastructure/facet_graph_reader.py"
+      },
+      {
+        "blob": "78e351c791a24649be2182ea3fdeb46c34bdfe9d",
+        "path": "src/menhir/infrastructure/memory_queries_candidate.py"
+      },
+      {
+        "blob": "e0abaac8c5de7ae4991eedf280a3bbd6987d7bb3",
+        "path": "src/menhir/infrastructure/scalar_view_repository.py"
+      },
+      {
+        "blob": "6bfe48ad93bdf0f8584308b5b1c09291354082d5",
+        "path": "src/menhir/services/assertion_pipeline.py"
+      },
+      {
+        "blob": "2f80abe6440dbb27dd5ab697172d8cff3f2ce379",
+        "path": "src/menhir/services/recall_pipeline_history.py"
+      },
+      {
+        "blob": "b114064ee8cd18e96a7de9ba1f8901f5972edade",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "96f4843d09b7f90131d7114d2a01582def332d25",
+        "path": "src/menhir/services/recall_support_adjacency.py"
+      },
+      {
+        "blob": "f2b0c7cfff02c226e5f2b63a55cd5fc8014b315f",
+        "path": "src/menhir/services/recall_support_frontier.py"
+      },
+      {
+        "blob": "2084e2b8483ceb6f4c131c4003afc7ac23519219",
+        "path": "src/menhir/services/recall_support_rehydration.py"
+      },
+      {
+        "blob": "40374d2ad1a4b7fa16d7b02f5288464f25e24a2e",
+        "path": "src/menhir/services/retrieval_oracles.py"
+      },
+      {
+        "blob": "af8af30465c233d0c058a7f3bdfb732c07b9bcd2",
+        "path": "tests/domain/test_scope.py"
+      },
+      {
+        "blob": "41f922bbb583c553790c09e506d4e0a76a855ec7",
+        "path": "tests/domain/test_scope_dimensions_s3_4_2.py"
+      },
+      {
+        "blob": "00c2851be2f7d889e5d968aedad953b1aae42627",
+        "path": "tests/domain/test_warden.py"
+      },
+      {
+        "blob": "79caba3f3bf5d71dfd54cbd22fb26ab17f036a09",
+        "path": "tests/test_retrieval_oracles.py"
+      },
+      {
+        "blob": "ba558c736c46af0ba03b288f6b508888768a3905",
+        "path": "tests/test_s3_f1_namespace_reads.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/domain/oracles.py",
+      "src/menhir/domain/warden.py",
+      "src/menhir/services/assertion_pipeline.py",
+      "src/menhir/services/retrieval_oracles.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/domain/test_scope.py tests/domain/test_scope_dimensions_s3_4_2.py tests/domain/test_warden.py tests/test_retrieval_oracles.py tests/test_s3_f1_namespace_reads.py [107 passed]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "8ed17912e88d76e42185b01de46c8c0d9e2b1ffed52956d8b9727716673d146b"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A13",
+      "finding_id": "5cc0f228-dd0f-4cd8-b584-8c250dd7d66e/F07",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The comment above SCOPE_DIMENSIONS is wrong for namespace. It says a dimension conflicts only when set on both sides. A set query namespace also conflicts with a candidate that has none, which is what keeps unverified memories out."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "5cc0f228-dd0f-4cd8-b584-8c250dd7d66e/F08",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. scope_conflict raises TypeError when the query namespace is not a string. Recall normalizes the namespace first, so only a direct caller can reach it, and the module does not say so."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-recheck-pr1963-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": "3331b124-5ec8-4f0c-af86-e56cdde2494a",
+  "repository": "Archolith/menhir",
+  "review_uuid": "a240bfd8-b445-48d8-9e88-e78fecf0fd51",
+  "reviewed_at": "2026-12-31T18:01:18Z",
+  "reviewed_commit": "16ac44533ddd76271ac63976b36c822d36a0590e",
+  "reviewer": "Claude Code (orchestrator)",
+  "schema": 1,
+  "scope_notes": "Recheck of 3331b124-5ec8-4f0c-af86-e56cdde2494a after #1963, not a second full review. The diff since 17b5bc7de in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "3331b124-5ec8-4f0c-af86-e56cdde2494a",
+  "unit": "S3.4.2",
+  "unknowns": [
+    "Nothing was run on a live Neo4j or FalkorDB for this review.",
+    "Whether every seeded candidate path (scalar history, facet lane) supplies a namespace was not traced; a missing one is refused, not leaked."
+  ],
+  "unwired_code": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}

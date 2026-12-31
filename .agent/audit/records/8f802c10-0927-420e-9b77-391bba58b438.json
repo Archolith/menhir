@@ -1,0 +1,289 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "e128b26abe53e88f229f473ac199c3ec67600ace",
+        "path": "src/menhir/api/routes_recall.py"
+      },
+      {
+        "blob": "47f6ad59ac09e16237e79e225370904c855b3d4a",
+        "path": "src/menhir/api/routes_support_recall.py"
+      },
+      {
+        "blob": "e4fe14890c977668f4963b84c6281c97cc89ae08",
+        "path": "src/menhir/core/backend_runtime_data_ops_recall.py"
+      },
+      {
+        "blob": "0f7fdbbd16e46ab6a02ef2274af425d4a6ef307b",
+        "path": "src/menhir/domain/payload_scrub.py"
+      },
+      {
+        "blob": "d3959815b91c3024a912e3a861ab5cd99d9d8b03",
+        "path": "src/menhir/domain/recall.py"
+      },
+      {
+        "blob": "a38c55ef07eab99195dec452bc80ec4e3abb409c",
+        "path": "src/menhir/domain/recall_secret_guard.py"
+      },
+      {
+        "blob": "ca8b05ff461074609078efaa5d3c97ad2563926f",
+        "path": "src/menhir/domain/temporal.py"
+      },
+      {
+        "blob": "2222812f2f610c8a017b3dc774dba27b2539bf7d",
+        "path": "src/menhir/infrastructure/erasure_fence_cypher.py"
+      },
+      {
+        "blob": "5d6f3939ed1fe06f1f03d6baef0202b448225436",
+        "path": "src/menhir/infrastructure/memory_queries_episode_search.py"
+      },
+      {
+        "blob": "04e9b3e0bacd8b449c382ea29638ef2a561c1271",
+        "path": "src/menhir/infrastructure/memory_queries_timeline.py"
+      },
+      {
+        "blob": "88e3861449f29558d6373ca3ac16f6162c3844b8",
+        "path": "src/menhir/mcp/contracts_tool.py"
+      },
+      {
+        "blob": "d084394c4c90a6ddf928c104c6ec2ea979390d92",
+        "path": "src/menhir/mcp/namespace_note.py"
+      },
+      {
+        "blob": "44e0096c6d199dd0eb92ddb09fe22b07bae16e16",
+        "path": "src/menhir/mcp/recall_query_log.py"
+      },
+      {
+        "blob": "a6aebe26de9fc14c16c9da886bc368d6c6eb333f",
+        "path": "src/menhir/mcp/tools/recall/recall_history.py"
+      },
+      {
+        "blob": "2f80abe6440dbb27dd5ab697172d8cff3f2ce379",
+        "path": "src/menhir/services/recall_pipeline_history.py"
+      },
+      {
+        "blob": "c61a6a1af3151c27ca787d826bea5f529e3a9435",
+        "path": "src/menhir/services/recall_policies.py"
+      },
+      {
+        "blob": "3e9d47f4639b540dbd815e24c150df0dc3919b52",
+        "path": "src/menhir/services/recall_service.py"
+      },
+      {
+        "blob": "cf96bd9842d4522f53b16c2789ca3a7183e1b43b",
+        "path": "tests/test_recall_history.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/mcp/tools/recall/__init__.py",
+      "src/menhir/services/recall_pipeline.py",
+      "src/menhir/services/recall_pipeline_run.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_recall_history.py [31 passed]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "3ddc29aa37a6ec64080d9f9ff296bc1a69f13bd0dbd53a793dbd103199c46bb6"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "X03",
+      "finding_id": "71cac7bb-5579-4191-80dd-5fd7f4a87593/F09",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "Future-dated episodes (reference_time > now / activation_pending) are neither bounded by now nor labeled advisory; doc drift between SERVER_INSTRUCTIONS/AGENTS.menhir.md and docs/agent-usage.md (recall_pipeline_history.py:182-209, instructions.py:13-48)."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "af8c827a-3d6e-49cf-8bba-9222fecd445c/F11",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. History drops match scores and cuts long text without saying so. The tool removes the similarity and rank, and content over 4,000 characters ends in '...' with no field that marks the cut."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "af8c827a-3d6e-49cf-8bba-9222fecd445c/F12",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Query logging writes to SQLite on the event loop. render_recall_json writes the log row inline. Only when recall query logging is switched on."
+    },
+    {
+      "audit": "A13",
+      "finding_id": "af8c827a-3d6e-49cf-8bba-9222fecd445c/F13",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The tool text does not say that history covers source messages only. It searches stored messages. Replaced facts and conflicts are never read, and 'retired' refers to the message, not to a fact."
+    },
+    {
+      "audit": "A13",
+      "finding_id": "af8c827a-3d6e-49cf-8bba-9222fecd445c/F14",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. 'Oldest first' means the best matches, sorted by date. The best N by similarity are picked first and sorted after, so the oldest matching message can be missing."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "af8c827a-3d6e-49cf-8bba-9222fecd445c/F15",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. An empty namespace and a blank one mean different things. '' searches every namespace the caller may see; '   ' searches only the default one."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "af8c827a-3d6e-49cf-8bba-9222fecd445c/F16",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A direct caller passing an infinite or missing limit gets a raw Python error. int(limit) raises OverflowError or TypeError. The MCP tool and REST check the value first, so only in-process callers are affected."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "af8c827a-3d6e-49cf-8bba-9222fecd445c/F17",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. No offline test covers the erase fence or namespace scope of history. The test stub skips both; only the database tests exercise them."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-recheck-pr1963-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": "af8c827a-3d6e-49cf-8bba-9222fecd445c",
+  "repository": "Archolith/menhir",
+  "review_uuid": "8f802c10-0927-420e-9b77-391bba58b438",
+  "reviewed_at": "2026-12-31T18:01:25Z",
+  "reviewed_commit": "16ac44533ddd76271ac63976b36c822d36a0590e",
+  "reviewer": "Claude Code (orchestrator)",
+  "schema": 1,
+  "scope_notes": "Recheck of af8c827a-3d6e-49cf-8bba-9222fecd445c after #1963, not a second full review. The diff since 7830a0cc0 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "af8c827a-3d6e-49cf-8bba-9222fecd445c",
+  "unit": "S3.5.3",
+  "unknowns": [
+    "Whether approximate vector search on Neo4j can pick a different top N from FalkorDB's scan was not measured."
+  ],
+  "unwired_code": [
+    {
+      "disposition": "remove",
+      "evidence": "Searched src, tests and scripts: every importer takes RecallHistoryTool.",
+      "reachability": "ORPHANED",
+      "reason": "It repeats the tool class's execute and can drift from it.",
+      "symbol": "src/menhir/mcp/tools/recall/recall_history.py#recall_history"
+    }
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F15, F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F17.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F13, F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F09.",
+      "verdict": "fail"
+    }
+  ]
+}
