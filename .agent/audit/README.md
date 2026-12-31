@@ -241,6 +241,29 @@ the report instead.
    `end_to_end_path`, never both; each `test_results` item is
    `{command, result}` with `pass`, `fail` or `not_run` and an optional `verification` field.
 
+### Pull requests during an active audit
+
+Owner rule, 2026-12-31: while a section audit is under way, a pull request that
+changes audited code also rechecks that code, so reviewed sections stay current.
+An audit is under way until every section has been brought current for the release.
+
+1. When the code is final, commit it and run `report --format json`. The units to
+   recheck are those that were current on `main` and are stale on the branch.
+   `sme_impact` lists the same units once the head commit is on GitHub.
+2. For each unit, read the diff against its invariants and open findings, and rerun
+   its registered tests. Trace further wherever the diff changes behaviour the unit
+   relies on. Update the unit file if an owned file, a test or an invariant changed.
+3. File a new record per unit in the same pull request, as its last commit. It
+   supersedes the old one, carries its open findings word for word, and marks a
+   finding `resolved` only if this change fixes it. `scope_notes` says it is a recheck
+   of a named diff, not a second full review.
+4. Run `validate` and `report` again. No unit that was current on `main` may be stale.
+
+Units never reviewed, or already stale on `main`, are left to their section's own
+audit. Say in the pull request which units were rechecked. If another pull request
+merges first and changes the same evidence files, merge `main` and recheck those
+units again. A pull request that changes no evidence file needs no record.
+
 ### Limit extra evidence to the checks it supports
 
 A file passed with `--evidence` supports every check in the record. When an

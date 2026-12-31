@@ -15,6 +15,9 @@ Machine setup (where the server runs, login, fallback) lives outside this reposi
 | Reviewing a diff, or before a commit or PR | `sme_impact(base, head)`, and a check of every unit, stale review and out-of-date registry entry it lists | `sme_findings` for the touched units |
 | Questions and explanations | none | any read-only tool |
 
+While a section audit is under way, reviews that a pull request makes stale are
+[rechecked in that pull request](../audit/README.md#pull-requests-during-an-active-audit).
+
 Consult again only when the question, the affected contract, or the revision changes. Do not send
 secrets, private data, or whole diffs.
 
