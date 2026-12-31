@@ -60,9 +60,10 @@ class Store:
 
     def execute(self, query, params):
         self.calls.append(query)
-        if query == bulk._WRITE:
-            batch = params["rows"]
-            return [{"sources": len(batch), "links": sum(len(x[2]) for x in batch)}]
+        if query in (bulk._WRITE, bulk._REPAIR):
+            return [{"sources": len(params["rows"])}]
+        if query == bulk._LINKS:
+            return [{"links": sum(len(x[2]) for x in params["rows"])}]
         return [{"n": 1}]
 
 
@@ -103,7 +104,13 @@ def test_preflight_and_each_transaction_fenced(admission):
         assert lock.call_count == 4
         assert all(c.kwargs["scan_generation"] == 5 for c in lock.call_args_list)
     assert admission == ["open", "close"]
-    assert store.calls == [bulk._OPEN, bulk._WRITE, bulk._WRITE, bulk._FINISH]
+    assert store.calls == [
+        bulk._OPEN,
+        bulk._WRITE,
+        bulk._LINKS,
+        bulk._WRITE,
+        bulk._FINISH,
+    ]
 
 
 def test_changed_stream_never_commits_divergent_chunk(admission):
@@ -115,4 +122,73 @@ def test_changed_stream_never_commits_divergent_chunk(admission):
     ):
         publish(store, lambda: next(versions))
     assert admission == ["open", "close"]
-    assert store.calls == [bulk._OPEN, bulk._WRITE]
+    assert store.calls == [bulk._OPEN, bulk._WRITE, bulk._LINKS]
+
+
+class RepairStore(Store):
+    def execute(self, query, params):
+        if query == bulk._REPAIR:
+            self.batch = params["rows"]
+        return super().execute(query, params)
+
+
+def repair(store, selection, source=rows, budget=3):
+    return bulk.repair_sources(
+        store,
+        IdentityClaim(project_id="pid", root_key="x", generation=2, host="local"),
+        project="gln",
+        generation=7,
+        revision="one",
+        export_revision="two",
+        rows=source,
+        expected=bulk.inspect_manifest(rows),
+        artifact="f" * 64,
+        paths=frozenset(selection),
+        budget=budget,
+    )
+
+
+@pytest.mark.parametrize(
+    ("selection", "result"), [(["a"], (1, 2)), (["b", "c"], (2, 0))]
+)
+def test_repair_only_submits_selected_sources(admission, selection, result):
+    store = RepairStore()
+    factory = iter([rows()])
+    with patch.object(bulk, "lock_structure_project") as lock:
+        assert repair(store, selection, lambda: next(factory)) == result
+    assert [row[0] for row in store.batch] == selection
+    assert lock.call_count == 1 and lock.call_args.kwargs["scan_generation"] == 7
+    assert store.calls == ([bulk._REPAIR, bulk._LINKS] if result[1] else [bulk._REPAIR])
+    assert admission == ["open", "close"]
+
+
+@pytest.mark.parametrize("selection", [[], ["missing"], ["a", "b"]])
+def test_invalid_repair_never_opens_transaction(admission, selection):
+    store = RepairStore()
+    with pytest.raises(ValueError):
+        repair(store, selection)
+    assert not admission and not store.calls
+
+
+def test_repair_rejects_changes_outside_selected_rows(admission):
+    with pytest.raises(ValueError, match="changed evidence"):
+        repair(RepairStore(), ["a"], lambda: [A, B])
+    assert not admission
+
+
+def test_incomplete_repair_rolls_back_and_releases_slot(admission):
+    store = RepairStore()
+    with (
+        patch.object(bulk, "lock_structure_project"),
+        patch.object(store, "execute", side_effect=[[{"sources": 1}], [{"links": 1}]]),
+        pytest.raises(StaleStructureScan),
+    ):
+        repair(store, ["a"])
+    assert admission == ["open", "close"]
+
+
+def test_unselected_source_can_exceed_repair_budget(admission):
+    store = RepairStore()
+    with patch.object(bulk, "lock_structure_project"):
+        assert repair(store, ["c"], budget=1) == (1, 0)
+    assert store.batch == [["c", C.proof_hash, []]]

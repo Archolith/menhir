@@ -121,43 +121,53 @@ _CHECK = """
 MATCH (p:Entity {structure_project_id:$id,structure_path:'.'})
 WHERE p.proof_scan_generation=$gen AND p.partial_index=false AND p.proof_loading=$token
 """
-_WRITE = (
-    _CHECK
-    + """
-WITH p
+_REPLACE = """
 UNWIND $rows AS row
 MATCH (s:Entity {structure_project_id:$id,structure_path:row[0]})
 WHERE s.structure_role='symbol' AND s.symbol_kind IN ['lemma','theorem'] AND s.proof_hash=row[1]
-  AND NOT EXISTS {
-    MATCH (s)-[e:PROOF_USES]->(u)
-    WHERE coalesce(u.structure_project_id,'')<>$id OR any(k IN keys(e) WHERE k<>'in_statement')
-  }
-SET s.proof_generation=$gen, s.proof_state=CASE WHEN $revision=$export THEN 'current' ELSE 'projected' END, s.proof_artifact=null
+OPTIONAL MATCH (s)-[existing:PROOF_USES]->(u)
+WHERE coalesce(u.structure_project_id,'')<>$id OR any(k IN keys(existing) WHERE k<>'in_statement')
+WITH s, row, evidence_generation, count(existing) AS unsupported
+WHERE unsupported=0
+SET s.proof_generation=evidence_generation, s.proof_state=CASE WHEN $revision=$export THEN 'current' ELSE 'projected' END, s.proof_artifact=null
 WITH s,row
-CALL (s,row) {
-  MATCH (s)-[old:PROOF_USES]->(u)
-  WHERE NOT u.structure_path IN [item IN row[2] | item[0]]
-  DELETE old
-}
-CALL (s,row) {
-  UNWIND row[2] AS item
-  MATCH (t:Entity {structure_project_id:$id,structure_path:item[0]})
-  WHERE t.structure_role='symbol' AND t.symbol_kind IN ['lemma','theorem']
-  MERGE (s)-[e:PROOF_USES]->(t)
-  SET e.in_statement=CASE WHEN item[1] THEN true ELSE null END
-  RETURN count(e) AS written
-}
-RETURN count(s) AS sources, sum(written) AS links
+OPTIONAL MATCH (s)-[old:PROOF_USES]->(u)
+WHERE NOT u.structure_path IN [item IN row[2] | item[0]]
+DELETE old
+RETURN count(DISTINCT s) AS sources
 """
+_LINKS = """
+UNWIND $rows AS row
+MATCH (s:Entity {structure_project_id:$id,structure_path:row[0]})
+UNWIND row[2] AS item
+MATCH (t:Entity {structure_project_id:$id,structure_path:item[0]})
+WHERE t.structure_role='symbol' AND t.symbol_kind IN ['lemma','theorem']
+MERGE (s)-[e:PROOF_USES]->(t)
+SET e.in_statement=CASE WHEN item[1] THEN true ELSE null END
+RETURN count(e) AS links
+"""
+_WRITE = _CHECK + "WITH $gen AS evidence_generation\n" + _REPLACE
+_REPAIR = (
+    """
+MATCH (p:Entity {structure_project_id:$id,structure_path:'.'})
+WHERE p.proof_scan_generation=$gen AND p.partial_index=false
+  AND p.proof_loading IS NULL AND p.proof_bulk=true AND p.proof_claim=$claim
+  AND p.proof_artifact=$artifact AND p.proof_batch=$digest
+  AND p.proof_revision=$revision AND p.proof_export_revision=$export
+  AND p.proof_artifact_generation IS NOT NULL
+  AND (coalesce(p.indexed_commit,'')='' OR p.indexed_commit=$revision)
+WITH p.proof_artifact_generation AS evidence_generation
+"""
+    + _REPLACE
 )
 _FINISH = (
     _CHECK
     + """
-AND NOT EXISTS {
-  MATCH (s:Entity {structure_project_id:$id})
-  WHERE s.proof_state IN ['current','projected'] AND
-        (s.proof_generation IS NULL OR s.proof_generation<>$gen OR s.proof_artifact IS NOT NULL)
-}
+OPTIONAL MATCH (s:Entity {structure_project_id:$id})
+WHERE s.proof_state IN ['current','projected'] AND
+      (s.proof_generation IS NULL OR s.proof_generation<>$gen OR s.proof_artifact IS NOT NULL)
+WITH p, count(s) AS omitted
+WHERE omitted=0
 SET p.proof_artifact_generation=$gen, p.proof_artifact=$artifact,
     p.proof_claim=$claim, p.proof_batch=$digest, p.proof_bulk=true,
     p.proof_revision=$revision, p.proof_export_revision=$export,
@@ -167,22 +177,39 @@ RETURN count(p) AS n
 )
 
 
+def _replace_rows(
+    tx: Neo4jTransaction, query: str, params: dict[str, Any], links: int
+) -> None:
+    """Validate every source before creating links in the same fenced transaction."""
+    if tx.execute(query, params) != [{"sources": len(params["rows"])}]:
+        raise StaleStructureScan("Ineligible source or stale proof publication")
+    if links and tx.execute(_LINKS, {"id": params["id"], "rows": params["rows"]}) != [
+        {"links": links}
+    ]:
+        raise StaleStructureScan("Unresolved or duplicate proof target")
+
+
 def _preflight(
-    artifact: str, revision: str, export_revision: str, rows: Rows, expected: Manifest, budget: int,
-) -> tuple[list[bytes], str]:
+    artifact: str,
+    revision: str,
+    export_revision: str,
+    rows: Rows,
+    expected: Manifest,
+    budget: int,
+    chunks: list[bytes] | None = None,
+) -> str:
     if (
         not re.fullmatch("[a-f0-9]{64}", artifact)
         or not revision
         or not export_revision
     ):
         raise ValueError("Missing proof artifact or revision")
-    chunks: list[bytes] = []
     if inspect_manifest(rows, budget, _chunks=chunks) != expected:
         raise ValueError("Incomplete or changed evidence")
     digest = hashlib.sha256(
         json.dumps([expected.digest, revision, export_revision]).encode()
     ).hexdigest()
-    return chunks, digest
+    return digest
 
 
 def refresh_bulk(
@@ -200,7 +227,10 @@ def refresh_bulk(
     progress: Callable[[int, int], None] | None = None,
 ) -> None:
     """Import trusted local rows, including zero-degree sources. Different revisions stay projected."""
-    chunks, digest = _preflight(artifact, revision, export_revision, rows, expected, budget)
+    chunks: list[bytes] = []
+    digest = _preflight(
+        artifact, revision, export_revision, rows, expected, budget, chunks
+    )
     scope = dict(
         id=claim.project_id,
         gen=generation,
@@ -221,7 +251,9 @@ def refresh_bulk(
                 structure_name=project,
                 record=False,
             )
-            if tx.execute(query, {**scope, **params}) != [answer]:
+            if query == _WRITE:
+                _replace_rows(tx, query, {**scope, **params}, answer["links"])
+            elif tx.execute(query, {**scope, **params}) != [answer]:
                 raise StaleStructureScan("Stale or incomplete proof replacement")
 
         store.execute_write(run, timeout_s=600)
@@ -256,3 +288,80 @@ def refresh_bulk(
         commit(_FINISH, {"n": 1})
     finally:
         fence.release_structure_writer(store, handle)
+
+
+def repair_sources(
+    store: Neo4jRepository,
+    claim: IdentityClaim,
+    *,
+    project: str,
+    generation: int,
+    artifact: str,
+    revision: str,
+    export_revision: str,
+    rows: Rows,
+    expected: Manifest,
+    paths: frozenset[str],
+    budget: int = 12000,
+) -> tuple[int, int]:
+    """Replay selected sources from the active manifest in one atomic transaction.
+
+    Hash the complete stream once and retain only the requested immutable rows.
+    Never advance the artifact generation or mark an unselected source current.
+    Return the number of sources and target pairs submitted, including unchanged pairs.
+    """
+    wanted = frozenset(paths)
+    if not wanted or len(wanted) > budget:
+        raise ValueError("Choose a nonempty selection within the repair budget")
+    selected: list[ProofRow] = []
+
+    def capture() -> Iterator[ProofRow]:
+        weight = 0
+        for row in rows():
+            if row.path in wanted:
+                weight += 1 + len(row.targets)
+                if weight > budget:
+                    raise ValueError(
+                        "Selection exceeds one transaction. Split the repair"
+                    )
+                row = ProofRow(
+                    row.path, row.proof_hash, tuple((t, f) for t, f in row.targets)
+                )
+                selected.append(row)
+            yield row
+
+    # A small transaction limit must not exclude a larger, unselected proof.
+    digest = _preflight(
+        artifact, revision, export_revision, capture, expected, max(12000, budget)
+    )
+    if len(selected) != len(wanted):
+        raise ValueError("Requested source missing from the published manifest")
+    batch = next(batches(lambda: selected, budget))
+    count = sum(len(row.targets) for row in selected)
+
+    def run(tx: Neo4jTransaction) -> None:
+        lock_structure_project(
+            tx, claim, scan_generation=generation, structure_name=project, record=False
+        )
+        _replace_rows(
+            tx,
+            _REPAIR,
+            dict(
+                id=claim.project_id,
+                gen=generation,
+                claim=claim.generation,
+                artifact=artifact,
+                revision=revision,
+                export=export_revision,
+                digest=digest,
+                rows=batch,
+            ),
+            count,
+        )
+
+    handle = fence.admit_structure_writer(store, label=project, claim=claim)
+    try:
+        store.execute_write(run, timeout_s=600)
+    finally:
+        fence.release_structure_writer(store, handle)
+    return len(selected), count

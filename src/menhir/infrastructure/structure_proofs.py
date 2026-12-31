@@ -120,11 +120,11 @@ def publish_compiled_proofs(
             MATCH (n:Entity {structure_project_id: $id, structure_path: src.path})
             WHERE n.structure_role = 'symbol' AND n.proof_hash = src.digest
               AND n.symbol_kind IN ['theorem','lemma']
-              AND NOT EXISTS {
-                  MATCH (n)-[e:PROOF_USES|STATEMENT_USES]->(other)
-                  WHERE type(e) = 'STATEMENT_USES' OR size(keys(e)) > 0
-                     OR coalesce(other.structure_project_id, '') <> $id
-              }
+            OPTIONAL MATCH (n)-[e:PROOF_USES|STATEMENT_USES]->(other)
+            WHERE type(e) = 'STATEMENT_USES' OR size(keys(e)) > 0
+               OR coalesce(other.structure_project_id, '') <> $id
+            WITH n, count(e) AS unsupported
+            WHERE unsupported = 0
             SET n.proof_state = 'current', n.proof_artifact = $artifact, n.proof_generation = $generation
             WITH n
             OPTIONAL MATCH (n)-[old:PROOF_USES]->()

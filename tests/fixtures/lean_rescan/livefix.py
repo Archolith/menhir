@@ -332,6 +332,7 @@ def exercise(root, large):
         ProofRow,
         inspect_manifest,
         refresh_bulk,
+        repair_sources,
     )
 
     def records():
@@ -368,6 +369,8 @@ def exercise(root, large):
     else:
         raise AssertionError("no interrupt")
     assert answer(claim) == ProofResult("stale")
+    requested = frozenset({"Target.lean::Probe.target"})
+    reject(lambda: repair_sources(r, claim, paths=requested, **kw))
     # A surplus edge and a wrong statement flag must be repaired by replacement.
     q(
         "MATCH (s:Entity {structure_project_id:$id,structure_path:'Target.lean::Probe.target'})-[e:PROOF_USES]->(t), (u:Entity {structure_project_id:$id,structure_path:'Base.lean::Probe.left'}) SET e.in_statement=false CREATE (s)-[:PROOF_USES]->(u)",
@@ -379,6 +382,32 @@ def exercise(root, large):
         assert evidence(root, uid, "bulk") == pairs(after)
         assert snapshot(uid)["target"]["edges"][0][2] == {"in_statement": True}
     reject(lambda: refresh_bulk(r, claim, **{**kw, "artifact": "f" * 64}))
+    # A selected replay must be atomic, preserve other sources and handle zero targets.
+    original_control = snapshot(uid)["control"]["edges"]
+    q(
+        """
+        MATCH (n:Entity {structure_project_id:$id,structure_path:'Target.lean::Probe.target'})
+              -[e:PROOF_USES]->(t)
+        MATCH (z:Entity {structure_project_id:$id,structure_path:'Base.lean::Probe.left'})
+        SET e.in_statement=false
+        CREATE (n)-[:PROOF_USES]->(z), (z)-[:PROOF_USES]->(t)
+        """,
+        id=uid,
+    )
+    reject(
+        lambda: repair_sources(
+            r, claim, paths=requested, **{**kw, "artifact": "f" * 64}
+        )
+    )
+    assert len(snapshot(uid)["target"]["edges"]) == 2
+    assert repair_sources(r, claim, paths=requested, **kw) == (1, 1)
+    assert snapshot(uid)["target"]["edges"][0][2] == {"in_statement": True}
+    assert repair_sources(
+        r, claim, paths=frozenset({"Base.lean::Probe.left"}), **kw
+    ) == (1, 0)
+    assert snapshot(uid)["control"]["edges"] == original_control
+    assert evidence(root, uid, "selective") == pairs(after)
+    assert answer(claim) == ProofResult("current", ("Base.lean::Probe.right",))
     return uid, root, claim
 
 

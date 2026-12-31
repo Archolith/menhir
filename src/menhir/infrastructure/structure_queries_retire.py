@@ -36,7 +36,7 @@ class RetireMixin:
                   AND {self._joined_symbol_owner(project_id)}
                 WITH DISTINCT sym
                 OPTIONAL MATCH (dep:Entity)-[:PROOF_USES|STATEMENT_USES]->(sym)
-                WHERE dep.structure_project_id = sym.structure_project_id
+                WHERE ({" OR ".join(self._owner_arms("dep", project_id))})
                 SET dep.proof_state = 'pending', dep.proof_artifact = null, dep.proof_generation = null
                 WITH DISTINCT sym
                 DETACH DELETE sym

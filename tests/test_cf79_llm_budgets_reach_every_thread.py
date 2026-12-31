@@ -46,7 +46,11 @@ _KNOWN_RAW_THREADS = {
 }
 
 #: Executor dispatches that copy the caller's context themselves; a test below executes each one.
-_CONTEXT_COPYING_DISPATCHES = ["infrastructure/finish_in_thread.py:run_in_executor"]
+_CONTEXT_COPYING_DISPATCHES = [
+    "infrastructure/finish_in_thread.py:run_in_executor",
+    # Each read submits a fresh copy_context().run. Parsing remains on the scanner thread.
+    "infrastructure/project_scanner_lean.py:ThreadPoolExecutor(",
+]
 
 
 def test_the_context_copy_is_what_carries_the_budget() -> None:
