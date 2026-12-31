@@ -98,7 +98,7 @@ def test_every_projection_list_reads_its_own_pattern(repo: FalkorLiteRepository)
                 {"status": "superseded", "artifact_type": "spec", "superseded_by": replacement}
             ],
             "fact_temporal": {
-                "total": 1, "active": 1, "expired": 0,
+                "total": 1, "active": 1, "expired": 0, "ends_later": [],
                 "valid_ats": [start], "invalid_ats": [],
                 "all_valid_ats": [], "all_invalid_ats": [],
             },
@@ -111,7 +111,7 @@ def test_every_projection_list_reads_its_own_pattern(repo: FalkorLiteRepository)
             "episode_sources": [],
             "work_artifacts": [],
             "fact_temporal": {
-                "total": 1, "active": 1, "expired": 0,
+                "total": 1, "active": 1, "expired": 0, "ends_later": [],
                 "valid_ats": [start], "invalid_ats": [end],
                 "all_valid_ats": [], "all_invalid_ats": [],
             },

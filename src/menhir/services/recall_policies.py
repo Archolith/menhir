@@ -57,9 +57,10 @@ from menhir.infrastructure.telemetry import record_mcp_event
 from menhir.domain.utils import days_ago
 from datetime import datetime
 from menhir.domain.temporal import (
-    RecallTemporalContext, TemporalRole, is_current_belief, iso8601_sort_key, parse_iso8601,
+    RecallTemporalContext, TemporalRole, fact_edge_temporal, is_current_belief, iso8601_sort_key, parse_iso8601,
     temporal_fact_metadata, temporal_role,
 )
+from menhir.domain.value_change import compared_words, states_different_value
 from menhir.services.scheduler_protocols import LifecycleServiceProtocol
 from menhir.services.scoring_service import (
     GRAPHITI_RRF_DUAL_METHOD_MAX,
@@ -204,7 +205,7 @@ def _filter_to_current_beliefs(rows: list[dict[str, object]]) -> list[dict[str, 
     """Filter facts eligible for current assertion; world and belief end dates differ."""
 
     ctx = RecallTemporalContext.capture()
-    return [r for r in rows if is_current_belief(temporal_fact_metadata(r), now=ctx.now)]
+    return [r for r in rows if is_current_belief(fact_edge_temporal(r, ctx), now=ctx.now)]
 
 
 _FACT_SLOTS = 5
@@ -218,7 +219,7 @@ def replaced_fact_texts(
     """Per memory, the fact texts that only replaced facts state; a text said again since is not one."""
     texts: dict[str, dict[bool, set[str]]] = {}
     for row in rows:
-        replaced = temporal_role(temporal_fact_metadata(row), context=temporal) is TemporalRole.HISTORICAL
+        replaced = temporal_role(fact_edge_temporal(row, temporal), context=temporal) is TemporalRole.HISTORICAL
         by_state = texts.setdefault(str(row.get("node_uuid") or ""), {True: set(), False: set()})
         by_state[replaced].add(" ".join(str(row.get("fact") or "").split()))
     return {uuid: by_state[True] - by_state[False] for uuid, by_state in texts.items()}
@@ -252,7 +253,8 @@ def _build_temporal_facts(
     """Group fact-edge rows by node_uuid, cap to 5 most recent, and build TemporalFact tuples.
 
     Sorts by created_at DESC (None last), caps to 5 most recent per node,
-    and assigns temporal_role based on whether expired_at is None.
+    and assigns temporal_role based on whether expired_at is None. A fact whose replacement
+    starts later stays current until then.
     With ``replaced_last`` (#1672) replaced facts come after the others, and without
     ``include_invalidated`` up to `DEFAULT_REPLACED_FACTS` of them fill slots that are left free, so
     they never cost another fact its place.
@@ -280,7 +282,7 @@ def _build_temporal_facts(
             if len(facts) + (len(replaced) if include_invalidated else 0) == _FACT_SLOTS:
                 break
             stamps = temporal_fact_metadata(row)
-            role = temporal_role(stamps, context=ctx)
+            role = temporal_role(fact_edge_temporal(row, ctx), context=ctx)
             if role in (TemporalRole.INVALID_BOUNDS, TemporalRole.NOT_YET_KNOWN, TemporalRole.NOT_YET_VALID):
                 continue
             if ctx.world_only and ctx.cutoff is not None and role is TemporalRole.EXPIRED_WORLD:
@@ -334,14 +336,20 @@ def _tier_facts_match(a: frozenset[str], b: frozenset[str]) -> bool:
     return a == b or len(a & b) / len(a | b) > 0.8
 
 
+def _not_held_now(fact: TemporalFact) -> str | None:
+    """``superseded_belief`` or ``future`` for a fact that does not hold now, else None."""
+    return fact.temporal_role if fact.temporal_role in ("superseded_belief", "future") else None
+
+
 def label_and_collapse_self_tiers(
     results: list[ScoredMemory], *, anchored_uuid: str, inferred_uuid: str, replaced_apart: bool = True,
 ) -> list[ScoredMemory]:
     """Label the two self entities by tier and collapse cross-tier duplicate facts.
 
     An inferred fact is dropped only when a near-duplicate anchored fact is visible on the
-    anchored item of the same result, which is then marked ``corroborated``. With ``replaced_apart``
-    (#1672) a replaced fact is never a duplicate of one that still holds, however alike they read
+    anchored item of the same result, which is then marked ``corroborated``. Facts that state
+    different values are not duplicates, however long the text they share (#1908). With ``replaced_apart``
+    (#1672) a replaced or not yet started fact is never a duplicate of one that holds, however alike they read
     ("has 20 coins", "has 37 coins"). Recall-time only.
     """
     anchored_idx = next((i for i, sm in enumerate(results) if sm.uuid == anchored_uuid), None)
@@ -364,8 +372,10 @@ def label_and_collapse_self_tiers(
         tokens = _tier_fact_tokens(tf.fact)
         hits = [
             i for i, a in enumerate(anchored_tokens)
-            if _tier_facts_match(tokens, a) and not (replaced_apart and (
-                (anchored_facts[i].temporal_role == "superseded_belief") != (tf.temporal_role == "superseded_belief")))
+            if _tier_facts_match(tokens, a)
+            and not states_different_value(
+                compared_words(tf.fact), compared_words(anchored_facts[i].fact))
+            and not (replaced_apart and _not_held_now(anchored_facts[i]) != _not_held_now(tf))
         ]
         if not hits:
             kept.append(tf)

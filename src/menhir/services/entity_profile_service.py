@@ -162,8 +162,8 @@ def _read_facts(
     tier_of: Callable[[Mapping[str, Any]], str | None],
     attribution_of: Callable[[Mapping[str, Any]], str | None] | None = None,
     max_facts: int = MAX_FACTS,
-) -> tuple[list[Fact], list[Any], list[Mapping[str, Any]], bool]:
-    """Read and classify the facts of ``all_nodes``, plus their disputes and truncation flag."""
+) -> tuple[list[Fact], list[Fact], list[Any], list[Any], bool]:
+    """Read the facts of ``all_nodes``: (current, upcoming, past, disputes, truncated)."""
     rows = list(adapter.fetch_profile_facts(
         node_uuids=all_nodes, namespace=namespace, limit=max_facts + 1))
     facts_more = len(rows) > max_facts
@@ -179,10 +179,13 @@ def _read_facts(
     _fetch_missing_edges(
         adapter, wanted, visible=visible, fetched=fetched, namespace=namespace)
     visible.update(fetched)
-    current, past = classify_facts(
+    current, upcoming, past = classify_facts(
         rows, now=now, visible_by_uuid=visible, tier_of=tier_of, attribution_of=attribution_of)
 
-    live: dict[str, Fact] = {fact.uuid: fact for fact in current}
+    # A fact shown as current only until its replacement starts is already settled: no dispute.
+    live: dict[str, Fact] = {
+        fact.uuid: fact for fact in [*current, *upcoming] if is_live(visible[fact.uuid], now=now)
+    }
     conflicts: list[Mapping[str, Any]] = []
     if live:
         conflicts = list(adapter.fetch_fact_conflicts(edge_uuids=sorted(live), namespace=namespace))
@@ -200,7 +203,8 @@ def _read_facts(
             live[uuid] = fact_from_row(row, tier=tier_of(row))
     disputes = find_disputes(conflicts, live_by_uuid=live)
     current = mark_disputed_facts(current, disputes)
-    return current, past, disputes, facts_more
+    upcoming = mark_disputed_facts(upcoming, disputes)
+    return current, upcoming, past, disputes, facts_more
 
 
 def _read_values(
@@ -383,7 +387,7 @@ def _read_pass(
     bands = _read_bands(adapter, node_uuid=subject_uuid, namespace=namespace, edge_limit=mention_rows)
     attribution_of = _attribution_lookup(bands)
 
-    current, past, disputes, facts_more = _read_facts(
+    current, upcoming, past, disputes, facts_more = _read_facts(
         adapter, all_nodes=all_nodes, namespace=namespace, now=now, tier_of=tier_of,
         attribution_of=attribution_of, max_facts=max_facts)
     relations, relations_truncated = _read_relations(
@@ -408,7 +412,7 @@ def _read_pass(
 
     after = _read_entities(adapter, groups, namespace)
     pieces = {
-        "facts": current, "past": past, "disputes": disputes, "values": values, "ended": ended,
+        "facts": current, "upcoming": upcoming, "past": past, "disputes": disputes, "values": values, "ended": ended,
         "disputed_values": disputed_values, "slot_cut": slot_cut, "facts_more": facts_more,
         "surfaces_more": surfaces_more, "names": names, "mentions": mentions,
         "pending_rebind": pending_rebind, "subject": subject_row, "identity": identity,
@@ -510,6 +514,7 @@ async def run_entity_profile(
         names_sampled=pieces["names_sampled"],
         relations=pieces["relations"],
         relations_truncated=pieces["relations_truncated"],
+        upcoming_facts=pieces["upcoming"],
     )
     return _scrub(profile)
 
@@ -566,6 +571,7 @@ async def run_entity_profile_recall(
         names_sampled=pieces["names_sampled"],
         relations=pieces["relations"],
         relations_truncated=pieces["relations_truncated"],
+        upcoming_facts=pieces["upcoming"],
     )
     return _scrub(profile)
 
@@ -592,7 +598,7 @@ def read_entity_brief(
     nodes = [uuid, *(str(m) for m in row.get("merged_from") or [])]
     bands = _read_bands(
         adapter, node_uuid=uuid, namespace=namespace, edge_limit=RECALL_MENTION_ROWS)
-    facts, past, _disputes, _more = _read_facts(
+    facts, _upcoming, past, _disputes, _more = _read_facts(
         adapter, all_nodes=nodes, namespace=namespace, now=_coerce_now(now),
         tier_of=lambda _row: None, max_facts=RECALL_FACTS)
     relations, _truncated = _read_relations(
@@ -623,12 +629,15 @@ def read_entity_brief(
 #: scored surface is byte-identical to the pre-identity-match output.
 _ABSENT_ADDITIVE_KEYS = ("identity",)
 
+#: Payload sections holding facts, whose additive per-fact fields are stripped.
+_FACT_SECTIONS = ("facts", "upcoming_facts", "past_facts")
+
 
 def profile_payload(profile: EntityProfile) -> dict[str, Any]:
     """``asdict(profile)`` with the additive keys removed when they carry nothing.
 
     ``identity`` is dropped when ``None``; ``names_sampled`` is dropped when ``False``;
-    ``relations`` is dropped when empty; a fact's or past fact's ``attribution`` is dropped
+    ``relations`` and ``upcoming_facts`` are dropped when empty; a fact's or past fact's ``attribution`` is dropped
     when ``None`` and its additive ``episodes`` is never serialized. Each relation serializes as
     a plain dict of its fields, with ``episodes`` rendered as a list. So a profile with no scored
     surface and no relations serializes exactly as it did before these units.
@@ -637,17 +646,15 @@ def profile_payload(profile: EntityProfile) -> dict[str, Any]:
     for key in _ABSENT_ADDITIVE_KEYS:
         if payload.get(key) is None:
             payload.pop(key, None)
-    if not payload.get("names_sampled"):
-        payload.pop("names_sampled", None)
-    if not payload.get("relations"):
-        payload.pop("relations", None)
-    else:
-        for relation in payload["relations"]:
-            relation["episodes"] = list(relation.get("episodes") or ())
+    for key in ("names_sampled", "relations", "upcoming_facts"):
+        if not payload.get(key):
+            payload.pop(key, None)
+    for relation in payload.get("relations") or []:
+        relation["episodes"] = list(relation.get("episodes") or ())
     _strip_fact_episodes(payload)
     if "identity" in payload:
         return payload  # something is scored: keep every item's attribution (null when unscored)
-    for section in ("facts", "past_facts"):
+    for section in _FACT_SECTIONS:
         for item in payload.get(section) or []:
             item.pop("attribution", None)
             for replaced in item.get("replaces") or []:
@@ -657,7 +664,7 @@ def profile_payload(profile: EntityProfile) -> dict[str, Any]:
 
 def _strip_fact_episodes(payload: dict[str, Any]) -> None:
     """Drop the additive ``episodes`` field from the fact sections (relation views keep theirs)."""
-    for section in ("facts", "past_facts"):
+    for section in _FACT_SECTIONS:
         for item in payload.get(section) or []:
             item.pop("episodes", None)
             for replaced in item.get("replaces") or []:

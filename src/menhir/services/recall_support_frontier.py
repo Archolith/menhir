@@ -310,6 +310,7 @@ class RecallFrontierMixin:
         *, warden_status: WardenExecutionStatus | None = None,
         include_current_edge_projection: bool = True,
         include_replaced_edges: bool = False,
+        temporal: RecallTemporalContext | None = None,
         namespace: str | None = None,
     ) -> None:
         """Merge DERIVED ``evidence_kinds`` and ``project`` into candidate metadata.
@@ -389,7 +390,7 @@ class RecallFrontierMixin:
                 work_proj = derive_work_artifact_projection(_provenance_values(row.get("work_artifacts")))
                 edge_temporal = (
                     derive_edge_temporal_projection(
-                        row.get("fact_temporal"), include_replaced=include_replaced_edges,
+                        row.get("fact_temporal"), include_replaced=include_replaced_edges, context=temporal,
                     ) if include_current_edge_projection else {}
                 )
                 original = metadata_by_uuid[uuid]

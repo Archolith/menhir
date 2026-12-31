@@ -186,6 +186,9 @@ class EntityProfile:
     #: Fact- and mention-derived relation views for this entity. Additive: dropped from the
     #: payload entirely when empty.
     relations: tuple[Relation, ...] = ()
+    #: Facts whose stated start is still ahead, soonest first; never also in ``facts``.
+    #: Additive: dropped from the payload entirely when empty.
+    upcoming_facts: tuple[Fact, ...] = ()
 
 
 def _text(value: object) -> str:
@@ -209,6 +212,26 @@ def is_live(row: Mapping[str, Any], *, now: datetime) -> bool:
         return False
     invalid_dt = parse_iso8601(_opt_text(row.get("invalid_at")))
     return invalid_dt is None or invalid_dt > _aware(now)
+
+
+def _starts_later(row: Mapping[str, Any], *, now: datetime) -> bool:
+    """True when the row's stated start is after ``now``; no readable start counts as started."""
+    valid_dt = parse_iso8601(_opt_text(row.get("valid_at")))
+    return valid_dt is not None and valid_dt > _aware(now)
+
+
+def _holds_until_change(
+    row: Mapping[str, Any], *, kind: str, invalid_dt: datetime | None, now: datetime
+) -> bool:
+    """True for a fact already replaced in the store by one that only starts later.
+
+    Graphiti sets ``expired_at`` when it learns of the replacement, even when the change is
+    dated ahead, so the old fact is still true until its ``invalid_at``.
+    """
+    if kind != "replaced" or invalid_dt is None or invalid_dt <= now:
+        return False
+    valid_dt = parse_iso8601(_opt_text(row.get("valid_at")))
+    return valid_dt is None or valid_dt < invalid_dt
 
 
 def fact_from_row(
@@ -282,8 +305,11 @@ def classify_facts(
     visible_by_uuid: Mapping[str, Mapping[str, Any]],
     tier_of: Callable[[Mapping[str, Any]], str | None] | None = None,
     attribution_of: Callable[[Mapping[str, Any]], str | None] | None = None,
-) -> tuple[list[Fact], list[PastFact]]:
-    """Split fact rows into current facts and past facts (both newest first).
+) -> tuple[list[Fact], list[Fact], list[PastFact]]:
+    """Split fact rows into current, upcoming (soonest first) and past facts (newest first).
+
+    A fact is upcoming when its stated start is after ``now``. A fact replaced by one that
+    starts later stays current until that change.
 
     ``visible_by_uuid`` maps edge uuid to row for every visible edge (the rows
     read plus replacing edges fetched by uuid). ``tier_of`` decides each row's
@@ -295,6 +321,7 @@ def classify_facts(
     """
     now_dt = _aware(now)
     current: list[Fact] = []
+    upcoming_records: list[tuple[datetime, Fact]] = []
     past_records: list[tuple[PastFact, datetime]] = []
     seen: set[str] = set()
     for row in rows:
@@ -304,12 +331,11 @@ def classify_facts(
         seen.add(uuid)
         tier = tier_of(row) if tier_of is not None else None
         attribution = attribution_of(row) if attribution_of is not None else None
-        if is_live(row, now=now_dt):
-            current.append(fact_from_row(row, tier=tier, attribution=attribution))
-            continue
+        base = fact_from_row(row, tier=tier, attribution=attribution)
         invalid_raw = _opt_text(row.get("invalid_at"))
         invalid_dt = parse_iso8601(invalid_raw)
         expired_raw = _opt_text(row.get("expired_at"))
+        live = is_live(row, now=now_dt)
         if expired_raw is None:
             kind, by_uuid, by_text, changed_at, said_at = "ended", None, None, invalid_raw, None
         else:
@@ -317,7 +343,12 @@ def classify_facts(
                 row, uuid=uuid, invalid_raw=invalid_raw, invalid_dt=invalid_dt,
                 visible_by_uuid=visible_by_uuid,
             )
-        base = fact_from_row(row, tier=tier, attribution=attribution)
+        if live or _holds_until_change(row, kind=kind, invalid_dt=invalid_dt, now=now_dt):
+            if _starts_later(row, now=now_dt):
+                upcoming_records.append((parse_iso8601(base.valid_at) or _EPOCH, base))
+            else:
+                current.append(base)
+            continue
         past = PastFact(
             uuid=uuid, text=base.text, relation=base.relation,
             source_uuid=base.source_uuid, source_name=base.source_name,
@@ -339,7 +370,10 @@ def classify_facts(
         replace(fact, replaces=tuple(replaced_by[fact.uuid])) if fact.uuid in replaced_by else fact
         for fact in current
     ]
-    return current, past_list
+    upcoming = [
+        fact for _dt, fact in sorted(upcoming_records, key=lambda item: (item[0], item[1].uuid))
+    ]
+    return current, upcoming, past_list
 
 
 def find_disputes(
@@ -721,6 +755,7 @@ def assemble_profile(
     names_sampled: bool = False,
     relations: Iterable[Relation] = (),
     relations_truncated: bool = False,
+    upcoming_facts: Iterable[Fact] = (),
 ) -> EntityProfile:
     """Assemble the profile from UNCAPPED pieces; cap once and set ``truncated``.
 
@@ -756,5 +791,5 @@ def assemble_profile(
         mention_count=mention_count, first_seen=first_seen, last_seen=last_seen,
         state_incomplete=state_incomplete, truncated=tuple(sorted(truncated)),
         identity=identity, names_sampled=names_sampled,
-        relations=tuple(relations),
+        relations=tuple(relations), upcoming_facts=tuple(upcoming_facts),
     )

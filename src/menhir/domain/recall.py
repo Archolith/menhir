@@ -109,7 +109,7 @@ class TemporalFact:
     Clock semantics:
     - valid_at / invalid_at = WORLD time (when the fact was/stopped being true)
     - created_at / expired_at = BELIEF time (when menhir learned it / learned it was superseded)
-    - is_current_belief = (expired_at is None)
+    - is_current_belief = (expired_at is None), or its replacement has not started yet
     """
 
     fact: str | None

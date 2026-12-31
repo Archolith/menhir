@@ -170,7 +170,7 @@ def test_list_profile_entities_query_is_tenant_scoped_read_only_and_ordered():
     assert repo.list_profile_entities(namespace="ns1", kind="Person", limit=10) == []
     query, params = neo.calls[-1]
     assert "MATCH (n:Entity)" in query
-    assert "n.entity_kind = $entity_kind" in query and params["entity_kind"] == "Person"
+    assert "n.entity_kind = $entity_kind" in query and params["entity_kind"] == "person"
     # The sort key is projected and ORDER BY uses only the returned aliases.
     assert "toLower(coalesce(n.name, '')) AS sort_name" in query
     assert "ORDER BY sort_name, uuid" in query

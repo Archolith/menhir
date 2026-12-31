@@ -37,7 +37,8 @@ class GetEntityProfileTool(BaseJsonTool):
     open_world_hint = False
     description = (
         "Get what is currently known about one entity (a person, place, or thing): its "
-        "current facts, values with their change history, past facts, disputes and names. "
+        "current facts, upcoming facts (stated to start later), values with their change "
+        "history, past facts, disputes and names. "
         "Computed on each call; read-only. since / changed_at / ended_at are dates a change "
         "is stated to have happened; *_said_at are only when it was mentioned; "
         "state_incomplete means retry later."

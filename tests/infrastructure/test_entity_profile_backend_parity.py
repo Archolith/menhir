@@ -669,3 +669,25 @@ async def test_merge_then_unmerge_restores_both_profiles(
     after_b = await _profile(store, merge_graph["b"])
     assert after_a == before_a
     assert after_b == before_b
+
+
+@pytest.mark.online
+async def test_facts_that_start_later_are_upcoming(store: Any, full_graph: dict[str, str]) -> None:
+    """Read before the change dates: the replaced fact is still current, later ones upcoming."""
+
+    early = datetime(2023, 3, 1, tzinfo=timezone.utc)
+    result = await run_entity_profile(
+        MemoryGraphAdapter(neo4j=store), subject=full_graph["e"], namespace="default",
+        changes="latest", now=early,
+    )
+    assert {fact.uuid for fact in result.facts} == {full_graph["f1"], full_graph["replaced"]}
+    assert [fact.uuid for fact in result.upcoming_facts] == [
+        full_graph["f2"], full_graph["f3"], full_graph["f4"],
+    ]
+    assert [fact.disputed for fact in result.upcoming_facts] == [False, True, True]
+    assert {past.uuid for past in result.past_facts} == {
+        full_graph["own_end"], full_graph["unlinked"],
+    }
+
+    later = await _profile(store, full_graph["e"])
+    assert later.upcoming_facts == ()
