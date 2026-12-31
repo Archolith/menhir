@@ -382,8 +382,9 @@ def _format_when(tf: object) -> str:
         happened = "happened (time unstated)"
 
     if expired_at:
-        # Still current: the replacement is known but starts later.
-        ended = "replacement learned" if _tf(tf, "temporal_role") == "current_belief" else "superseded"
+        # Still current, or not started yet: the replacement is known but starts later.
+        ahead = _tf(tf, "temporal_role") in ("current_belief", "future")
+        ended = "replacement learned" if ahead else "superseded"
         learned = f"learned {created_at or '?'}, {ended} {expired_at}"
     elif created_at:
         learned = f"learned {created_at}"

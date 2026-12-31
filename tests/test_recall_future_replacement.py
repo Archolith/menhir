@@ -9,8 +9,13 @@ import pytest
 
 from menhir.domain.temporal import RecallTemporalContext, derive_edge_temporal_projection
 from menhir.mcp.formatters_memory import _format_when
-from menhir.services.recall_policies import _build_temporal_facts, replaced_fact_texts
+from menhir.services.recall_policies import (
+    _build_temporal_facts,
+    label_and_collapse_self_tiers,
+    replaced_fact_texts,
+)
 from menhir.services.recall_support_adjacency import _current_adjacency_rows
+from tests.test_inferred_self_recall import ANCHORED, INFERRED, _sm
 
 LEARNED = "2026-12-30T00:00:00+00:00"
 START = "2025-01-01T00:00:00+00:00"
@@ -113,6 +118,32 @@ def test_other_expired_facts_of_the_memory_are_not_counted() -> None:
     row = fact_temporal(active=[], expired=3, held=[(START, MOVE)])
     assert derive_edge_temporal_projection(row, context=at(BEFORE)) == {
         "valid_at": START, "invalid_at": MOVE}
+
+
+def test_question_about_the_past_reads_every_fact_when_one_still_holds() -> None:
+    row = fact_temporal(active=[], expired=2, held=[(START, MOVE)]) | {
+        "all_valid_ats": ["2020-01-01T00:00:00+00:00", START], "all_invalid_ats": [START, MOVE]}
+    assert derive_edge_temporal_projection(
+        row, include_replaced=True, context=at(BEFORE, "2019-01-01", world_only=True),
+    ) == {"valid_at": "2020-01-01T00:00:00+00:00", "invalid_at": MOVE}
+
+
+@pytest.mark.parametrize("old_first", [True, False])
+def test_old_and_later_self_facts_that_read_alike_are_both_kept(old_first: bool) -> None:
+    text = "The user rents the apartment on Main Street from Dana for the whole year"
+    old = _build_temporal_facts([paris(fact=text)], temporal=at(BEFORE))["me"]
+    new = _build_temporal_facts([rome() | {"fact": text}], temporal=at(BEFORE))["me"]
+    anchored, inferred = (old, new) if old_first else (new, old)
+    out = label_and_collapse_self_tiers(
+        [_sm(ANCHORED, anchored), _sm(INFERRED, inferred)], anchored_uuid=ANCHORED, inferred_uuid=INFERRED)
+    assert sorted(f.temporal_role for sm in out for f in sm.temporal_facts) == ["current_belief", "future"]
+
+
+def test_reply_for_a_later_fact_that_is_already_replaced() -> None:
+    milan_next = rome() | {"invalid_at": "2027-06-01T00:00:00+00:00", "expired_at": LEARNED}
+    fact = _build_temporal_facts([milan_next], temporal=at(BEFORE))["me"][0]
+    assert fact.temporal_role == "future"
+    assert "replacement learned" in _format_when(fact)
 
 
 def test_reply_says_the_replacement_is_known_not_that_the_fact_is_superseded() -> None:

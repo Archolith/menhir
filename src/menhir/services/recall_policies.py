@@ -336,6 +336,11 @@ def _tier_facts_match(a: frozenset[str], b: frozenset[str]) -> bool:
     return a == b or len(a & b) / len(a | b) > 0.8
 
 
+def _not_held_now(fact: TemporalFact) -> str | None:
+    """``superseded_belief`` or ``future`` for a fact that does not hold now, else None."""
+    return fact.temporal_role if fact.temporal_role in ("superseded_belief", "future") else None
+
+
 def label_and_collapse_self_tiers(
     results: list[ScoredMemory], *, anchored_uuid: str, inferred_uuid: str, replaced_apart: bool = True,
 ) -> list[ScoredMemory]:
@@ -344,7 +349,7 @@ def label_and_collapse_self_tiers(
     An inferred fact is dropped only when a near-duplicate anchored fact is visible on the
     anchored item of the same result, which is then marked ``corroborated``. Facts that state
     different values are not duplicates, however long the text they share (#1908). With ``replaced_apart``
-    (#1672) a replaced fact is never a duplicate of one that still holds, however alike they read
+    (#1672) a replaced or not yet started fact is never a duplicate of one that holds, however alike they read
     ("has 20 coins", "has 37 coins"). Recall-time only.
     """
     anchored_idx = next((i for i, sm in enumerate(results) if sm.uuid == anchored_uuid), None)
@@ -370,8 +375,7 @@ def label_and_collapse_self_tiers(
             if _tier_facts_match(tokens, a)
             and not states_different_value(
                 compared_words(tf.fact), compared_words(anchored_facts[i].fact))
-            and not (replaced_apart and (
-                (anchored_facts[i].temporal_role == "superseded_belief") != (tf.temporal_role == "superseded_belief")))
+            and not (replaced_apart and _not_held_now(anchored_facts[i]) != _not_held_now(tf))
         ]
         if not hits:
             kept.append(tf)
