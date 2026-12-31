@@ -10,18 +10,21 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import uuid
 import time
-from menhir.infrastructure import structure_write_fence as fence
+import uuid
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any, Protocol
 
+from menhir.infrastructure import structure_write_fence as fence
 from menhir.infrastructure.structure_write_fence import (
     IdentityClaim,
     StaleStructureScan,
     lock_structure_project,
 )
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.neo4j import Neo4jRepository, Neo4jTransaction
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,7 +76,11 @@ def batches(rows: Rows, budget: int) -> Iterator[list[list[Any]]]:
         yield batch
 
 
-def _feed(h: Any, batch: list[list[Any]]) -> None:
+class _Digest(Protocol):
+    def update(self, data: bytes, /) -> None: ...
+
+
+def _feed(h: _Digest, batch: list[list[Any]]) -> None:
     for row in batch:
         h.update(
             json.dumps(row, separators=(",", ":"), ensure_ascii=False).encode() + b"\n"
@@ -160,8 +167,26 @@ RETURN count(p) AS n
 )
 
 
+def _preflight(
+    artifact: str, revision: str, export_revision: str, rows: Rows, expected: Manifest, budget: int,
+) -> tuple[list[bytes], str]:
+    if (
+        not re.fullmatch("[a-f0-9]{64}", artifact)
+        or not revision
+        or not export_revision
+    ):
+        raise ValueError("Missing proof artifact or revision")
+    chunks: list[bytes] = []
+    if inspect_manifest(rows, budget, _chunks=chunks) != expected:
+        raise ValueError("Incomplete or changed evidence")
+    digest = hashlib.sha256(
+        json.dumps([expected.digest, revision, export_revision]).encode()
+    ).hexdigest()
+    return chunks, digest
+
+
 def refresh_bulk(
-    store: Any,
+    store: Neo4jRepository,
     claim: IdentityClaim,
     *,
     project: str,
@@ -175,18 +200,7 @@ def refresh_bulk(
     progress: Callable[[int, int], None] | None = None,
 ) -> None:
     """Import trusted local rows, including zero-degree sources. Different revisions stay projected."""
-    if (
-        not re.fullmatch("[a-f0-9]{64}", artifact)
-        or not revision
-        or not export_revision
-    ):
-        raise ValueError("Missing proof artifact or revision")
-    chunks: list[bytes] = []
-    if inspect_manifest(rows, budget, _chunks=chunks) != expected:
-        raise ValueError("Incomplete or changed evidence")
-    digest = hashlib.sha256(
-        json.dumps([expected.digest, revision, export_revision]).encode()
-    ).hexdigest()
+    chunks, digest = _preflight(artifact, revision, export_revision, rows, expected, budget)
     scope = dict(
         id=claim.project_id,
         gen=generation,
@@ -198,8 +212,8 @@ def refresh_bulk(
         digest=digest,
     )
 
-    def commit(query: str, answer: dict[str, int], **params: Any) -> None:
-        def run(tx: Any) -> None:
+    def commit(query: str, answer: dict[str, int], **params: object) -> None:
+        def run(tx: Neo4jTransaction) -> None:
             lock_structure_project(
                 tx,
                 claim,

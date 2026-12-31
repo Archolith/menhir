@@ -42,6 +42,21 @@ def _mask(text: str) -> str:
     return "".join(output)
 
 
+def _update_scopes(scopes: list[tuple[str, str]], kind: str, ident: str) -> None:
+    """Track open namespaces and sections, including qualified end commands."""
+    if kind == "namespace":
+        scopes.extend(("namespace", p[0]) for p in re.finditer(_NAME, ident))
+    elif kind == "section":
+        scopes.append((kind, ident))
+    elif not ident:
+        if scopes:
+            scopes.pop()
+    else:
+        for part in reversed(re.findall(_NAME, ident)):
+            if scopes and scopes[-1][1] == part:
+                scopes.pop()
+
+
 def declarations(path: str, source: str) -> Iterator[SymbolEntry]:
     """Record named theorem/lemma commands and their lexical namespace."""
     source = source.removeprefix("\ufeff")
@@ -65,21 +80,8 @@ def declarations(path: str, source: str) -> Iterator[SymbolEntry]:
                 start += 1
         match = _QUALIFIED.match(text, start)
         ident = match[0] if match else ""
-        if kind == "namespace":
-            if ident:
-                scopes.extend(("namespace", p[0]) for p in re.finditer(_NAME, ident))
-            continue
-        if kind == "section":
-            scopes.append((kind, ident))
-            continue
-        if kind == "end":
-            if not ident:
-                if scopes:
-                    scopes.pop()
-            else:
-                for part in reversed(re.findall(_NAME, ident)):
-                    if scopes and scopes[-1][1] == part:
-                        scopes.pop()
+        if kind not in ("theorem", "lemma"):
+            _update_scopes(scopes, kind, ident)
             continue
         if not match:
             continue

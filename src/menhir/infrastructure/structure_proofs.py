@@ -9,7 +9,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from menhir.domain.utils import symbol_structure_path
 from menhir.infrastructure.project_scanner_core import ProjectScanResult
@@ -19,8 +19,11 @@ from menhir.infrastructure.structure_write_fence import (
     lock_structure_project,
 )
 
+if TYPE_CHECKING:
+    from menhir.infrastructure.neo4j import Neo4jRepository, Neo4jTransaction
 
-def changed_sources(tx: Any, scan: ProjectScanResult) -> set[str]:
+
+def changed_sources(tx: Neo4jTransaction, scan: ProjectScanResult) -> set[str]:
     """Catch same-mtime edits in the bounded single-transaction path."""
     files: dict[str, dict[str, str]] = {
         f.rel_path: {} for f in scan.files if f.rel_path.endswith(".lean")
@@ -44,7 +47,7 @@ def changed_sources(tx: Any, scan: ProjectScanResult) -> set[str]:
     return {row["changed_file"] for row in rows}
 
 
-def reconcile_sources(tx: Any, rows: list[dict[str, Any]]) -> None:
+def reconcile_sources(tx: Neo4jTransaction, rows: list[dict[str, Any]]) -> None:
     """Keep inbound links. Never carry a previous proof across a source edit."""
     sources = [
         {"id": row["structure_project_id"], "path": row["structure_path"],
@@ -78,7 +81,7 @@ class CompiledProof:
 
 
 def publish_compiled_proofs(
-    store: Any, claim: IdentityClaim, *, project: str, generation: int,
+    store: Neo4jRepository, claim: IdentityClaim, *, project: str, generation: int,
     artifact: str, proofs: list[CompiledProof],
 ) -> None:
     """Atomically refresh a trusted, complete batch of local-only proof rows.
@@ -100,7 +103,7 @@ def publish_compiled_proofs(
     manifest = sorted((p.path, p.proof_hash, sorted(set(p.targets))) for p in proofs)
     batch = hashlib.sha256(json.dumps(manifest, separators=(",", ":")).encode()).hexdigest()
 
-    def publish(tx: Any) -> None:
+    def publish(tx: Neo4jTransaction) -> None:
         lock_structure_project(tx, claim, scan_generation=generation, structure_name=project, record=False)
         scope = {"id": claim.project_id, "generation": generation, "artifact": artifact}
         updated = tx.execute(
@@ -165,7 +168,7 @@ class ProofResult:
 
 
 def read_compiled_proof(
-    store: Any, claim: IdentityClaim, path: str, *, artifact: str | None = None,
+    store: Neo4jRepository, claim: IdentityClaim, path: str, *, artifact: str | None = None,
 ) -> ProofResult:
     """Read direct, project-local proof targets only under the active worktree claim.
 
