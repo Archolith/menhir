@@ -24,7 +24,9 @@
     "tests/test_recall_secret_guard.py",
     "tests/test_inferred_self_recall.py",
     "tests/test_recall_deterministic_ties_1161.py",
-    "tests/test_cf247_adjacency_edge_types.py"
+    "tests/test_cf247_adjacency_edge_types.py",
+    "tests/test_recall_future_replacement.py",
+    "tests/infrastructure/test_future_replacement_backend_parity.py"
   ],
   "invariants": [
     {
@@ -37,11 +39,11 @@
     },
     {
       "id": "I3",
-      "text": "_build_temporal_facts in recall_policies.py groups rows by node_uuid, orders them by content and then created_at descending with unknown times last, and returns at most _FACT_SLOTS = 5 facts per node. It skips INVALID_BOUNDS, NOT_YET_KNOWN and NOT_YET_VALID roles, and EXPIRED_WORLD under a world-only cutoff. HISTORICAL rows are skipped unless include_invalidated is set or replaced_last is on; replaced_last puts up to DEFAULT_REPLACED_FACTS = 2 of them, each worded differently from the others and from the facts shown, into slots that are left free. The other roles map to the temporal_role labels, including 'future', and 'ended' in place of 'expired_world' when ended is set."
+      "text": "_build_temporal_facts in recall_policies.py groups rows by node_uuid, orders them by content and then created_at descending with unknown times last, and returns at most _FACT_SLOTS = 5 facts per node. It skips INVALID_BOUNDS, NOT_YET_KNOWN and NOT_YET_VALID roles, and EXPIRED_WORLD under a world-only cutoff. HISTORICAL rows are skipped unless include_invalidated is set or replaced_last is on; replaced_last puts up to DEFAULT_REPLACED_FACTS = 2 of them, each worded differently from the others and from the facts shown, into slots that are left free. A withdrawn fact whose stated start is before its end and whose end is after both the clock and the date asked about is read without its withdrawal, so it stays current until that end, unless ended_by_reason is own_end (#1916). The other roles map to the temporal_role labels, including 'future', and 'ended' in place of 'expired_world' when ended is set."
     },
     {
       "id": "I4",
-      "text": "label_and_collapse_self_tiers in recall_policies.py returns the input list untouched when neither self uuid is present, labels the anchored item 'anchored', and drops an inferred fact when its token set equals an anchored fact's or their Jaccard similarity is above 0.8, marking that anchored fact corroborated. With replaced_apart, a superseded fact and one that is not superseded never match. The match does not compare values, so longer facts that differ by one word or number also match (#1908)."
+      "text": "label_and_collapse_self_tiers in recall_policies.py returns the input list untouched when neither self uuid is present, labels the anchored item 'anchored', and drops an inferred fact when its token set equals an anchored fact's or their Jaccard similarity is above 0.8, marking that anchored fact corroborated. Facts that state different values never match, however much text they share (#1908). With replaced_apart, a superseded or not yet started fact never matches one that holds now (#1917)."
     },
     {
       "id": "I5",
