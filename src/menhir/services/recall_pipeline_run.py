@@ -70,7 +70,7 @@ from menhir.domain.recall import (
 )
 from menhir.domain.oracles import OracleResult, QueryContext
 from menhir.domain.temporal import TemporalRole, temporal_fact_metadata, temporal_role
-from menhir.domain.temporal_intent import capture_recall_temporal
+from menhir.domain.temporal_intent import asks_about_past_period, capture_recall_temporal
 from menhir.domain.truth.labels import WardenLabel
 from menhir.domain.retrieval_tuning import (
     RANKER_ORACLE_COMBINED,
@@ -813,6 +813,7 @@ async def _run_recall(
             # old observations never read as current. Historical/as-of intents (PREVIOUS_VALUE/
             # COMPARISON) are slice-B territory and are NOT expiry-verdicted here.
             _intent = authority_query_intent(query)
+            _asks_past_period = asks_about_past_period(query, current_year=_now.year)
             # G13 slice B: an explicit "as of <date>" (COMPARISON) query leads with the deterministic
             # AS-OF FOLD at that date (absolutes + deltas folded up to <t>), NOT the current View and
             # NOT a raw observation ordering. History cues without a date (PREVIOUS_VALUE) carry no
@@ -1200,11 +1201,13 @@ async def _run_recall(
                 count_wording = view_counted and bool(
                     getattr(service, "counting_wording_enabled", True))
                 # A history question ("did I have before") is not answered by the current value, so
-                # the current View is shown but never leads it (#170).
+                # the current View is shown but never leads it (#170). Nor does it lead a question
+                # about a named past period, even when the value has not changed since (#1945).
                 view_time = effective_evidence_time(view.get("valid_at"), _now)
                 view_leads = (
                     has_foundation and view_time is not None and not view_counted
                     and _intent != QueryIntent.PREVIOUS_VALUE
+                    and not _asks_past_period
                 )
                 # Freshness gate: a newer same-slot occurrence (unfolded) keeps the View advisory.
                 # Not for counted Views: those are built from occurrences.
