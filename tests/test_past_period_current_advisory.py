@@ -31,6 +31,7 @@ PRESENT = [
     "what was my rare coin count",
     "how many rare coins do I have that I bought last year",
     "how many rare coins do I have now, I had fewer last year",
+    "what's the number of rare coins I own that I bought last year",
 ]
 
 
@@ -45,6 +46,11 @@ PRESENT = [
     "rare coins last year",
     "is my weight different from last month",
     "how has my address changed over the years",
+    "how much has my weight changed since last year",
+    "is my weight the same as last year",
+    "how many coins did I have in Q3 2024",
+    "do you remember how many coins I had last year",
+    "can you tell me what my address was in 2020",
 ])
 def test_past_period_questions(query):
     assert asks_about_past_period(query, current_year=2026)
@@ -59,6 +65,15 @@ def test_past_period_questions(query):
     "how many coins will I have in 2027",
     "what is my flight number in March",
     "did my last name change",
+    "what's the price of the car I bought last year",
+    "what\u2019s the address of the house I bought in 2020",
+    "how many coins I've got that I bought last year",
+    "what's my current phone number, which I changed in 2024",
+    "what is my weight? It was 180 in 2020",
+    "I moved last year. What's my address?",
+    "how many coins will I own by March",
+    "what's my balance by March",
+    "my rent due on Friday",
     "",
 ])
 def test_other_questions(query):

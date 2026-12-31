@@ -813,6 +813,7 @@ async def _run_recall(
             # old observations never read as current. Historical/as-of intents (PREVIOUS_VALUE/
             # COMPARISON) are slice-B territory and are NOT expiry-verdicted here.
             _intent = authority_query_intent(query)
+            _asks_past_period = asks_about_past_period(query, current_year=_now.year)
             # G13 slice B: an explicit "as of <date>" (COMPARISON) query leads with the deterministic
             # AS-OF FOLD at that date (absolutes + deltas folded up to <t>), NOT the current View and
             # NOT a raw observation ordering. History cues without a date (PREVIOUS_VALUE) carry no
@@ -1206,7 +1207,7 @@ async def _run_recall(
                 view_leads = (
                     has_foundation and view_time is not None and not view_counted
                     and _intent != QueryIntent.PREVIOUS_VALUE
-                    and not asks_about_past_period(query, current_year=_now.year)
+                    and not _asks_past_period
                 )
                 # Freshness gate: a newer same-slot occurrence (unfolded) keeps the View advisory.
                 # Not for counted Views: those are built from occurrences.
