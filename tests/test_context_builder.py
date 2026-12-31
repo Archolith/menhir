@@ -413,6 +413,35 @@ class TestDeduplication:
         """Deduplication on an empty list returns empty."""
         assert _deduplicate([]) == []
 
+    @pytest.mark.parametrize("first, second", [
+        ("The deploy window for the billing service is Tuesday at 3pm Eastern",
+         "The deploy window for the billing service is Thursday at 3pm Eastern"),
+        ("the main store for the new billing service is postgres today",
+         "the main store for the new billing service is mysql today"),
+        ("The request timeout for the billing service in seconds is 1.5",
+         "The request timeout for the billing service in seconds is 15"),
+        ("The billing service retries each failed call 3 times", "The billing service retries each failed call times"),
+        ("The billing service is ready for the public launch", "The billing service is not ready for the public launch"),
+        ("The person who owns the billing service is Dana", "The person who owns the billing service is Dana Kim"),
+        ("The billing team moved from Austin to Denver last spring",
+         "The billing team moved from Denver to Austin last spring"),
+    ])
+    def test_near_duplicates_with_different_values_are_both_kept(self, first, second):
+        """The higher scorer must not hide a memory that says something else (#1905)."""
+        result = _deduplicate([_mem("a", "fact", first, 0.9), _mem("b", "fact", second, 0.8)])
+        assert [m.uuid for m in result] == ["a", "b"]
+
+    @pytest.mark.parametrize("second", [
+        "the deploy window for the billing service is Tuesday at 3pm Eastern.",
+        "Deploy window for the billing service is Tuesday at 3pm Eastern",
+        "The deploy windows for the billing service is Tuesday at 3pm Eastern",
+        "The deploy window for the billing service is usually Tuesday at 3pm Eastern",
+    ])
+    def test_copies_that_differ_in_wording_are_still_combined(self, second):
+        first = "The deploy window for the billing service is Tuesday at 3pm Eastern"
+        result = _deduplicate([_mem("a", "fact", first, 0.9), _mem("b", "fact", second, 0.8)])
+        assert [m.uuid for m in result] == ["a"]
+
     def test_never_dedup_across_claim_shapes(self):
         """Claim shapes (view_kind values) prevent dedup — a View never collapses against
         an episode with lexically similar content if they have different view_kinds."""
