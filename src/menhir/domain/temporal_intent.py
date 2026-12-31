@@ -93,6 +93,59 @@ def is_belief_time_query(text: str) -> bool:
     return any(_compile_cue(cue).search(lowered) for cue in _BELIEF_TIME_CUES)
 
 
+# Named past periods (#1945). Kept apart from the history cues: those also choose the lens and
+# pull in invalidated facts, while this only decides whether the current value may lead.
+_MONTH = (
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
+    r"|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+)
+_DAY = r"(?:mon|tues|wednes|thurs|fri|satur|sun)day"
+_SPAN = r"(?:day|night|week|weekend|month|quarter|year|decade|spring|summer|fall|autumn|winter)"
+_PART = r"(?:(?:early|mid|late)[\s-]+)?"
+_PAST_PERIOD_RE = re.compile(
+    # "in the last year" is a window that reaches today, so "the last/past ..." does not count.
+    rf"\b(?:(?<!the )(?:last|past)|previous|prior)\s+(?:{_SPAN}|{_MONTH}|{_DAY})\b"
+    # "how many years ago" and "how long ago" ask for a date; they do not name a period.
+    rf"|(?<!how )\b\w+\s+{_SPAN}s?\s+ago\b|(?<!how )\b(?:a\s+while|long)\s+ago\b|\byesterday\b"
+    rf"|\b(?:in|during|by|until|on)\s+{_PART}(?:{_MONTH}|{_DAY})\b(?!\s+(?:19|20)\d\d\b)",
+    re.IGNORECASE,
+)
+_YEAR_RE = re.compile(
+    rf"\b(?:in|during|of|by|until)\s+{_PART}(?:{_MONTH}\s+)?((?:19|20)\d\d)\b(?!-)",
+    re.IGNORECASE,
+)
+_CHANGE_OVER_TIME_RE = re.compile(
+    r"\bchang\w*\b.*\bover\s+(?:time|the\s+(?:\w+\s+)?(?:days|weeks|months|years))\b",
+    re.IGNORECASE,
+)
+_PAST_VERB_RE = re.compile(r"\b(?:did|didn't|was|wasn't|were|weren't|had|hadn't)\b", re.IGNORECASE)
+_PRESENT_VERB_RE = re.compile(r"\b(?:do|does|don't|doesn't|is|are|am|have|has)\b", re.IGNORECASE)
+_COMPARISON_RE = re.compile(r"\b(?:than|versus|vs|compared?|chang\w*|differ\w*)\b", re.IGNORECASE)
+
+
+def _names_past_period(text: str, current_year: int) -> bool:
+    return bool(_PAST_PERIOD_RE.search(text)) or any(
+        int(m.group(1)) < current_year for m in _YEAR_RE.finditer(text))
+
+
+def asks_about_past_period(text: str, *, current_year: int) -> bool:
+    """True when a question is about a named past period, or compares now with one (#1945).
+
+    "How many did I have last year" and "more now than last year" count. "How many do I have that
+    I bought last year" does not: it asks for the present state. Without a comparison, an explicit
+    current cue ("now", "currently") also keeps the question about the present."""
+    text = text.replace("’", "'")
+    if _CHANGE_OVER_TIME_RE.search(text):
+        return True
+    if not _names_past_period(text, current_year):
+        return False
+    if _COMPARISON_RE.search(text):
+        return True
+    if any(_compile_cue(cue).search(text.lower()) for cue in _current_cues()):
+        return False
+    return bool(_PAST_VERB_RE.search(text)) or not _PRESENT_VERB_RE.search(text)
+
+
 @dataclass(frozen=True)
 class TemporalIntent:
     query: TemporalQuery
