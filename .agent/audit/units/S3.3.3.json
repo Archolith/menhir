@@ -26,34 +26,37 @@
     "src/menhir/domain/temporal.py#order_by_world_time"
   ],
   "tests": [
-    "tests/test_high_wave8_domain_authority.py",
+    "tests/domain/test_temporal.py",
+    "tests/domain/test_temporal_s3_f3r1.py",
     "tests/test_cf136_parser_copies.py",
-    "tests/test_oracle_live_inputs_579_566.py"
+    "tests/test_high_wave8_domain_authority.py",
+    "tests/test_oracle_live_inputs_579_566.py",
+    "tests/test_s3_f3_temporal_cutoffs.py"
   ],
   "invariants": [
     {
       "id": "I1",
-      "text": "parse_iso8601 returns None for falsy input and never raises: it strips whitespace, drops everything from the first '[' (the Neo4j toString zone-id suffix such as '[UTC]'), replaces 'Z' with '+00:00', parses with datetime.fromisoformat, returns None on TypeError or ValueError, and treats a naive result as UTC so every returned value is timezone-aware. The module-level _parse is an alias that is parse_iso8601 itself, not a copy."
+      "text": "parse_iso8601 returns None for falsy input and never raises: it strips whitespace, drops everything from the first '[' (the Neo4j toString zone-id suffix such as '[UTC]'), replaces 'Z' with '+00:00', parses with datetime.fromisoformat, returns None on TypeError or ValueError, and treats a naive result as UTC so every returned value is timezone-aware. A lower-case 'z' is not accepted. The module-level _parse is an alias that is parse_iso8601 itself, not a copy."
     },
     {
       "id": "I2",
-      "text": "FactTemporal is a frozen dataclass with four optional string fields defaulting to None: valid_at/invalid_at are world time and created_at/expired_at are belief time. is_current_belief is purely not expired_at, with no parsing, so None and '' both count as absent and any non-empty expired_at string counts as expired. is_valid_at returns False for an unparseable pivot, False when a parseable valid_at is after the pivot or a parseable invalid_at is at or before it, and True otherwise, skipping missing or unparseable bounds; was_known_at is symmetric on created_at/expired_at."
+      "text": "FactTemporal is a frozen dataclass with four optional string fields defaulting to None: valid_at/invalid_at are world time and created_at/expired_at are belief time. is_current_belief is True only when temporal_role without a cutoff is CURRENT or UNKNOWN, so future, ended, not yet known, historical and unreadable facts are all not current. is_valid_at and was_known_at raise InvalidTemporalCutoff for an unreadable pivot, treat a missing or blank bound as open, return False when a bound does not parse, and otherwise test start <= pivot < end on their own pair of fields."
     },
     {
       "id": "I3",
-      "text": "matches_query applies one lens: CURRENT_BELIEF returns is_current_belief; AS_OF_WORLD and AS_KNOWN_AT without an as_of pivot fall back to is_current_belief rather than leaking history; with a pivot they delegate to is_valid_at and was_known_at respectively. An unrecognized query value also falls through to is_current_belief."
+      "text": "matches_query without as_of returns is_current_belief for every lens. With as_of, AS_OF_WORLD delegates to is_valid_at, AS_KNOWN_AT to was_known_at, and any other value requires temporal_role at that pivot to be CURRENT or UNKNOWN. An unreadable as_of raises. No src code calls it."
     },
     {
       "id": "I4",
-      "text": "temporal_role checks in a fixed order: a non-empty expired_at returns HISTORICAL immediately, dominating world validity and any as_of. Otherwise, only when as_of parses, it returns NOT_YET_KNOWN when check_known_at is True (the default) and created_at is after the pivot, then NOT_YET_VALID when valid_at is after the pivot, then EXPIRED_WORLD when invalid_at is at or before the pivot. If as_of is None or unparseable those checks are skipped, and the result is UNKNOWN when both valid_at and created_at are None else CURRENT. World-time callers pass check_known_at=False so a fact learned after as_of is not flagged NOT_YET_KNOWN."
+      "text": "temporal_role decides in a fixed order: any unreadable bound it reads is INVALID_BOUNDS; learned after the earlier of pivot and now is NOT_YET_KNOWN; the 'superseded' marker in expired_at is HISTORICAL, or INVALID_BOUNDS under an explicit cutoff that is not world-only; expired at or before the knowledge pivot (now for a world-only question, otherwise the pivot) is HISTORICAL; a start after the pivot is NOT_YET_VALID with a cutoff and FUTURE without one; an end at or before the pivot is EXPIRED_WORLD; a start after now is FUTURE; otherwise CURRENT when any bound it reads is present, else UNKNOWN. A knowledge-only context ignores invalid_at and a world-only context ignores created_at. An unreadable as_of raises. When context is given, as_of, check_known_at and now are ignored."
     },
     {
       "id": "I5",
-      "text": "world_time_key returns the string tuple (valid_at or '9999-12-31', created_at or '9999-12-31'), so missing bounds sort last, and order_by_world_time sorts by that key with the fact id as the final tie-break, making the output independent of input order. format_temporal_provenance emits, in order, 'happened <valid_at>', 'learned <created_at>', 'stopped being true <invalid_at>' and 'no longer believed since <expired_at>' for whichever fields are non-empty (None and '' are both skipped), joined with ', ' and suffixed with ' [<role.value>]' from temporal_role(fact, as_of=as_of) with check_known_at left at its default True; with no fields present it returns exactly 'no temporal information' with no role suffix."
+      "text": "world_time_key returns ((valid missing, valid instant), (created missing, created instant)) on parsed instants, so missing and unreadable dates sort last, and order_by_world_time sorts by that key with the fact id as the final tie-break, making the output independent of input order. format_temporal_provenance emits, in order, 'happened <valid_at>', 'learned <created_at>', 'stopped being true <invalid_at>' and 'no longer believed since <expired_at>' for whichever fields are non-empty, joined with ', ' and suffixed with ' [<role.value>]' from temporal_role with the same as_of, check_known_at and now; with no fields present it returns exactly 'no temporal information'. No src code calls these three functions."
     },
     {
       "id": "I6",
-      "text": "derive_edge_temporal_projection returns {} for a falsy mapping, for a total, active or expired count that int() rejects with TypeError or ValueError, or for total <= 0, and {'all_facts_expired': True} only when active == 0 and expired > 0; mixed active and expired edges never set all_facts_expired, and active <= 0 otherwise returns {}. For active > 0 it projects valid_at only when the number of non-empty valid_ats equals active and every one parses, taking the earliest by parsed instant while preserving the raw string, and projects invalid_at only under the same completeness condition for invalid_ats, taking the latest parsed instant. A missing or unparseable bound omits that projection entirely instead of raising."
+      "text": "derive_edge_temporal_projection returns {} for a falsy mapping, for a total, active or expired count that int() rejects with TypeError or ValueError, or for total <= 0, and {'all_facts_expired': True} only when active == 0 and expired > 0; mixed active and expired edges never set all_facts_expired, and active <= 0 otherwise returns {}. For active > 0 it projects valid_at only when the number of non-empty valid_ats equals active and every one parses, taking the earliest by parsed instant while preserving the raw string, and projects invalid_at only under the same completeness condition for invalid_ats, taking the latest parsed instant; equal instants resolve by the raw string. A missing or unparseable bound omits that projection entirely instead of raising."
     }
   ],
   "audits": [
