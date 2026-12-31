@@ -1,0 +1,299 @@
+{
+  "schema": 1,
+  "review_uuid": "402532f5-1a73-4110-97bb-8d7e6fb4b1ef",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T05:20:29Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "f68a3e6d79de84408a5a7201241fc4a48cb1ce87",
+  "unit": "S1.6.8",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Targeted source and offline evidence for Failure, finalization and repair. Test totals and selected CI controls are in the companion review. Estimates concern the named path only. Prior findings are not automatically resolved.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "Finalization requires a complete retention plan."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "A lost claim cannot complete READY."
+    },
+    {
+      "audit": "A04",
+      "verdict": "fail",
+      "notes": "Self-tier stamping supplies an executor ignored by the downstream link writer, issue 1902."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "Failure handling distinguishes session delay from terminal attempts."
+    },
+    {
+      "audit": "A06",
+      "verdict": "pass",
+      "notes": "Missing retention source blocks successful finalization."
+    },
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "Failure recording consults the pre-work erase epoch."
+    },
+    {
+      "audit": "A08",
+      "verdict": "pass",
+      "notes": "Ready and receipt plan calls both bound to the declared interfaces."
+    },
+    {
+      "audit": "A10",
+      "verdict": "pass",
+      "notes": "The retry path stops repeated zero-extraction attempts."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "The missing-retention test checks no READY write."
+    },
+    {
+      "audit": "A12",
+      "verdict": "pass",
+      "notes": "The common finalizer handles early and ordinary completion."
+    },
+    {
+      "audit": "A13",
+      "verdict": "fail",
+      "notes": "The shared transaction guarantee breaks at the linked self writer."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "Replaying an existing link does not relabel an earlier repair."
+    },
+    {
+      "audit": "A15",
+      "verdict": "pass",
+      "notes": "Failure stages remain visible in progress reporting."
+    },
+    {
+      "audit": "X01",
+      "verdict": "fail",
+      "notes": "The structural link does not use the executor supplied by the fence."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "Retention parameters carry source UUID and namespace together."
+    },
+    {
+      "audit": "X03",
+      "verdict": "pass",
+      "notes": "The completion write checks the original ownership instant."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": ".github/workflows/tests.yml",
+        "blob": "bded8be9c688c239ce0f89834033a15bbb721534"
+      },
+      {
+        "path": "pyproject.toml",
+        "blob": "64ed75491412ab123d2fe53cd5192f1f44c234db"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_failure_text.py",
+        "blob": "4603249e35a8c2226761eb959b2a89f68e797daf"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_core.py",
+        "blob": "4687330eb2ae335acfdb38be377427fe450cf360"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_ready.py",
+        "blob": "4f25014cf203ac1571f2b1e4575ce2d3ca366f2d"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_self.py",
+        "blob": "44cc9dfe97dc3028f5e12b9a1e9fdaba37b9c800"
+      },
+      {
+        "path": "src/menhir/infrastructure/finish_in_thread.py",
+        "blob": "e76684ae95c56def6d552df65590823f0a35b93e"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_candidate_capture.py",
+        "blob": "61e0ce6d637425733a26d82267171c349d21f4cb"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py",
+        "blob": "ae0f832b3272e4761d49f9b23eddc270cd68ba86"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_helpers.py",
+        "blob": "16315ec32d6a86b8330b158e2bc633ca1f72a41d"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_observation_store.py",
+        "blob": "2df93e3c16c801a587b98646ea511df70c52e90c"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_receipt_fields.py",
+        "blob": "138432aa7f129f01819b81ec13a2d9c39cd5fb49"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_request_log.py",
+        "blob": "85fba0b9a4e36d6e66701562f8f10941df531f48"
+      },
+      {
+        "path": "src/menhir/infrastructure/publish_fence.py",
+        "blob": "302e2a0f4cceb5983f87f9ea3eb16e9c980ab353"
+      },
+      {
+        "path": "src/menhir/services/correlation_service.py",
+        "blob": "b187465425eee068344df5477d047a3b04aa1738"
+      },
+      {
+        "path": "src/menhir/services/embedding_identity.py",
+        "blob": "65d75fed93bbcaa60ca82b6faa8b8d6a0f8ccd07"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps.py",
+        "blob": "415a453440ec7d0112485fba3a22a60b6b2c888d"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_context.py",
+        "blob": "aa59eb41e0f648f0c8bed09f111d937ef23951ce"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_early.py",
+        "blob": "7622e82c41699f8e1f69ae920b173bad20e9efe0"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_extraction.py",
+        "blob": "066c973ada28d8016ed47ee79d9c16019d801456"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_failure.py",
+        "blob": "3de45e2ddbfc0767dac02d0eb70f40f787626609"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_finalize.py",
+        "blob": "d606dc811ed4506e7f6742f3b44092b39afed0f8"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_helpers.py",
+        "blob": "0aab376f7257709f02cb993284d2afc0d14ee1c2"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_repair.py",
+        "blob": "5e7924f344eab0092abf0bfc84d15e9dcce5e406"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_stamp.py",
+        "blob": "b399ec487525f9dc94fd07bf17e67c453c0267fe"
+      },
+      {
+        "path": "src/menhir/services/ingest_queue.py",
+        "blob": "32a742afd98f687ede2a36c2c4af45595a45df05"
+      },
+      {
+        "path": "src/menhir/services/ingest_stage_contracts.py",
+        "blob": "c8644a8400b98ce990e9c8701200c3f4b185480e"
+      },
+      {
+        "path": "src/menhir/services/ingest_worker.py",
+        "blob": "bfee6382184d3e384098a5cb266ce043a7b351ca"
+      },
+      {
+        "path": "tests/test_905_906_878_publish_ready.py",
+        "blob": "69bc63e29e47359e241adf0860d4ef9d8e5672f7"
+      },
+      {
+        "path": "tests/test_erasure_r2_post_publish_online.py",
+        "blob": "8a32763b4e13de82a5292059ca2a566d3d375c50"
+      },
+      {
+        "path": "tests/test_services_pipeline.py",
+        "blob": "a65b6a3351cc6c01ea6bde4173c0285c32e3d9b6"
+      },
+      {
+        "path": "tests/test_structural_anchoring.py",
+        "blob": "502abbe8bb938beb7650dcf91c98fdd97af2c093"
+      },
+      {
+        "path": "uv.lock",
+        "blob": "5139c35d80411cb04d029e971a1fb20f4f378539"
+      }
+    ],
+    "unit_definition_digest": "034f7e425342d7a01c7c46822e8122e1618703333d428c570c559801be4c5f56",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/services/enrichment_steps.py",
+      "src/menhir/services/enrichment_steps_early.py",
+      "src/menhir/services/enrichment_steps_extraction.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12. Offline selection excludes online and live. Module results are subsets of combined runs.",
+      "Passing CI case tests/test_erasure_r2_post_publish_online.py::test_cf337_self_tier_link_is_fenced in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116720"
+    ],
+    "contracts_checked": [
+      "A02 Finalization requires a complete retention plan.",
+      "A03 A lost claim cannot complete READY.",
+      "A04 Self-tier stamping supplies an executor ignored by the downstream link writer, issue 1902.",
+      "A05 Failure handling distinguishes session delay from terminal attempts.",
+      "A06 Missing retention source blocks successful finalization.",
+      "A07 Failure recording consults the pre-work erase epoch.",
+      "A08 Ready and receipt plan calls both bound to the declared interfaces.",
+      "A10 The retry path stops repeated zero-extraction attempts.",
+      "A11 The missing-retention test checks no READY write.",
+      "A12 The common finalizer handles early and ordinary completion.",
+      "A13 The shared transaction guarantee breaks at the linked self writer.",
+      "A14 Replaying an existing link does not relabel an earlier repair.",
+      "A15 Failure stages remain visible in progress reporting.",
+      "X01 The structural link does not use the executor supplied by the fence.",
+      "X02 Retention parameters carry source UUID and namespace together.",
+      "X03 The completion write checks the original ownership instant."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_905_906_878_publish_ready.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_services_pipeline.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_structural_anchoring.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No production data or deployed configuration was examined."
+  ],
+  "linked_review_path": ".agent/reviews/s1-coverage-f68a3e6d7.md"
+}

@@ -1,0 +1,269 @@
+{
+  "schema": 1,
+  "review_uuid": "2b0fbd9b-f619-4cc2-ad3e-6e1770450fca",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T05:20:29Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "f68a3e6d79de84408a5a7201241fc4a48cb1ce87",
+  "unit": "S1.9.3",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Targeted source and offline evidence for Fence registry and release. Test totals and selected CI controls are in the companion review. Estimates concern the named path only. Prior findings are not automatically resolved.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "Required writers are checked against the copier registry."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "An unclassified text writer fails the lint."
+    },
+    {
+      "audit": "A04",
+      "verdict": "pass",
+      "notes": "Release uses the operation namespace and corresponding epoch."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "Failure after release but before commit rolls back both changes."
+    },
+    {
+      "audit": "A06",
+      "verdict": "pass",
+      "notes": "The mover census tracks relocation as well as writes."
+    },
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "Explicit erase subjects remain denied after cleanup."
+    },
+    {
+      "audit": "A08",
+      "verdict": "pass",
+      "notes": "The release helper handles per-key epochs and the remaining namespace set."
+    },
+    {
+      "audit": "A10",
+      "verdict": "pass",
+      "notes": "The registry is checked offline outside the runtime write path."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "Negative lint controls exclude comments as fence evidence."
+    },
+    {
+      "audit": "A12",
+      "verdict": "pass",
+      "notes": "Central writer and mover inventories identify policies that require joint updates."
+    },
+    {
+      "audit": "A13",
+      "verdict": "pass",
+      "notes": "The documented test-only registry role agrees with its consumers."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "A surviving self identity is separated from erased text."
+    },
+    {
+      "audit": "A15",
+      "verdict": "pass",
+      "notes": "Lint messages identify the unregistered writer."
+    },
+    {
+      "audit": "X01",
+      "verdict": "pass",
+      "notes": "The release step is conditioned on surviving subjects and their erase epochs."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "A release applies to the named namespaces of the operation."
+    },
+    {
+      "audit": "X03",
+      "verdict": "pass",
+      "notes": "The epoch check distinguishes a stale pre-erase write from later legitimate state."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/core/runtime_scheduler.py",
+        "blob": "5e9d086671addbf277c7e5acc80f21925c146dea"
+      },
+      {
+        "path": "src/menhir/domain/self_identity.py",
+        "blob": "86c6e12400703ec39dca8419741eab87271431a2"
+      },
+      {
+        "path": "src/menhir/infrastructure/erased_key_records.py",
+        "blob": "1e562665aa19b68a028bb5ca2992bfebe060a52c"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_attempt_guard.py",
+        "blob": "ffbd0d7757fc065ec41bc0e586386e79eef72ae8"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence_attempts.py",
+        "blob": "2c3c569bb9430383e9acba5002a80d73fcc37aa8"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence_loop_guard.py",
+        "blob": "4cfebd6c32a28c93945fba6cccbe0a9371c49d25"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_subjects.py",
+        "blob": "be431c089a14b718f033c5a42c6bff5c5f3090a1"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/erasure_denylist.py",
+        "blob": "a2d2e67d817020a24dc736aeb34e101d5701c260"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/erasure_inventory.py",
+        "blob": "564ab1927a5f44fe5b2dc2b7e3925b386becc3c3"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/erasure_purge.py",
+        "blob": "1840050bb9d5b2cc7327496c441099d3c87ef324"
+      },
+      {
+        "path": "src/menhir/services/erasure_coordinator.py",
+        "blob": "c980fe75be60852e1bc3d4fcd6ad4550c0b23976"
+      },
+      {
+        "path": "src/menhir/services/erasure_fence_registry.py",
+        "blob": "bec56aa27f00a37d12ce094bc2c658708ab198b0"
+      },
+      {
+        "path": "src/menhir/services/erasure_self_release.py",
+        "blob": "01366fe7c70cc06e49aee302ef763a6ab98f0208"
+      },
+      {
+        "path": "tests/test_erasure_fence_seal_online.py",
+        "blob": "6878c1264332fbb3de28ffc15dc6e24e73d38886"
+      },
+      {
+        "path": "tests/test_erasure_suppression_contract.py",
+        "blob": "2cef1869ca2348fb70fdc413bdb0998f07d1e1b7"
+      },
+      {
+        "path": "tests/test_erasure_text_writer_lint.py",
+        "blob": "096e0b4daf88f25580cf501710c21d77d36f2b9f"
+      },
+      {
+        "path": "tests/test_fence_lock_off_event_loop.py",
+        "blob": "25dd2cfa1d08fbaf4c1be2e331f4f78afceb8fe0"
+      },
+      {
+        "path": "tests/test_fence_lock_off_event_loop_online.py",
+        "blob": "f5f1706a7d628072294dac7e3281e2febe56d431"
+      },
+      {
+        "path": "tests/test_keep_self_entity_lift.py",
+        "blob": "ec23c83ef6e4c5d75a0c855edfc5fedd5a48c922"
+      },
+      {
+        "path": "tests/test_keep_self_entity_retry.py",
+        "blob": "e1f47f9c000468327a39d1114e5156c4a9d6a7b2"
+      },
+      {
+        "path": "tests/test_keep_self_entity_runtime.py",
+        "blob": "820d3c8e53e2e905889bbbf434e00dca582a8e05"
+      },
+      {
+        "path": "tests/test_keep_self_entity_startup.py",
+        "blob": "07f314bac0137d5c624ca03c329ac708093408f0"
+      }
+    ],
+    "unit_definition_digest": "b6c588b4d64aec77ba0de48ad95c5fe860a4e493912c706871edc852c2ec6208",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/core/runtime_scheduler.py",
+      "src/menhir/services/erasure_coordinator.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12. Offline selection excludes online and live. Module results are subsets of combined runs."
+    ],
+    "contracts_checked": [
+      "A02 Required writers are checked against the copier registry.",
+      "A03 An unclassified text writer fails the lint.",
+      "A04 Release uses the operation namespace and corresponding epoch.",
+      "A05 Failure after release but before commit rolls back both changes.",
+      "A06 The mover census tracks relocation as well as writes.",
+      "A07 Explicit erase subjects remain denied after cleanup.",
+      "A08 The release helper handles per-key epochs and the remaining namespace set.",
+      "A10 The registry is checked offline outside the runtime write path.",
+      "A11 Negative lint controls exclude comments as fence evidence.",
+      "A12 Central writer and mover inventories identify policies that require joint updates.",
+      "A13 The documented test-only registry role agrees with its consumers.",
+      "A14 A surviving self identity is separated from erased text.",
+      "A15 Lint messages identify the unregistered writer.",
+      "X01 The release step is conditioned on surviving subjects and their erase epochs.",
+      "X02 A release applies to the named namespaces of the operation.",
+      "X03 The epoch check distinguishes a stale pre-erase write from later legitimate state."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_erasure_suppression_contract.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_erasure_text_writer_lint.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_fence_lock_off_event_loop.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_keep_self_entity_lift.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_keep_self_entity_retry.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_keep_self_entity_runtime.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_keep_self_entity_startup.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No production data or deployed configuration was examined."
+  ],
+  "linked_review_path": ".agent/reviews/s1-coverage-f68a3e6d7.md"
+}

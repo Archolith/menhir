@@ -1,0 +1,423 @@
+{
+  "schema": 1,
+  "review_uuid": "3818ac19-91cf-4097-a5ab-c47a091d7a3b",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T05:20:29Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "f68a3e6d79de84408a5a7201241fc4a48cb1ce87",
+  "unit": "S1.1.3",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A11",
+    "A13"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "04e5477f-0c94-405b-9d87-a2871a6a7b68",
+  "supersedes_review_uuid": "04e5477f-0c94-405b-9d87-a2871a6a7b68",
+  "scope_notes": "Targeted source and offline evidence for Secret scrubbing, scanning and blocking. Test totals and selected CI controls are in the companion review. Estimates concern the named path only. Prior findings are not automatically resolved.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "Payload scrub covers nested keys and values."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "Detector faults withhold the response."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "The nested collision control detects silent key loss."
+    },
+    {
+      "audit": "A13",
+      "verdict": "pass",
+      "notes": "Off preserves input and refusal precedes storage."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/api/routes.py",
+        "blob": "0d3f9fd6451ee981b8dc5424e743fd7371e654ba"
+      },
+      {
+        "path": "src/menhir/api/routes_core.py",
+        "blob": "5c7b61cdadd8694356525c05aa3c84cff8a49ba2"
+      },
+      {
+        "path": "src/menhir/api/routes_support_core.py",
+        "blob": "e2eaded59a5f5be31adf0f627df25758d55048c2"
+      },
+      {
+        "path": "src/menhir/api/scrub_route.py",
+        "blob": "ca87d696aae1d5ec621c52c638b1d5342b1711c6"
+      },
+      {
+        "path": "src/menhir/api/server_support.py",
+        "blob": "01d95df3f2339f1cbef0cde44443d664bac9d037"
+      },
+      {
+        "path": "src/menhir/cli/__init__.py",
+        "blob": "303becc365aafd2fd04e16e1b9e7d69e71b5fac7"
+      },
+      {
+        "path": "src/menhir/cli/_backend_context.py",
+        "blob": "c86fe92719fc159f0f609195906518286302ce2f"
+      },
+      {
+        "path": "src/menhir/cli/hook.py",
+        "blob": "e35816e0b09155f193f4a7081419e16fda2fa4e6"
+      },
+      {
+        "path": "src/menhir/cli/secrets_cmd.py",
+        "blob": "ea28f029183b0fb994582b406554ad3fc951b5a7"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_ingest.py",
+        "blob": "5c983abfa7f44155b57465eb91174dc97261a0af"
+      },
+      {
+        "path": "src/menhir/core/backend_scrub.py",
+        "blob": "81bfddfbf03eab03c6d139f2131ef4af050bcadc"
+      },
+      {
+        "path": "src/menhir/domain/payload_scrub.py",
+        "blob": "0f7fdbbd16e46ab6a02ef2274af425d4a6ef307b"
+      },
+      {
+        "path": "src/menhir/domain/preference_input.py",
+        "blob": "3f2e5625b33d5c03c6b6c0ddc7f450bb7b9d1ff9"
+      },
+      {
+        "path": "src/menhir/domain/recall_secret_guard.py",
+        "blob": "a38c55ef07eab99195dec452bc80ec4e3abb409c"
+      },
+      {
+        "path": "src/menhir/domain/secret_scrub.py",
+        "blob": "fe6625e314d713765a5654846e105b61e01f03e9"
+      },
+      {
+        "path": "src/menhir/domain/structured_candidate.py",
+        "blob": "b4dd7276dca5e5b99ba03b1d890c7ee33bf1297b"
+      },
+      {
+        "path": "src/menhir/domain/turn_evidence_payload.py",
+        "blob": "bc7de98c2dcc5ca675641a25d816d23eb657ce71"
+      },
+      {
+        "path": "src/menhir/infrastructure/base/artifact_create.py",
+        "blob": "115c96d047c41cfaba10d02b43b43f76427e70c8"
+      },
+      {
+        "path": "src/menhir/infrastructure/base/work_artifact_base_write.py",
+        "blob": "f3c694afcfa4a37c2336318e2453b9d4dd13a081"
+      },
+      {
+        "path": "src/menhir/infrastructure/candidate_repository.py",
+        "blob": "e31e02b3552abdcf2c33ff7f05fec4cc984eadae"
+      },
+      {
+        "path": "src/menhir/infrastructure/candidate_write_repository.py",
+        "blob": "438df122bcb273bc237beaba80c25a7408bc6ad8"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_pending.py",
+        "blob": "12749de5d29c138eabdef5f3a6fcea9b2742c7f3"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_maintenance.py",
+        "blob": "00bc83e924463d13f610b93dc3f11235fc2f692e"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
+        "blob": "38bfc266dbae0ee69a2740075d0198b033039928"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+        "blob": "dc2c5ac88a88b875bfbd8f70f2ac5922099435f6"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py",
+        "blob": "cf7467411c3126c9561ff7bdc1ed633821e1762a"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/reads_provenance.py",
+        "blob": "de6bf630e5b2eaba8f587e1030f487298302e0e5"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py",
+        "blob": "353a70fc78c6620fedd04c6f78c2e1e932dfd845"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py",
+        "blob": "5e5c57023a6a79a738c0cf96fa560664ac0800dd"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+        "blob": "9ba66dbb5e53e9c9323ab0bdb6dbfd0c6ac8d136"
+      },
+      {
+        "path": "src/menhir/infrastructure/ingest_receipt_inventory.py",
+        "blob": "ab44a3a25d85476055a4b36f599ba9c6ad27a53a"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+        "blob": "8dddceffb0eb7ec46fa9a9d69f0454db8a760859"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+        "blob": "7b1813aa84e9a879983f3b8bca92a1bfd4bf18e8"
+      },
+      {
+        "path": "src/menhir/infrastructure/secret_scan_queries.py",
+        "blob": "d7a0d94b75022ece3882da7e785d5dc975612720"
+      },
+      {
+        "path": "src/menhir/infrastructure/structure_queries_core.py",
+        "blob": "2928bd50c42d761be2db92d3be04f46b720f9e81"
+      },
+      {
+        "path": "src/menhir/infrastructure/structure_queries_index.py",
+        "blob": "dc384c79746606df7aae8592aed5c9aefda52bf3"
+      },
+      {
+        "path": "src/menhir/infrastructure/structure_queries_writes.py",
+        "blob": "78ef37c46f8bf86e79de0d14eb3697a38ff9624f"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/recall_store_query_log.py",
+        "blob": "f6dc0c45e76273463ab281f56e631b91207cc416"
+      },
+      {
+        "path": "src/menhir/infrastructure/temporal_repository.py",
+        "blob": "c3927cee31dd6d522c357026f2cd8c54f5274771"
+      },
+      {
+        "path": "src/menhir/infrastructure/todo_repository.py",
+        "blob": "ef9c893e95a2c879d6f201eef2e5fdca41111e1b"
+      },
+      {
+        "path": "src/menhir/infrastructure/todo_repository_create.py",
+        "blob": "bb1b29090067f2f189001722b7099eb3a2dd2ccb"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository.py",
+        "blob": "687d611a289177cf967b23929fbe05cdfef29545"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository_record.py",
+        "blob": "d749f6b3e8d27d4aecb4fa9d2bde98e130470e0b"
+      },
+      {
+        "path": "src/menhir/mcp/service_access.py",
+        "blob": "87ca7b5d6be9522baebc2dc5930e592573acc4d6"
+      },
+      {
+        "path": "src/menhir/mcp/tools/__init__.py",
+        "blob": "d09a141714d9e853075f21fe4a14a651d5a88cd5"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ops/add_todo.py",
+        "blob": "7cee476d1ec105d748fb4a68f5dc73c86a479ba4"
+      },
+      {
+        "path": "src/menhir/services/candidate_service.py",
+        "blob": "24a95d1b8582114ffc465c4efa26f02e657c0f7f"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_extraction.py",
+        "blob": "066c973ada28d8016ed47ee79d9c16019d801456"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_helpers.py",
+        "blob": "0aab376f7257709f02cb993284d2afc0d14ee1c2"
+      },
+      {
+        "path": "src/menhir/services/entity_profile_service.py",
+        "blob": "345ef6049584191a59e36e7435ace9b599748011"
+      },
+      {
+        "path": "src/menhir/services/entity_split_service.py",
+        "blob": "9064f77f2dfbfe65f12bb14ac60e0667c25e82fc"
+      },
+      {
+        "path": "src/menhir/services/ingest_apply.py",
+        "blob": "4f1d24abb05cece167d3a828672a723fda779fb0"
+      },
+      {
+        "path": "src/menhir/services/ingest_intake.py",
+        "blob": "eaa76716a6d1106ecb99f1d4ec8fbf3f0b0ab42d"
+      },
+      {
+        "path": "src/menhir/services/ingest_stage_contracts.py",
+        "blob": "c8644a8400b98ce990e9c8701200c3f4b185480e"
+      },
+      {
+        "path": "src/menhir/services/merge_proposal_service.py",
+        "blob": "36852d1d3b01e8bcf809bdeec9c3b55726c48120"
+      },
+      {
+        "path": "src/menhir/services/name_embedding.py",
+        "blob": "cfd61bd8863024af1c2654a1df7dd28c2011246b"
+      },
+      {
+        "path": "src/menhir/services/recall_pipeline_history.py",
+        "blob": "2f80abe6440dbb27dd5ab697172d8cff3f2ce379"
+      },
+      {
+        "path": "src/menhir/services/recall_pipeline_run.py",
+        "blob": "fbf3402757e598d265023d3816210c462423b1b0"
+      },
+      {
+        "path": "src/menhir/services/retire_judge.py",
+        "blob": "e1d92685695bd3f411a1a7b50f3739f356344dc0"
+      },
+      {
+        "path": "src/menhir/services/secret_scan.py",
+        "blob": "b607e3e966ba0a490bb288a04437e4e7a542c95d"
+      },
+      {
+        "path": "src/menhir/services/source_embedding_write.py",
+        "blob": "4414ecbccd6457cda9e085a5dfa3f63587507b1a"
+      },
+      {
+        "path": "src/menhir/services/timeline_service.py",
+        "blob": "52e89d6e674b7a0422fe286c5585791993958a39"
+      },
+      {
+        "path": "tests/test_api_response_scrub.py",
+        "blob": "3d48644146d6a317561c9c6bd2f386dce9931e30"
+      },
+      {
+        "path": "tests/test_backend_scrub.py",
+        "blob": "42e0337508f17c8e8b745b82d4de370569a34646"
+      },
+      {
+        "path": "tests/test_hook_secret_scrub.py",
+        "blob": "8e88865504e77ebea29dae51b0e333639a6fe688"
+      },
+      {
+        "path": "tests/test_payload_scrub.py",
+        "blob": "332958249c396095b19fe7bb5a0254ef17c06559"
+      },
+      {
+        "path": "tests/test_recall_secret_guard.py",
+        "blob": "a8aa4c71d631e2fb5ee42c956c14414109fa132a"
+      },
+      {
+        "path": "tests/test_secret_scan.py",
+        "blob": "eaa819c4e53b9399412a95a1024c82fa7286a9a1"
+      },
+      {
+        "path": "tests/test_secret_scrub_writers.py",
+        "blob": "08f3d827f80592821279be57fd61ff70ce364948"
+      }
+    ],
+    "unit_definition_digest": "9dc8a368fc92ff0aefb136675ba6eedfc163c58624152e6112055447e38edeab",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/api/routes.py",
+      "src/menhir/api/routes_core.py",
+      "src/menhir/api/routes_support_core.py",
+      "src/menhir/cli/__init__.py",
+      "src/menhir/cli/_backend_context.py",
+      "src/menhir/cli/hook.py",
+      "src/menhir/core/backend_runtime_data_ops_ingest.py",
+      "src/menhir/domain/preference_input.py",
+      "src/menhir/domain/structured_candidate.py",
+      "src/menhir/domain/turn_evidence_payload.py",
+      "src/menhir/infrastructure/base/artifact_create.py",
+      "src/menhir/infrastructure/base/work_artifact_base_write.py",
+      "src/menhir/infrastructure/candidate_repository.py",
+      "src/menhir/infrastructure/candidate_write_repository.py",
+      "src/menhir/infrastructure/episode_lifecycle_pending.py",
+      "src/menhir/infrastructure/episode_maintenance.py",
+      "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py",
+      "src/menhir/infrastructure/falkor_backend/reads_provenance.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py",
+      "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+      "src/menhir/infrastructure/ingest_receipt_inventory.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/infrastructure/structure_queries_core.py",
+      "src/menhir/infrastructure/structure_queries_index.py",
+      "src/menhir/infrastructure/structure_queries_writes.py",
+      "src/menhir/infrastructure/telemetry/recall_store_query_log.py",
+      "src/menhir/infrastructure/temporal_repository.py",
+      "src/menhir/infrastructure/todo_repository.py",
+      "src/menhir/infrastructure/todo_repository_create.py",
+      "src/menhir/infrastructure/turn_evidence_repository.py",
+      "src/menhir/infrastructure/turn_evidence_repository_record.py",
+      "src/menhir/mcp/service_access.py",
+      "src/menhir/mcp/tools/ops/add_todo.py",
+      "src/menhir/services/candidate_service.py",
+      "src/menhir/services/enrichment_steps_extraction.py",
+      "src/menhir/services/enrichment_steps_helpers.py",
+      "src/menhir/services/entity_profile_service.py",
+      "src/menhir/services/entity_split_service.py",
+      "src/menhir/services/ingest_apply.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/ingest_stage_contracts.py",
+      "src/menhir/services/merge_proposal_service.py",
+      "src/menhir/services/name_embedding.py",
+      "src/menhir/services/recall_pipeline_history.py",
+      "src/menhir/services/recall_pipeline_run.py",
+      "src/menhir/services/retire_judge.py",
+      "src/menhir/services/source_embedding_write.py",
+      "src/menhir/services/timeline_service.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12. Offline selection excludes online and live. Module results are subsets of combined runs."
+    ],
+    "contracts_checked": [
+      "A02 Payload scrub covers nested keys and values.",
+      "A03 Detector faults withhold the response.",
+      "A11 The nested collision control detects silent key loss.",
+      "A13 Off preserves input and refusal precedes storage."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_api_response_scrub.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_backend_scrub.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_hook_secret_scrub.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_payload_scrub.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_recall_secret_guard.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_secret_scan.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_secret_scrub_writers.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No production data or deployed configuration was examined."
+  ],
+  "linked_review_path": ".agent/reviews/s1-coverage-f68a3e6d7.md"
+}

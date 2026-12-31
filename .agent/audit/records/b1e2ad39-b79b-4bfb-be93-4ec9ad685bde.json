@@ -1,0 +1,352 @@
+{
+  "schema": 1,
+  "review_uuid": "b1e2ad39-b79b-4bfb-be93-4ec9ad685bde",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T05:20:29Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "f68a3e6d79de84408a5a7201241fc4a48cb1ce87",
+  "unit": "S1.7.1",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Targeted source and offline evidence for Decay rules and queries. Test totals and selected CI controls are in the companion review. Estimates concern the named path only. Prior findings are not automatically resolved.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "fail",
+      "notes": "The age probe maps ISO and absent time to thirty days but native time to 120, issue 1896."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "Candidate selection excludes protected types."
+    },
+    {
+      "audit": "A04",
+      "verdict": "pass",
+      "notes": "Compression compares original content and recency before replacement."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "Original text is archived before replacement."
+    },
+    {
+      "audit": "A06",
+      "verdict": "pass",
+      "notes": "The archive is linked to the selected memory."
+    },
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "Protected automatic-mutation candidates are filtered before compression."
+    },
+    {
+      "audit": "A08",
+      "verdict": "fail",
+      "notes": "Equivalent native and ISO instants yield different selection outcomes."
+    },
+    {
+      "audit": "A10",
+      "verdict": "pass",
+      "notes": "Type prefilters restrict the candidate set before processing."
+    },
+    {
+      "audit": "A11",
+      "verdict": "fail",
+      "notes": "The timestamp representation counterexample was missing from ordinary eligibility checks."
+    },
+    {
+      "audit": "A12",
+      "verdict": "fail",
+      "notes": "Age interpretation differs between native and text input."
+    },
+    {
+      "audit": "A13",
+      "verdict": "fail",
+      "notes": "The type-policy age threshold is not applied consistently to ISO dates."
+    },
+    {
+      "audit": "A14",
+      "verdict": "fail",
+      "notes": "A qualifying older memory can retain the wrong compression priority."
+    },
+    {
+      "audit": "A15",
+      "verdict": "fail",
+      "notes": "A fallback age silently explains a skipped eligible candidate."
+    },
+    {
+      "audit": "X01",
+      "verdict": "pass",
+      "notes": "CI rejected compression from a pre-erase read, including a stale summary detected by epoch alone."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "Engine candidate queries use scoped records for decay."
+    },
+    {
+      "audit": "X03",
+      "verdict": "fail",
+      "notes": "The same instant produced inconsistent eligibility across representations."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": ".github/workflows/tests.yml",
+        "blob": "bded8be9c688c239ce0f89834033a15bbb721534"
+      },
+      {
+        "path": "pyproject.toml",
+        "blob": "64ed75491412ab123d2fe53cd5192f1f44c234db"
+      },
+      {
+        "path": "src/menhir/domain/__init__.py",
+        "blob": "40aa80cdf344f3fce6052a27f86aec230839bdf6"
+      },
+      {
+        "path": "src/menhir/domain/memory_types.py",
+        "blob": "b05f91a11f773e371f673ecc9e9e6ab41c5ae921"
+      },
+      {
+        "path": "src/menhir/domain/models.py",
+        "blob": "04afc65f7cf58ee22854e77256947a3f908386e7"
+      },
+      {
+        "path": "src/menhir/domain/recall.py",
+        "blob": "979c6d109b19bf896da2ee5d4ba2defa2d428f57"
+      },
+      {
+        "path": "src/menhir/domain/recall_visibility.py",
+        "blob": "3e40bd897bacca0b74995a220ecd7b3e9983bd9f"
+      },
+      {
+        "path": "src/menhir/domain/utils.py",
+        "blob": "3ff139919542d16c642fac248d51ca41ba9f486e"
+      },
+      {
+        "path": "src/menhir/infrastructure/consolidation_queries.py",
+        "blob": "dcca5958884bde40b7de65ad7ab4e36a28107afc"
+      },
+      {
+        "path": "src/menhir/infrastructure/consolidation_queries_core.py",
+        "blob": "667a63f020d3e94096844c9cc75ef3b96091d183"
+      },
+      {
+        "path": "src/menhir/infrastructure/consolidation_queries_decay.py",
+        "blob": "26b787d72c47b06951ca7b98ca7ce26cacbe8ceb"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py",
+        "blob": "ae340a99af780deb7542b1d0936a7772e49f0b13"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py",
+        "blob": "13bbbe01dc5bbbf73c463fc0365bd0b7d76e2cf7"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_decay.py",
+        "blob": "1b21854d80115d0e175a3985a518282516988a34"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_gates.py",
+        "blob": "5bfc88227225914184a145f0b7910bf621242337"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_helpers.py",
+        "blob": "eee2f24575249d196535ccf1fe9e75e71cfa6117"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py",
+        "blob": "1d11640285f70b17ac2d3a619f2bf56f0f89a6ce"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py",
+        "blob": "fedcae20fe10294d6d8524c9861773d8e2dba642"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_session.py",
+        "blob": "7a0ff5a9623aefcda6d286e0a747afbfe1febaa0"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/clock.py",
+        "blob": "b40e55c6b95332df91af59842195d8080cbe8934"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/consolidation.py",
+        "blob": "44c568b131b1551861c38421b3ff4682415b060f"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_consolidation.py",
+        "blob": "b1443eb635913ee2fe8b448d2a973d9f304a073e"
+      },
+      {
+        "path": "src/menhir/infrastructure/saga_timeout.py",
+        "blob": "4e106a4ea397481be0b1f3961c6d2c56f335190f"
+      },
+      {
+        "path": "src/menhir/services/delete_coordinator.py",
+        "blob": "c950f4ae464b21fab51b974c69f791aca508c238"
+      },
+      {
+        "path": "src/menhir/services/lifecycle_conflicts.py",
+        "blob": "66aa99f804f249e5f79020ebe99876a8bca3ce21"
+      },
+      {
+        "path": "src/menhir/services/lifecycle_consolidation.py",
+        "blob": "7e8ad2b1b712d40a7288aead1c3e9506f98f17f0"
+      },
+      {
+        "path": "src/menhir/services/lifecycle_decay.py",
+        "blob": "a6955f8b4fa6d04d89397eaf5f70c743a00a38e6"
+      },
+      {
+        "path": "src/menhir/services/lifecycle_models.py",
+        "blob": "9a7ebed7a47170d652d49209bfc5aa4ad8e5d26e"
+      },
+      {
+        "path": "src/menhir/services/lifecycle_service.py",
+        "blob": "d9577bcb4f715846e706a66ab1a4ec299b557dcd"
+      },
+      {
+        "path": "src/menhir/services/scoring_service.py",
+        "blob": "fb57672be4c82ef1088a1e2f7f04a4cb91f2f300"
+      },
+      {
+        "path": "tests/services/test_lifecycle_skip_guard.py",
+        "blob": "295f4543b68ff59ede6a3bf12af8ceb87c371fb8"
+      },
+      {
+        "path": "tests/test_decay_delete_bridges_live.py",
+        "blob": "0975ad6b9c90070ac3ae8f4c8f93fa8de0a7024a"
+      },
+      {
+        "path": "tests/test_decay_delete_census.py",
+        "blob": "c9d22de6b676b7fcb76db1eb34b62d6b9ca39ac4"
+      },
+      {
+        "path": "tests/test_decay_logic.py",
+        "blob": "f5b380966106985f9f683f176e5ee40d3ac53d70"
+      },
+      {
+        "path": "tests/test_decay_rehydrate_base.py",
+        "blob": "ead54c56eb6a78e42e203ab8c5306b20aef8a027"
+      },
+      {
+        "path": "tests/test_decay_rehydrate_online.py",
+        "blob": "b0d809333a2c868c381ca4d8d187d7f01f3b4272"
+      },
+      {
+        "path": "tests/test_erasure_r2_lifecycle_online.py",
+        "blob": "b5161330d3694018f1dc5ed684e60025170fab9e"
+      },
+      {
+        "path": "tests/test_lifecycle_service.py",
+        "blob": "4c34dcd4cdaff81eaa5e53d9298fadeee0d23472"
+      },
+      {
+        "path": "tests/test_memory_type_policy.py",
+        "blob": "fac81ba36fda71b01d1ad1875627cfb88ab5d664"
+      },
+      {
+        "path": "uv.lock",
+        "blob": "5139c35d80411cb04d029e971a1fb20f4f378539"
+      }
+    ],
+    "unit_definition_digest": "2003c1b4b154f2fb1d15d2d5725b941e477c4a92741802a2c29b409b35bbece1",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/domain/__init__.py",
+      "src/menhir/infrastructure/consolidation_queries.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_session.py",
+      "src/menhir/services/delete_coordinator.py",
+      "src/menhir/services/lifecycle_conflicts.py",
+      "src/menhir/services/lifecycle_consolidation.py",
+      "src/menhir/services/lifecycle_decay.py",
+      "src/menhir/services/lifecycle_models.py",
+      "src/menhir/services/lifecycle_service.py",
+      "src/menhir/services/scoring_service.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12. Offline selection excludes online and live. Module results are subsets of combined runs.",
+      "Passing CI case tests/test_erasure_r2_lifecycle_online.py::test_cf338_compress_from_a_pre_erase_read_is_refused in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116720",
+      "Passing CI case tests/test_erasure_r2_lifecycle_online.py::test_cf338_compress_epoch_check_alone_refuses_a_stale_summary in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116720",
+      "Passing CI case tests/test_erasure_r2_lifecycle_online.py::test_cf338_decay_sweep_carries_the_epoch_and_skips_scrubbed_nodes in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116720"
+    ],
+    "contracts_checked": [
+      "A02 The age probe maps ISO and absent time to thirty days but native time to 120, issue 1896.",
+      "A03 Candidate selection excludes protected types.",
+      "A04 Compression compares original content and recency before replacement.",
+      "A05 Original text is archived before replacement.",
+      "A06 The archive is linked to the selected memory.",
+      "A07 Protected automatic-mutation candidates are filtered before compression.",
+      "A08 Equivalent native and ISO instants yield different selection outcomes.",
+      "A10 Type prefilters restrict the candidate set before processing.",
+      "A11 The timestamp representation counterexample was missing from ordinary eligibility checks.",
+      "A12 Age interpretation differs between native and text input.",
+      "A13 The type-policy age threshold is not applied consistently to ISO dates.",
+      "A14 A qualifying older memory can retain the wrong compression priority.",
+      "A15 A fallback age silently explains a skipped eligible candidate.",
+      "X01 CI rejected compression from a pre-erase read, including a stale summary detected by epoch alone.",
+      "X02 Engine candidate queries use scoped records for decay.",
+      "X03 The same instant produced inconsistent eligibility across representations."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/services/test_lifecycle_skip_guard.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_decay_delete_census.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_decay_logic.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_decay_rehydrate_base.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_lifecycle_service.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_memory_type_policy.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No production data or deployed configuration was examined."
+  ],
+  "linked_review_path": ".agent/reviews/s1-coverage-f68a3e6d7.md"
+}

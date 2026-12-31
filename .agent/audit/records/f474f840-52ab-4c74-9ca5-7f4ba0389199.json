@@ -1,0 +1,284 @@
+{
+  "schema": 1,
+  "review_uuid": "f474f840-52ab-4c74-9ca5-7f4ba0389199",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T05:20:29Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "f68a3e6d79de84408a5a7201241fc4a48cb1ce87",
+  "unit": "S1.1.10",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Targeted source and offline evidence for Queue, pending writes and temporal storage. Test totals and selected CI controls are in the companion review. Estimates concern the named path only. Prior findings are not automatically resolved.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "Pending creation is separate from worker execution."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "Store-only claims cannot fall through to extraction."
+    },
+    {
+      "audit": "A04",
+      "verdict": "pass",
+      "notes": "Owner, claim instant and mode gate the store-only write."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "Resume tests recover orphaned enriching rows while skipping exhausted rows."
+    },
+    {
+      "audit": "A06",
+      "verdict": "pass",
+      "notes": "Reused keys compare request digests."
+    },
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "Temporal creation requires grounded evidence for user attribution."
+    },
+    {
+      "audit": "A08",
+      "verdict": "pass",
+      "notes": "Temporal factory selection exists on both engines."
+    },
+    {
+      "audit": "A10",
+      "verdict": "pass",
+      "notes": "Recovery uses a bounded worker pool."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "Companion scheduling failure is tested after the main write."
+    },
+    {
+      "audit": "A12",
+      "verdict": "pass",
+      "notes": "The queue facade shares the intake service across transports."
+    },
+    {
+      "audit": "A13",
+      "verdict": "pass",
+      "notes": "Late admission still skips projection for stored-only episodes."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "Durable mode determines whether extraction can mint facts."
+    },
+    {
+      "audit": "A15",
+      "verdict": "pass",
+      "notes": "Receipt identifies pending recovery after scheduling failure."
+    },
+    {
+      "audit": "X01",
+      "verdict": "pass",
+      "notes": "A lost fence stops the store-only claim."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "The pending key binds the namespace and temporal writes forward scope."
+    },
+    {
+      "audit": "X03",
+      "verdict": "pass",
+      "notes": "Temporal storage distinguishes the requested effective instant from queue time."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/cli/__init__.py",
+        "blob": "303becc365aafd2fd04e16e1b9e7d69e71b5fac7"
+      },
+      {
+        "path": "src/menhir/core/backend_client_ops_queue.py",
+        "blob": "989a6912950cba9316c553e46fc6d6e1c07be3dd"
+      },
+      {
+        "path": "src/menhir/core/backend_protocol_ingest.py",
+        "blob": "6d75facc61876b575778c07cc08dcc8109ab196f"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops.py",
+        "blob": "204a0f001039da38fd961709bebf319380921d82"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_ingest.py",
+        "blob": "5c983abfa7f44155b57465eb91174dc97261a0af"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_queue.py",
+        "blob": "9000409f71070ca3c3a6d068a623c0da4d655043"
+      },
+      {
+        "path": "src/menhir/domain/erased_keys.py",
+        "blob": "d0341a1cc58e970f6326c4c5f3c0388fb401c8f5"
+      },
+      {
+        "path": "src/menhir/domain/erased_write.py",
+        "blob": "2bba242b8fcfe83b410998e7a0d4a2ef28ec7e73"
+      },
+      {
+        "path": "src/menhir/domain/ingest.py",
+        "blob": "3d941422bea645120547d00de2874f5ce4d3cbec"
+      },
+      {
+        "path": "src/menhir/domain/models.py",
+        "blob": "04afc65f7cf58ee22854e77256947a3f908386e7"
+      },
+      {
+        "path": "src/menhir/domain/secret_scrub.py",
+        "blob": "fe6625e314d713765a5654846e105b61e01f03e9"
+      },
+      {
+        "path": "src/menhir/domain/session.py",
+        "blob": "03a22ac1cab2188169d5c95784b4fd1255d0ef63"
+      },
+      {
+        "path": "src/menhir/domain/truth/admission_gate.py",
+        "blob": "952bdf814019bea3b826b375828d3399709ee6d5"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle.py",
+        "blob": "295be93966e529cf0b3207b6a4bffea8bfd4c164"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_pending.py",
+        "blob": "12749de5d29c138eabdef5f3a6fcea9b2742c7f3"
+      },
+      {
+        "path": "src/menhir/infrastructure/erase_refusal.py",
+        "blob": "c04115770381af0a773abd6b5323e0b0f5fd6c22"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence_attempts.py",
+        "blob": "2c3c569bb9430383e9acba5002a80d73fcc37aa8"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+        "blob": "01a28154ac023d80937c28049570d958e7051f59"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_backend.py",
+        "blob": "98db464d89911661ef064fdc9be4d488616851bc"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
+        "blob": "a854d234313ee2fea52f0bb5810f10fbf31ea88d"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+        "blob": "8dddceffb0eb7ec46fa9a9d69f0454db8a760859"
+      },
+      {
+        "path": "src/menhir/infrastructure/temporal_repository.py",
+        "blob": "c3927cee31dd6d522c357026f2cd8c54f5274771"
+      },
+      {
+        "path": "src/menhir/mcp/tools/__init__.py",
+        "blob": "d09a141714d9e853075f21fe4a14a651d5a88cd5"
+      },
+      {
+        "path": "src/menhir/services/reingest_after_erase.py",
+        "blob": "3b609e898fa244d3b50c466266dbc210d454f035"
+      },
+      {
+        "path": "tests/test_ingest_document_idempotency.py",
+        "blob": "9cb8ae69d28af7eee96b7cc3a71b9f81efdc9e76"
+      },
+      {
+        "path": "tests/test_ingest_live.py",
+        "blob": "098f8745a62bf8582c7d8808f9c7534f2f61da80"
+      },
+      {
+        "path": "tests/test_services_pipeline.py",
+        "blob": "a65b6a3351cc6c01ea6bde4173c0285c32e3d9b6"
+      },
+      {
+        "path": "tests/test_store_only_ingest.py",
+        "blob": "b6b3557e7ec5eada0a9b618069501dd02af14a20"
+      },
+      {
+        "path": "tests/test_store_only_ingest_live.py",
+        "blob": "43942728513cb1914aac9e95759a2398146b6ae9"
+      }
+    ],
+    "unit_definition_digest": "a5ccef319fd7a0179aa2dd6c00962adf5da89e081cf36ed8e12cc62b9b669bbb",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/core/backend_runtime_data_ops.py",
+      "src/menhir/infrastructure/episode_lifecycle.py",
+      "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12. Offline selection excludes online and live. Module results are subsets of combined runs."
+    ],
+    "contracts_checked": [
+      "A02 Pending creation is separate from worker execution.",
+      "A03 Store-only claims cannot fall through to extraction.",
+      "A04 Owner, claim instant and mode gate the store-only write.",
+      "A05 Resume tests recover orphaned enriching rows while skipping exhausted rows.",
+      "A06 Reused keys compare request digests.",
+      "A07 Temporal creation requires grounded evidence for user attribution.",
+      "A08 Temporal factory selection exists on both engines.",
+      "A10 Recovery uses a bounded worker pool.",
+      "A11 Companion scheduling failure is tested after the main write.",
+      "A12 The queue facade shares the intake service across transports.",
+      "A13 Late admission still skips projection for stored-only episodes.",
+      "A14 Durable mode determines whether extraction can mint facts.",
+      "A15 Receipt identifies pending recovery after scheduling failure.",
+      "X01 A lost fence stops the store-only claim.",
+      "X02 The pending key binds the namespace and temporal writes forward scope.",
+      "X03 Temporal storage distinguishes the requested effective instant from queue time."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_ingest_document_idempotency.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_services_pipeline.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_store_only_ingest.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No production data or deployed configuration was examined."
+  ],
+  "linked_review_path": ".agent/reviews/s1-coverage-f68a3e6d7.md"
+}

@@ -1,0 +1,250 @@
+{
+  "schema": 1,
+  "review_uuid": "d5c1d1de-1a21-4489-ace0-43fdbe2ca66d",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T05:20:29Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "f68a3e6d79de84408a5a7201241fc4a48cb1ce87",
+  "unit": "S1.2.8",
+  "end_to_end_path": null,
+  "audits": [
+    "A03",
+    "A04",
+    "A05",
+    "A07",
+    "A08",
+    "A10",
+    "A12",
+    "A13",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Targeted source and offline evidence for Identity match scoring and mention surfaces. Test totals and selected CI controls are in the companion review. Estimates concern the named path only. Prior findings are not automatically resolved.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "A relation conflict prevents the matching band from treating it as agreement."
+    },
+    {
+      "audit": "A04",
+      "verdict": "pass",
+      "notes": "Mention writes roll back with the publish and preserve recording order."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "Evidence lookup failure preserves surfaces without suggestions."
+    },
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "Disabled matching creates no per-candidate evidence reader."
+    },
+    {
+      "audit": "A08",
+      "verdict": "pass",
+      "notes": "Swapping the compared names produces the same name class."
+    },
+    {
+      "audit": "A10",
+      "verdict": "pass",
+      "notes": "Per-episode state memoizes evidence by candidate."
+    },
+    {
+      "audit": "A12",
+      "verdict": "pass",
+      "notes": "The scorer and recorder use the shared relation classifier."
+    },
+    {
+      "audit": "A13",
+      "verdict": "pass",
+      "notes": "The prerequisite warning agrees with the tested mode matrix."
+    },
+    {
+      "audit": "A15",
+      "verdict": "pass",
+      "notes": "Missing prerequisites and lookup failure have separate diagnostics."
+    },
+    {
+      "audit": "X01",
+      "verdict": "pass",
+      "notes": "Mention writes require the publish fence and rollback removes surfaces."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "The installed evidence reader closes over the episode namespace."
+    },
+    {
+      "audit": "X03",
+      "verdict": "pass",
+      "notes": "Scoring compares relationship evidence without creating temporal truth."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/config/settings_model.py",
+        "blob": "adef1f7449ca3fbd22dc3dca6dbf8d4b5ff5c3e6"
+      },
+      {
+        "path": "src/menhir/domain/entity_kinds.py",
+        "blob": "b1875befd1420d4c03f2399801f890ff13767845"
+      },
+      {
+        "path": "src/menhir/domain/identity_match.py",
+        "blob": "3a2caeb8da2b97e19551b52941b9861f09db6ff7"
+      },
+      {
+        "path": "src/menhir/domain/profile_relations.py",
+        "blob": "7bc167bf9619ce96e2a43b1afe31541c87eefb0f"
+      },
+      {
+        "path": "src/menhir/domain/relation_conflicts.py",
+        "blob": "1543b686b45f8cb1a3f9ae2ef223c66a6b22c104"
+      },
+      {
+        "path": "src/menhir/domain/relation_said.py",
+        "blob": "25d2745b9c277517c486b02dadf28f448dc0988f"
+      },
+      {
+        "path": "src/menhir/domain/structured_candidate.py",
+        "blob": "b4dd7276dca5e5b99ba03b1d890c7ee33bf1297b"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_client_add_episode.py",
+        "blob": "72a0cdd99893a5f047e5b6446857753d6bd789b3"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_resolution_policy.py",
+        "blob": "3bbbadc2ec9ac1515c7896fa56f4d16ebb1fbe8f"
+      },
+      {
+        "path": "src/menhir/infrastructure/identity_match_state.py",
+        "blob": "3faffd288af486522bd5ebfa4e714a18d96b16cf"
+      },
+      {
+        "path": "src/menhir/infrastructure/mention_surfaces.py",
+        "blob": "df1e506b8b6b0c9d5ad1b00027974f52ba5d97c0"
+      },
+      {
+        "path": "src/menhir/services/replaced_value_match.py",
+        "blob": "c71f895487b20573d4d051c0e01417132e8d04ee"
+      },
+      {
+        "path": "src/menhir/services/typed_scalar_rules_binding.py",
+        "blob": "83d9d06cb9618f3306e39ca449f121d69434fe66"
+      },
+      {
+        "path": "tests/domain/test_identity_match.py",
+        "blob": "c8f4789f729feffd12221e6fe449a0f0c0465200"
+      },
+      {
+        "path": "tests/domain/test_relation_said.py",
+        "blob": "86d008816a0cfbcd4a5edca4b299606723edb984"
+      },
+      {
+        "path": "tests/infrastructure/test_falkor_one_command_publish_live.py",
+        "blob": "4fd3e6bde82badf0c2bbd80fd34f7beaeaf00197"
+      },
+      {
+        "path": "tests/test_identity_match_filter.py",
+        "blob": "458b2870940ada52216acde8ed4671a141a067b7"
+      },
+      {
+        "path": "tests/test_identity_match_same_memory.py",
+        "blob": "d7310540d1678c623b0d39609a4f6ce4ff12b392"
+      },
+      {
+        "path": "tests/test_mention_surfaces.py",
+        "blob": "12d060fccc594766288831b97b40691351a827b8"
+      },
+      {
+        "path": "tests/test_relation_conflicts.py",
+        "blob": "a98fa120042dba8ef1da1b089c3ed1175c01690e"
+      },
+      {
+        "path": "tests/test_relation_said.py",
+        "blob": "ac65bbefc9484e708569a481c986f12f110e8d81"
+      },
+      {
+        "path": "tests/test_relation_said_recorder.py",
+        "blob": "5d91b7652b157f8d2f06642f8379238ebd32620e"
+      }
+    ],
+    "unit_definition_digest": "e901a054f4f4ddfa62c06001f7e284b5496f926b07705e57c05489f19d733cbe",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/domain/profile_relations.py",
+      "src/menhir/domain/relation_conflicts.py",
+      "src/menhir/domain/structured_candidate.py",
+      "src/menhir/infrastructure/graphiti_client_add_episode.py",
+      "src/menhir/infrastructure/graphiti_resolution_policy.py",
+      "src/menhir/services/replaced_value_match.py",
+      "src/menhir/services/typed_scalar_rules_binding.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12. Offline selection excludes online and live. Module results are subsets of combined runs."
+    ],
+    "contracts_checked": [
+      "A03 A relation conflict prevents the matching band from treating it as agreement.",
+      "A04 Mention writes roll back with the publish and preserve recording order.",
+      "A05 Evidence lookup failure preserves surfaces without suggestions.",
+      "A07 Disabled matching creates no per-candidate evidence reader.",
+      "A08 Swapping the compared names produces the same name class.",
+      "A10 Per-episode state memoizes evidence by candidate.",
+      "A12 The scorer and recorder use the shared relation classifier.",
+      "A13 The prerequisite warning agrees with the tested mode matrix.",
+      "A15 Missing prerequisites and lookup failure have separate diagnostics.",
+      "X01 Mention writes require the publish fence and rollback removes surfaces.",
+      "X02 The installed evidence reader closes over the episode namespace.",
+      "X03 Scoring compares relationship evidence without creating temporal truth."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/domain/test_identity_match.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/domain/test_relation_said.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_identity_match_filter.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_identity_match_same_memory.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_mention_surfaces.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_relation_conflicts.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_relation_said.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_relation_said_recorder.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No production data or deployed configuration was examined."
+  ],
+  "linked_review_path": ".agent/reviews/s1-coverage-f68a3e6d7.md"
+}

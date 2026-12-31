@@ -1,0 +1,273 @@
+{
+  "schema": 1,
+  "review_uuid": "0cceed0d-e734-4828-a8e0-e2dbe3ce01c2",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T05:20:29Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "f68a3e6d79de84408a5a7201241fc4a48cb1ce87",
+  "unit": "S1.2.10",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Targeted source and offline evidence for Prompts, payload and repair. Test totals and selected CI controls are in the companion review. Estimates concern the named path only. Prior findings are not automatically resolved.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "Non-object combined responses follow shape failure handling."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "A custom schema does not use the combined default path."
+    },
+    {
+      "audit": "A04",
+      "verdict": "pass",
+      "notes": "The active receipt is cleared after timeout."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "The repair loader can be consumed once and exhausted repair does not loop."
+    },
+    {
+      "audit": "A06",
+      "verdict": "pass",
+      "notes": "The bounded loader retains source turn IDs for both included fragments."
+    },
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "Repair text stays attached to the active job receipt."
+    },
+    {
+      "audit": "A08",
+      "verdict": "pass",
+      "notes": "The extraction proxy passes sanitized payloads to the hook."
+    },
+    {
+      "audit": "A10",
+      "verdict": "pass",
+      "notes": "The repair probe retained exactly 6000 characters and returned nothing on its second call."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "The no-repair control checks that the context loader is not invoked."
+    },
+    {
+      "audit": "A12",
+      "verdict": "pass",
+      "notes": "Receipt and prompt construction share the repair state instead of rebinding Graphiti symbols."
+    },
+    {
+      "audit": "A13",
+      "verdict": "pass",
+      "notes": "The one-use loader behavior matches its bounded context contract."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "Newest context is retained before the older tail."
+    },
+    {
+      "audit": "A15",
+      "verdict": "pass",
+      "notes": "The receipt distinguishes linkage collapse from an empty claimless question."
+    },
+    {
+      "audit": "X01",
+      "verdict": "pass",
+      "notes": "preceding_turn_query checks the current marker, idle fence and prior marker before returning repair text. CI refused context with a held fence."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "Prior-turn reads receive the episode group from extraction."
+    },
+    {
+      "audit": "X03",
+      "verdict": "pass",
+      "notes": "Older context is used as supporting context and not as a new turn timestamp."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": ".github/workflows/tests.yml",
+        "blob": "bded8be9c688c239ce0f89834033a15bbb721534"
+      },
+      {
+        "path": "pyproject.toml",
+        "blob": "64ed75491412ab123d2fe53cd5192f1f44c234db"
+      },
+      {
+        "path": "src/menhir/infrastructure/base/graph_reads.py",
+        "blob": "1873eda222d097d6021ed6b97aacb22d45eb97a7"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_client_add_episode.py",
+        "blob": "72a0cdd99893a5f047e5b6446857753d6bd789b3"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy.py",
+        "blob": "5d126105345ebba05ff1dbcca278482d63a1048d"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_anchored_time.py",
+        "blob": "a5c898011db44f304992a2615a5ed61812cdeedc"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_clients.py",
+        "blob": "540fc4bfb7395e9ebc96db9f95e030c7b1121524"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_core.py",
+        "blob": "1500d6336dcd93ae7b8967a8ecc6de738b457fd0"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_endpoints.py",
+        "blob": "2971a986d349eb89d19d1fd4abdfde171437e931"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_instructions.py",
+        "blob": "4db4cce3dd012903c32f2f52ad83936c792ec7c1"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_payload.py",
+        "blob": "3c645d585eb42eaa74fb42d8f3d99ae055afa4a0"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py",
+        "blob": "ae0f832b3272e4761d49f9b23eddc270cd68ba86"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_repair_context.py",
+        "blob": "344ca072f4c9c777dd5ad989c00e51531fab3faa"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_self_binding.py",
+        "blob": "03659be2f5a94f1d92d6037ff98cdf32032ce71b"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_helpers.py",
+        "blob": "16315ec32d6a86b8330b158e2bc633ca1f72a41d"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_resolution_policy.py",
+        "blob": "3bbbadc2ec9ac1515c7896fa56f4d16ebb1fbe8f"
+      },
+      {
+        "path": "src/menhir/infrastructure/model_profiles.py",
+        "blob": "9cea6ecc86dad40ebd8283c1dfb58c0fc235a4bc"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_extraction.py",
+        "blob": "066c973ada28d8016ed47ee79d9c16019d801456"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_failure.py",
+        "blob": "3de45e2ddbfc0767dac02d0eb70f40f787626609"
+      },
+      {
+        "path": "src/menhir/services/ingest_worker.py",
+        "blob": "bfee6382184d3e384098a5cb266ce043a7b351ca"
+      },
+      {
+        "path": "tests/infrastructure/test_evidence_linkage_online.py",
+        "blob": "9b02f8cbb46cf9a4eac02515199508cfbff0ac72"
+      },
+      {
+        "path": "tests/test_combined_extraction_shape_483.py",
+        "blob": "e3f6ed3ef17e656bf4ed559df54b74d9e77c017f"
+      },
+      {
+        "path": "tests/test_graphiti_combined_extraction_closure.py",
+        "blob": "b358ea69a4fdb534e4a675140f1c905f71ad1755"
+      },
+      {
+        "path": "tests/test_graphiti_combined_extraction_patch.py",
+        "blob": "6b075329f116e3d73d8ad0475dd4e26a796a4135"
+      },
+      {
+        "path": "tests/test_menhir_publish_fence_online.py",
+        "blob": "229eb70417fa76e6b1c447f3f0a629c0e5ed69ad"
+      },
+      {
+        "path": "uv.lock",
+        "blob": "5139c35d80411cb04d029e971a1fb20f4f378539"
+      }
+    ],
+    "unit_definition_digest": "01df0ebff05be96b6a19e9ed7a0a37014d5628ec32a7249aed466d8b7b470212",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/infrastructure/graphiti_extraction_policy.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_anchored_time.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_clients.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_self_binding.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12. Offline selection excludes online and live. Module results are subsets of combined runs.",
+      "Passing CI case tests/test_menhir_publish_fence_online.py::test_happy_path_links_and_records_read_context in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116720",
+      "Passing CI case tests/infrastructure/test_evidence_linkage_online.py::test_preceding_context_refused_while_fence_held in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693117142"
+    ],
+    "contracts_checked": [
+      "A02 Non-object combined responses follow shape failure handling.",
+      "A03 A custom schema does not use the combined default path.",
+      "A04 The active receipt is cleared after timeout.",
+      "A05 The repair loader can be consumed once and exhausted repair does not loop.",
+      "A06 The bounded loader retains source turn IDs for both included fragments.",
+      "A07 Repair text stays attached to the active job receipt.",
+      "A08 The extraction proxy passes sanitized payloads to the hook.",
+      "A10 The repair probe retained exactly 6000 characters and returned nothing on its second call.",
+      "A11 The no-repair control checks that the context loader is not invoked.",
+      "A12 Receipt and prompt construction share the repair state instead of rebinding Graphiti symbols.",
+      "A13 The one-use loader behavior matches its bounded context contract.",
+      "A14 Newest context is retained before the older tail.",
+      "A15 The receipt distinguishes linkage collapse from an empty claimless question.",
+      "X01 preceding_turn_query checks the current marker, idle fence and prior marker before returning repair text. CI refused context with a held fence.",
+      "X02 Prior-turn reads receive the episode group from extraction.",
+      "X03 Older context is used as supporting context and not as a new turn timestamp."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_combined_extraction_shape_483.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_graphiti_combined_extraction_closure.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_graphiti_combined_extraction_patch.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No production data or deployed configuration was examined."
+  ],
+  "linked_review_path": ".agent/reviews/s1-coverage-f68a3e6d7.md"
+}

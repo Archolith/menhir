@@ -1,0 +1,617 @@
+{
+  "schema": 1,
+  "review_uuid": "67a86774-cb7d-4f49-9ee5-d984b751b6ac",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T05:20:29Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "f68a3e6d79de84408a5a7201241fc4a48cb1ce87",
+  "unit": "S1.7.3",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Targeted source and offline evidence for Scope, visibility and policy. Test totals and selected CI controls are in the companion review. Estimates concern the named path only. Prior findings are not automatically resolved.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "Priority rejects a boolean value."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "Unflagged memories cannot gain bootstrap-only priority."
+    },
+    {
+      "audit": "A04",
+      "verdict": "pass",
+      "notes": "The judge checks for a stale decision window before use."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "Missing receipt identity is not treated as an empty version."
+    },
+    {
+      "audit": "A06",
+      "verdict": "pass",
+      "notes": "The fingerprint includes role, scope and partition state."
+    },
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "A foreign pinned target is refused."
+    },
+    {
+      "audit": "A08",
+      "verdict": "pass",
+      "notes": "Normalized reader and workspace remain distinct receipt fields."
+    },
+    {
+      "audit": "A10",
+      "verdict": "pass",
+      "notes": "A budget smaller than the required sample count made zero judge calls."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "Vote ties and stale decisions have negative controls."
+    },
+    {
+      "audit": "A12",
+      "verdict": "pass",
+      "notes": "Shared scope normalization prevents reader and workspace collisions."
+    },
+    {
+      "audit": "A13",
+      "verdict": "pass",
+      "notes": "Nomination is advisory and no implicit mutation was observed."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "A judge tie preserves the memory."
+    },
+    {
+      "audit": "A15",
+      "verdict": "pass",
+      "notes": "Budget refusal differs from a negative decision."
+    },
+    {
+      "audit": "X01",
+      "verdict": "pass",
+      "notes": "The stale-window check prevents applying an old judgement. The command reports candidates without copying them into a new memory."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "Pin tests refuse a caller outside the owning scope."
+    },
+    {
+      "audit": "X03",
+      "verdict": "pass",
+      "notes": "Stale evidence cannot become a current retirement vote."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/api/routes.py",
+        "blob": "0d3f9fd6451ee981b8dc5424e743fd7371e654ba"
+      },
+      {
+        "path": "src/menhir/api/routes_bootstrap.py",
+        "blob": "c0939e451a117c6e83d391b7eb737ec2b899394f"
+      },
+      {
+        "path": "src/menhir/api/routes_recall.py",
+        "blob": "1ef5adf382ed586a15e930c71c7ed125301b912e"
+      },
+      {
+        "path": "src/menhir/cli/hook.py",
+        "blob": "e35816e0b09155f193f4a7081419e16fda2fa4e6"
+      },
+      {
+        "path": "src/menhir/cli/output.py",
+        "blob": "15211664497bedd22fa7b477e6a8e43e8cadc703"
+      },
+      {
+        "path": "src/menhir/cli/retire_cmd.py",
+        "blob": "c3e12a5b849b1fe2cdf7d3725ec98a9341466826"
+      },
+      {
+        "path": "src/menhir/core/runtime_support.py",
+        "blob": "7280095ad2e8fba4363138f278e1340aecf0e798"
+      },
+      {
+        "path": "src/menhir/domain/bootstrap_scope.py",
+        "blob": "e18303f712d16bc58ea9290ee7aa5afd99bcce78"
+      },
+      {
+        "path": "src/menhir/domain/legacy_snapshot.py",
+        "blob": "ec113053eaa23b8fe0c82a78d5c516874afeeaf4"
+      },
+      {
+        "path": "src/menhir/domain/merge_delta.py",
+        "blob": "bcd892bba0600e19bcf6190f41918cfaf1b3066a"
+      },
+      {
+        "path": "src/menhir/domain/merge_eligibility.py",
+        "blob": "bc75ca174c66ac213467968cf7fb763801103721"
+      },
+      {
+        "path": "src/menhir/domain/recall_visibility.py",
+        "blob": "3e40bd897bacca0b74995a220ecd7b3e9983bd9f"
+      },
+      {
+        "path": "src/menhir/domain/retention.py",
+        "blob": "ac38ffe34aac1614acca7f99625ddcab7f0455b0"
+      },
+      {
+        "path": "src/menhir/domain/retire_judge.py",
+        "blob": "9359779ea8b4f46d963be58533e845d9a627d428"
+      },
+      {
+        "path": "src/menhir/domain/retirement_marker.py",
+        "blob": "69156d5acbeca4db50c2e57201bd2c341531b23b"
+      },
+      {
+        "path": "src/menhir/infrastructure/base/candidate_provenance.py",
+        "blob": "dce9b24586184e6c9201912b7e883ae3bfa188ce"
+      },
+      {
+        "path": "src/menhir/infrastructure/candidate_approval_repository.py",
+        "blob": "4ba211a5f42cd7bd20a17005f53f8fc565d65596"
+      },
+      {
+        "path": "src/menhir/infrastructure/consolidation_queries_conflict_status.py",
+        "blob": "120bee66f29bc4e3794a9c29fef8cef824c56726"
+      },
+      {
+        "path": "src/menhir/infrastructure/consolidation_queries_core.py",
+        "blob": "667a63f020d3e94096844c9cc75ef3b96091d183"
+      },
+      {
+        "path": "src/menhir/infrastructure/consolidation_queries_decay.py",
+        "blob": "26b787d72c47b06951ca7b98ca7ce26cacbe8ceb"
+      },
+      {
+        "path": "src/menhir/infrastructure/consolidation_queries_session.py",
+        "blob": "68acc329cfd91906b83a0d62e427f10f16e31b34"
+      },
+      {
+        "path": "src/menhir/infrastructure/correlation_queries.py",
+        "blob": "51749b3970f88cd23b30802cc86cc35b8587d42a"
+      },
+      {
+        "path": "src/menhir/infrastructure/correlation_queries_eligibility.py",
+        "blob": "bbf9ee06987a9d35259bf717d7cc62a1cc0479b7"
+      },
+      {
+        "path": "src/menhir/infrastructure/correlation_queries_merge.py",
+        "blob": "2b72be8371e65d591949ebea99c28777abc74010"
+      },
+      {
+        "path": "src/menhir/infrastructure/correlation_queries_snapshots.py",
+        "blob": "b36d592abd9f77aaf174f1fc5c8f100cccd6ec50"
+      },
+      {
+        "path": "src/menhir/infrastructure/correlation_queries_split.py",
+        "blob": "263fc5c2d373ad3f56cde63fe106f6ce2737a941"
+      },
+      {
+        "path": "src/menhir/infrastructure/cypher.py",
+        "blob": "c484652262740818cca299be1c58e43ac14d3a44"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_core.py",
+        "blob": "4687330eb2ae335acfdb38be377427fe450cf360"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_processing.py",
+        "blob": "6ed9f762016f12e95e5261942fcf4591ef950d0c"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_stamping.py",
+        "blob": "1edcf66b70f21101999b0281265aa4daeaacc713"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py",
+        "blob": "ae340a99af780deb7542b1d0936a7772e49f0b13"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py",
+        "blob": "13bbbe01dc5bbbf73c463fc0365bd0b7d76e2cf7"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_decay.py",
+        "blob": "1b21854d80115d0e175a3985a518282516988a34"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_gates.py",
+        "blob": "5bfc88227225914184a145f0b7910bf621242337"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_helpers.py",
+        "blob": "eee2f24575249d196535ccf1fe9e75e71cfa6117"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py",
+        "blob": "1d11640285f70b17ac2d3a619f2bf56f0f89a6ce"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_session.py",
+        "blob": "7a0ff5a9623aefcda6d286e0a747afbfe1febaa0"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
+        "blob": "38bfc266dbae0ee69a2740075d0198b033039928"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/exports_reads.py",
+        "blob": "2d7e28a4a839201bee1f464cdc2cb0ab2f9188bb"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
+        "blob": "50e1bb85482a92e8dcc342dc406e167d1655a8e5"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/queries.py",
+        "blob": "4cc1833120dc90dcc7f3e56116ee707fb1e0a34f"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/timeline.py",
+        "blob": "86bee8b006a320e3746d1688250032bbbaedb37b"
+      },
+      {
+        "path": "src/menhir/infrastructure/live_visibility_cypher.py",
+        "blob": "669c2a22d6006c95bcfb234a8899f8d8f0b03b5b"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_candidate.py",
+        "blob": "78e351c791a24649be2182ea3fdeb46c34bdfe9d"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_episode_search.py",
+        "blob": "5d6f3939ed1fe06f1f03d6baef0202b448225436"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_flagged.py",
+        "blob": "3218ac70bfdfabc76bab6681879b9c6c9a5b2e0d"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_overview.py",
+        "blob": "460307cb24d1e964850b33425f142aa019357a5c"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_provenance.py",
+        "blob": "5ef46c85a4148bbe03955ebd097c99626950bc17"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_retention.py",
+        "blob": "eca46e205b8f519ee940bcbc6514edb6d7d251fe"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_timeline.py",
+        "blob": "04e9b3e0bacd8b449c382ea29638ef2a561c1271"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+        "blob": "8dddceffb0eb7ec46fa9a9d69f0454db8a760859"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/operator_reads.py",
+        "blob": "0cfc5de5515222ffbcf3f911e5cda2ed05e7c09f"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/pending_reads.py",
+        "blob": "b2c6c06230c97f04321fabb59dd7d3a3f5011dab"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+        "blob": "7b1813aa84e9a879983f3b8bca92a1bfd4bf18e8"
+      },
+      {
+        "path": "src/menhir/infrastructure/preference_scopes.py",
+        "blob": "937d50c9dd898d7fecb19f4373acc5150e72c4ef"
+      },
+      {
+        "path": "src/menhir/infrastructure/scalar_read_guards.py",
+        "blob": "11030bc7456ffa8cc5d39d083d104765463e2be5"
+      },
+      {
+        "path": "src/menhir/infrastructure/scalar_view_repository.py",
+        "blob": "e0abaac8c5de7ae4991eedf280a3bbd6987d7bb3"
+      },
+      {
+        "path": "src/menhir/infrastructure/startup_memory_reads.py",
+        "blob": "f71657aafc04ea31ed528e65eaa168cf15ac9f1b"
+      },
+      {
+        "path": "src/menhir/infrastructure/temporal_repository.py",
+        "blob": "c3927cee31dd6d522c357026f2cd8c54f5274771"
+      },
+      {
+        "path": "src/menhir/infrastructure/tool_event_repository.py",
+        "blob": "1b298d6df3b351ef2dfc8023217e7cc68abc74f1"
+      },
+      {
+        "path": "src/menhir/infrastructure/typed_assertion_change_reads.py",
+        "blob": "37220e0de9eb3d50d5bf6d4d35bc65ca0ba75a81"
+      },
+      {
+        "path": "src/menhir/infrastructure/typed_assertion_write_repository.py",
+        "blob": "937bfc09d9b9ce69f3a783d05def54f1ca01d92c"
+      },
+      {
+        "path": "src/menhir/infrastructure/view_query_repository.py",
+        "blob": "50a9a5a0736fdc2acf1236c2ed8cb0c00cbf1a2b"
+      },
+      {
+        "path": "src/menhir/mcp/formatters.py",
+        "blob": "ed04f380568815871f920107eb359ff341b86f22"
+      },
+      {
+        "path": "src/menhir/mcp/formatters_memory.py",
+        "blob": "55802b2848d173827761ef44e9f9eb32d3723b18"
+      },
+      {
+        "path": "src/menhir/mcp/lifecycle.py",
+        "blob": "a7d04e337fbcd31f353ad3c491ed0a6abc2508ab"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/add_memory.py",
+        "blob": "c390b0b3856836b9b2c70935f1174ceeb8019480"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/flag_memory.py",
+        "blob": "ac5ad1cd0811df0bb50d7985ba76df138c63a66a"
+      },
+      {
+        "path": "src/menhir/services/auto_mutation_policy.py",
+        "blob": "78bab1644c0a2e1cdb1e7b43cb4ef3872b70c78e"
+      },
+      {
+        "path": "src/menhir/services/context_builder.py",
+        "blob": "a04f542cb6d4eb0333b1c3c62f82d66b436c7e73"
+      },
+      {
+        "path": "src/menhir/services/ingest_intake.py",
+        "blob": "eaa76716a6d1106ecb99f1d4ec8fbf3f0b0ab42d"
+      },
+      {
+        "path": "src/menhir/services/replaced_value_match.py",
+        "blob": "c71f895487b20573d4d051c0e01417132e8d04ee"
+      },
+      {
+        "path": "src/menhir/services/retire_judge.py",
+        "blob": "e1d92685695bd3f411a1a7b50f3739f356344dc0"
+      },
+      {
+        "path": "tests/test_backfill_legacy_retention.py",
+        "blob": "7a3af40d29a8695fcaf0b6b5b714358f49d61545"
+      },
+      {
+        "path": "tests/test_bootstrap_scope.py",
+        "blob": "ae5051d5212655580fbdfe6636aac706cd6b9a6b"
+      },
+      {
+        "path": "tests/test_cf238_bootstrap_receipt_identity.py",
+        "blob": "cbc48764ddbc3900439cfe4a139249c1cd8a3b52"
+      },
+      {
+        "path": "tests/test_cf53_bootstrap_pin_requires_flagged.py",
+        "blob": "5becfe854e765315f76dc261ddc3426708e43136"
+      },
+      {
+        "path": "tests/test_cypher_helper_rendering_stable.py",
+        "blob": "00006d3189880a04c2abf82b07462d75af085873"
+      },
+      {
+        "path": "tests/test_high_wave4_pin_scope.py",
+        "blob": "5ac1f7752c4a8a76463daee4e0670fbe89296926"
+      },
+      {
+        "path": "tests/test_issue674_pin_priority.py",
+        "blob": "7787fad6f9accae1f105f3f933e9ca06836dd09f"
+      },
+      {
+        "path": "tests/test_issue_1048_retire_judge_stale_window.py",
+        "blob": "20edaee6df79824105f588c9f55c985310bd72be"
+      },
+      {
+        "path": "tests/test_live_source_retention.py",
+        "blob": "4009caf2415d7ffbc91aeef01a95b71da0941d67"
+      },
+      {
+        "path": "tests/test_live_source_retention_live.py",
+        "blob": "7a362157e691004a48730ea420b3996a7751d7c4"
+      },
+      {
+        "path": "tests/test_memory_retired_reads.py",
+        "blob": "0283fe91b54630c8a0f8cadf50bbb26aea159090"
+      },
+      {
+        "path": "tests/test_merge_retention_live.py",
+        "blob": "01560a623adcb507952ff3469f5715a6dc2e578b"
+      },
+      {
+        "path": "tests/test_merge_retention_rule1.py",
+        "blob": "3898583b16678686e999b278d7c26b453f3e7cd4"
+      },
+      {
+        "path": "tests/test_migrate_flagged_bootstrap_scope.py",
+        "blob": "094b0c4022ca63710188c24d840d9879da1b0438"
+      },
+      {
+        "path": "tests/test_retire_judge.py",
+        "blob": "abd3c708e53793853d1c945fc6d610db21416a5f"
+      },
+      {
+        "path": "tests/test_retire_judge_live.py",
+        "blob": "e10cc93cdac3599847b700ddf612e9a8c5754eb0"
+      }
+    ],
+    "unit_definition_digest": "bb56966302b1177df22789082175b246165dcef465c729088c4120cb65e22ae8",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/api/routes.py",
+      "src/menhir/api/routes_bootstrap.py",
+      "src/menhir/api/routes_recall.py",
+      "src/menhir/cli/hook.py",
+      "src/menhir/cli/output.py",
+      "src/menhir/cli/retire_cmd.py",
+      "src/menhir/core/runtime_support.py",
+      "src/menhir/domain/merge_eligibility.py",
+      "src/menhir/infrastructure/base/candidate_provenance.py",
+      "src/menhir/infrastructure/candidate_approval_repository.py",
+      "src/menhir/infrastructure/consolidation_queries_conflict_status.py",
+      "src/menhir/infrastructure/consolidation_queries_core.py",
+      "src/menhir/infrastructure/consolidation_queries_decay.py",
+      "src/menhir/infrastructure/consolidation_queries_session.py",
+      "src/menhir/infrastructure/correlation_queries.py",
+      "src/menhir/infrastructure/correlation_queries_eligibility.py",
+      "src/menhir/infrastructure/correlation_queries_merge.py",
+      "src/menhir/infrastructure/correlation_queries_snapshots.py",
+      "src/menhir/infrastructure/correlation_queries_split.py",
+      "src/menhir/infrastructure/cypher.py",
+      "src/menhir/infrastructure/episode_lifecycle_core.py",
+      "src/menhir/infrastructure/episode_lifecycle_processing.py",
+      "src/menhir/infrastructure/episode_stamping.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_decay.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_gates.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_helpers.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_session.py",
+      "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/exports_reads.py",
+      "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
+      "src/menhir/infrastructure/falkor_backend/queries.py",
+      "src/menhir/infrastructure/live_visibility_cypher.py",
+      "src/menhir/infrastructure/memory_queries_candidate.py",
+      "src/menhir/infrastructure/memory_queries_episode_search.py",
+      "src/menhir/infrastructure/memory_queries_flagged.py",
+      "src/menhir/infrastructure/memory_queries_overview.py",
+      "src/menhir/infrastructure/memory_queries_provenance.py",
+      "src/menhir/infrastructure/memory_queries_retention.py",
+      "src/menhir/infrastructure/memory_queries_timeline.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/operator_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/pending_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/infrastructure/preference_scopes.py",
+      "src/menhir/infrastructure/scalar_read_guards.py",
+      "src/menhir/infrastructure/scalar_view_repository.py",
+      "src/menhir/infrastructure/startup_memory_reads.py",
+      "src/menhir/infrastructure/temporal_repository.py",
+      "src/menhir/infrastructure/tool_event_repository.py",
+      "src/menhir/infrastructure/typed_assertion_change_reads.py",
+      "src/menhir/infrastructure/typed_assertion_write_repository.py",
+      "src/menhir/infrastructure/view_query_repository.py",
+      "src/menhir/mcp/formatters.py",
+      "src/menhir/mcp/formatters_memory.py",
+      "src/menhir/mcp/lifecycle.py",
+      "src/menhir/mcp/tools/ingest/add_memory.py",
+      "src/menhir/mcp/tools/ingest/flag_memory.py",
+      "src/menhir/services/context_builder.py",
+      "src/menhir/services/ingest_intake.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12. Offline selection excludes online and live. Module results are subsets of combined runs."
+    ],
+    "contracts_checked": [
+      "A02 Priority rejects a boolean value.",
+      "A03 Unflagged memories cannot gain bootstrap-only priority.",
+      "A04 The judge checks for a stale decision window before use.",
+      "A05 Missing receipt identity is not treated as an empty version.",
+      "A06 The fingerprint includes role, scope and partition state.",
+      "A07 A foreign pinned target is refused.",
+      "A08 Normalized reader and workspace remain distinct receipt fields.",
+      "A10 A budget smaller than the required sample count made zero judge calls.",
+      "A11 Vote ties and stale decisions have negative controls.",
+      "A12 Shared scope normalization prevents reader and workspace collisions.",
+      "A13 Nomination is advisory and no implicit mutation was observed.",
+      "A14 A judge tie preserves the memory.",
+      "A15 Budget refusal differs from a negative decision.",
+      "X01 The stale-window check prevents applying an old judgement. The command reports candidates without copying them into a new memory.",
+      "X02 Pin tests refuse a caller outside the owning scope.",
+      "X03 Stale evidence cannot become a current retirement vote."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_backfill_legacy_retention.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_bootstrap_scope.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_cf238_bootstrap_receipt_identity.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_cf53_bootstrap_pin_requires_flagged.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_cypher_helper_rendering_stable.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_high_wave4_pin_scope.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_issue674_pin_priority.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_issue_1048_retire_judge_stale_window.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_memory_retired_reads.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_merge_retention_rule1.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_migrate_flagged_bootstrap_scope.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_retire_judge.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No production data or deployed configuration was examined."
+  ],
+  "linked_review_path": ".agent/reviews/s1-coverage-f68a3e6d7.md"
+}

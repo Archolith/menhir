@@ -1,0 +1,201 @@
+{
+  "schema": 1,
+  "review_uuid": "7f3d7ae6-a911-4d95-b604-9db4267daebb",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T05:20:29Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "f68a3e6d79de84408a5a7201241fc4a48cb1ce87",
+  "unit": "S1.5.5",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Targeted source and offline evidence for Receipt and storage. Test totals and selected CI controls are in the companion review. Estimates concern the named path only. Prior findings are not automatically resolved.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "An empty upload seals immediately."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "Oversized chunks are refused before and after decoding."
+    },
+    {
+      "audit": "A04",
+      "verdict": "pass",
+      "notes": "An exact replay is a no-op and conflicting replay fails the upload."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "A repeated abort releases bytes left by an interrupted cleanup."
+    },
+    {
+      "audit": "A06",
+      "verdict": "pass",
+      "notes": "Conflicting chunks cannot silently replace accepted bytes."
+    },
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "Foreign handles return not found."
+    },
+    {
+      "audit": "A08",
+      "verdict": "pass",
+      "notes": "The uploader and receiver agree on begin, chunk and status in the local transfer."
+    },
+    {
+      "audit": "A10",
+      "verdict": "pass",
+      "notes": "The two-slot principal limit refused a third active upload."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "Replay and interrupted abort controls cover both state and quota."
+    },
+    {
+      "audit": "A12",
+      "verdict": "pass",
+      "notes": "Quota defaults and durable state are separated from the transport."
+    },
+    {
+      "audit": "A13",
+      "verdict": "pass",
+      "notes": "The 86400-second inactivity window matches the observed default."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "Sealing bytes is not an assertion of project publication."
+    },
+    {
+      "audit": "A15",
+      "verdict": "pass",
+      "notes": "Quota refusal carries a distinct code."
+    },
+    {
+      "audit": "X01",
+      "verdict": "pass",
+      "notes": "The receipt store stages bytes outside the graph."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "Upload ownership is principal scoped on reload."
+    },
+    {
+      "audit": "X03",
+      "verdict": "pass",
+      "notes": "The expiry window measures inactivity rather than file revision time."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/mcp/tools/ingest/observation_staging.py",
+        "blob": "29ce69347e0010f069372ed3ec7e043e897b3cf9"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/snapshot_staging.py",
+        "blob": "4435489b01b2e3ae52e7d49fa91a1c1866eb257f"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol.py",
+        "blob": "a5bc84d0c04210a033d4158bbf9e378ef8679064"
+      },
+      {
+        "path": "src/menhir/snapshot/receive.py",
+        "blob": "7a40cf0143805b880281f677fb1ec52c44b27778"
+      },
+      {
+        "path": "src/menhir/snapshot/receive_records.py",
+        "blob": "63ca27319bd4e9fbe430818b663804c0dee1f934"
+      },
+      {
+        "path": "tests/snapshot/test_receiver_and_bundler_guards.py",
+        "blob": "fc3da9728826ed7299efccc425ac89a9d8d7fab6"
+      },
+      {
+        "path": "tests/snapshot/test_root_sweep_online.py",
+        "blob": "957956a4765e92ec5720ed131982d90168204aae"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_provenance.py",
+        "blob": "5cb9334c22ab0a313b41bbc698ac7cd5ca21d9ac"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_receive.py",
+        "blob": "3d96c3e2e21f83413ba5665a11d825c6e0709060"
+      }
+    ],
+    "unit_definition_digest": "fa6628874e6013e2adaa9c45deff7f4c85ab097151c5848cc0d54420689b1e7c",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/mcp/tools/ingest/observation_staging.py",
+      "src/menhir/mcp/tools/ingest/snapshot_staging.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12. Offline selection excludes online and live. Module results are subsets of combined runs."
+    ],
+    "contracts_checked": [
+      "A02 An empty upload seals immediately.",
+      "A03 Oversized chunks are refused before and after decoding.",
+      "A04 An exact replay is a no-op and conflicting replay fails the upload.",
+      "A05 A repeated abort releases bytes left by an interrupted cleanup.",
+      "A06 Conflicting chunks cannot silently replace accepted bytes.",
+      "A07 Foreign handles return not found.",
+      "A08 The uploader and receiver agree on begin, chunk and status in the local transfer.",
+      "A10 The two-slot principal limit refused a third active upload.",
+      "A11 Replay and interrupted abort controls cover both state and quota.",
+      "A12 Quota defaults and durable state are separated from the transport.",
+      "A13 The 86400-second inactivity window matches the observed default.",
+      "A14 Sealing bytes is not an assertion of project publication.",
+      "A15 Quota refusal carries a distinct code.",
+      "X01 The receipt store stages bytes outside the graph.",
+      "X02 Upload ownership is principal scoped on reload.",
+      "X03 The expiry window measures inactivity rather than file revision time."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/snapshot/test_receiver_and_bundler_guards.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/snapshot/test_snapshot_provenance.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/snapshot/test_snapshot_receive.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No production data or deployed configuration was examined."
+  ],
+  "linked_review_path": ".agent/reviews/s1-coverage-f68a3e6d7.md"
+}

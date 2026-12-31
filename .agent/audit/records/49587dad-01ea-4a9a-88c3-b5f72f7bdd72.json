@@ -1,0 +1,333 @@
+{
+  "schema": 1,
+  "review_uuid": "49587dad-01ea-4a9a-88c3-b5f72f7bdd72",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T05:20:29Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "f68a3e6d79de84408a5a7201241fc4a48cb1ce87",
+  "unit": "S1.8.3",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Targeted source and offline evidence for Evidence purge. Test totals and selected CI controls are in the companion review. Estimates concern the named path only. Prior findings are not automatically resolved.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "Direct namespace erasure includes same-named turn evidence."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "Unresolved saved queries prevent reporting complete erasure."
+    },
+    {
+      "audit": "A04",
+      "verdict": "pass",
+      "notes": "Receipt creation precedes destructive blanking."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "Replay reports unchecked saved queries without repeating a completed purge."
+    },
+    {
+      "audit": "A06",
+      "verdict": "pass",
+      "notes": "Shared subordinate counts match the actual deletion set."
+    },
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "Purge blanking removes view text rather than retaining raw evidence."
+    },
+    {
+      "audit": "A08",
+      "verdict": "pass",
+      "notes": "Separate backend helpers expose the same turn member operation."
+    },
+    {
+      "audit": "A10",
+      "verdict": "pass",
+      "notes": "Namespace purge uses captured members instead of scanning every namespace for each turn."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "An empty query log is the control for incomplete saved-query status."
+    },
+    {
+      "audit": "A12",
+      "verdict": "fail",
+      "notes": "Three standalone helpers in _correlation_and_episodes_cypher.py have no confirmed consumer, complicating native-path ownership."
+    },
+    {
+      "audit": "A13",
+      "verdict": "pass",
+      "notes": "Replay distinguishes unchecked memory gaps from namespace results."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "Shared children are retained when still supported."
+    },
+    {
+      "audit": "A15",
+      "verdict": "pass",
+      "notes": "The response carries the saved query reason through repeat erasure."
+    },
+    {
+      "audit": "X01",
+      "verdict": "pass",
+      "notes": "Residual gaps remain quarantined or incomplete until accounted for."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "Subordinates owned outside the target scope survive."
+    },
+    {
+      "audit": "X03",
+      "verdict": "pass",
+      "notes": "The persisted purge checkpoint determines replay order."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/domain/episode_nodes.py",
+        "blob": "64c10295d9d108d8735314ebe1790cc9ae7c30a6"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_claim.py",
+        "blob": "82f13e08806521582295b715162477c604ecfd73"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_attempt_guard.py",
+        "blob": "ffbd0d7757fc065ec41bc0e586386e79eef72ae8"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence.py",
+        "blob": "3a9bcc2e05010d3361b2e697befe8a048abfb923"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence_attempts.py",
+        "blob": "2c3c569bb9430383e9acba5002a80d73fcc37aa8"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
+        "blob": "38bfc266dbae0ee69a2740075d0198b033039928"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+        "blob": "dc2c5ac88a88b875bfbd8f70f2ac5922099435f6"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_counting.py",
+        "blob": "3f444576dda6838530e277d5fb0db29495c19a12"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py",
+        "blob": "ceb7ab10ba61ef085d3b5b5c58bb7037c212a438"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_purge.py",
+        "blob": "e8034604a6702836c262374fc8c71c25fb674ebf"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py",
+        "blob": "cf7467411c3126c9561ff7bdc1ed633821e1762a"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/backend_reads.py",
+        "blob": "5627d33f504433125570f093ddcda7da3ba7181f"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/clock.py",
+        "blob": "b40e55c6b95332df91af59842195d8080cbe8934"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/coverage_structure.py",
+        "blob": "76135fd7a9d245ab26a8bc004bc32228ef86caf3"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+        "blob": "01a28154ac023d80937c28049570d958e7051f59"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/memory_reads.py",
+        "blob": "2940ebf03812d0bfe652f121f7eaed6990dadda5"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
+        "blob": "e608a0a10b6479859812d21ae5539ac8abb68823"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+        "blob": "9ba66dbb5e53e9c9323ab0bdb6dbfd0c6ac8d136"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_observation_store.py",
+        "blob": "2df93e3c16c801a587b98646ea511df70c52e90c"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_turn_evidence.py",
+        "blob": "a73a8c4666c4c38f349b2c0ef5d83cb3ab7dacd6"
+      },
+      {
+        "path": "src/menhir/infrastructure/namespace_erase_members.py",
+        "blob": "222767c9e8fb396b669299ef610818bccc0f71c7"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+        "blob": "8dddceffb0eb7ec46fa9a9d69f0454db8a760859"
+      },
+      {
+        "path": "src/menhir/infrastructure/owed_counts_carry.py",
+        "blob": "ec1133836ddede08ddbf98aaca0824caf1df5d73"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/erasure_inventory.py",
+        "blob": "564ab1927a5f44fe5b2dc2b7e3925b386becc3c3"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/erasure_purge.py",
+        "blob": "1840050bb9d5b2cc7327496c441099d3c87ef324"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository.py",
+        "blob": "687d611a289177cf967b23929fbe05cdfef29545"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository_core.py",
+        "blob": "4c95c82277fc5e6fa789e5b7d0e5aeaa60b46f18"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository_occurrences.py",
+        "blob": "3c738923cf55b1d0f4ac56b54b102db9aa2ac4ee"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository_purge.py",
+        "blob": "440077bad91fc2f505c066b9eac53aecfcc61618"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository_record.py",
+        "blob": "d749f6b3e8d27d4aecb4fa9d2bde98e130470e0b"
+      },
+      {
+        "path": "src/menhir/infrastructure/typed_assertion_models.py",
+        "blob": "90a2a4fffa8871f880252b4a5643ac85ce06947f"
+      },
+      {
+        "path": "src/menhir/infrastructure/view_erase_blank.py",
+        "blob": "4d566799342e654a6e0ecba3b3f167bfc5e7df9c"
+      },
+      {
+        "path": "tests/e2e/test_e2e_21_erasure.py",
+        "blob": "d7e9e931b0bf8f9157176bcc5490b2060976fbde"
+      },
+      {
+        "path": "tests/test_cf165_turn_evidence_direct.py",
+        "blob": "5743f2d05e9729423fc0caebd73cbeecc415c7ef"
+      },
+      {
+        "path": "tests/test_counting_after_erase_online.py",
+        "blob": "579c52c62ea0acdc907d8ed12bbdf86879b30108"
+      },
+      {
+        "path": "tests/test_erasure_r0_namespace_online.py",
+        "blob": "07c92ca07fba0cf0a0dd6c9f36e911edbc47137c"
+      },
+      {
+        "path": "tests/test_erasure_saved_queries_reply.py",
+        "blob": "0bcfb88fe8643dc97afab30e3a92f364ac45f43a"
+      },
+      {
+        "path": "tests/test_namespace_erase_subordinates.py",
+        "blob": "e2ac73edcca2bf152fa39c5b0821f5be069db327"
+      },
+      {
+        "path": "tests/test_typed_assertion_record_online.py",
+        "blob": "95bbe14a01ec8c023f6cd697d7b4bf5ba6041576"
+      },
+      {
+        "path": "tests/test_view_erase_blank.py",
+        "blob": "d1ed25f9335d97991e4247bf90af91367602c185"
+      }
+    ],
+    "unit_definition_digest": "705546c204b863084e989065b2dfdaba08b714b8b5323217be59b5b107c99db7",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/infrastructure/episode_lifecycle_claim.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py",
+      "src/menhir/infrastructure/falkor_backend/backend_reads.py",
+      "src/menhir/infrastructure/falkor_backend/coverage_structure.py",
+      "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+      "src/menhir/infrastructure/falkor_backend/memory_reads.py",
+      "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "src/menhir/infrastructure/turn_evidence_repository.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12. Offline selection excludes online and live. Module results are subsets of combined runs."
+    ],
+    "contracts_checked": [
+      "A02 Direct namespace erasure includes same-named turn evidence.",
+      "A03 Unresolved saved queries prevent reporting complete erasure.",
+      "A04 Receipt creation precedes destructive blanking.",
+      "A05 Replay reports unchecked saved queries without repeating a completed purge.",
+      "A06 Shared subordinate counts match the actual deletion set.",
+      "A07 Purge blanking removes view text rather than retaining raw evidence.",
+      "A08 Separate backend helpers expose the same turn member operation.",
+      "A10 Namespace purge uses captured members instead of scanning every namespace for each turn.",
+      "A11 An empty query log is the control for incomplete saved-query status.",
+      "A12 Three standalone helpers in _correlation_and_episodes_cypher.py have no confirmed consumer, complicating native-path ownership.",
+      "A13 Replay distinguishes unchecked memory gaps from namespace results.",
+      "A14 Shared children are retained when still supported.",
+      "A15 The response carries the saved query reason through repeat erasure.",
+      "X01 Residual gaps remain quarantined or incomplete until accounted for.",
+      "X02 Subordinates owned outside the target scope survive.",
+      "X03 The persisted purge checkpoint determines replay order."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_cf165_turn_evidence_direct.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_erasure_saved_queries_reply.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_view_erase_blank.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No production data or deployed configuration was examined."
+  ],
+  "linked_review_path": ".agent/reviews/s1-coverage-f68a3e6d7.md"
+}

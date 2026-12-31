@@ -1,0 +1,420 @@
+{
+  "schema": 1,
+  "review_uuid": "e13be6eb-1d0b-4cf6-a39d-e62a94cd052d",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T05:20:29Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "f68a3e6d79de84408a5a7201241fc4a48cb1ce87",
+  "unit": "S1.3.8",
+  "end_to_end_path": null,
+  "audits": [
+    "A06",
+    "A07",
+    "A08",
+    "A10",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Targeted source and offline evidence for Erase attempts, checked deletes and namespace member list. Test totals and selected CI controls are in the companion review. Estimates concern the named path only. Prior findings are not automatically resolved.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A06",
+      "verdict": "pass",
+      "notes": "The namespace inventory includes turn purge members."
+    },
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "The checked selection refuses unlisted rows before deleting."
+    },
+    {
+      "audit": "A08",
+      "verdict": "pass",
+      "notes": "Both engines expose the same member identification contract."
+    },
+    {
+      "audit": "A10",
+      "verdict": "pass",
+      "notes": "Member rounds recheck the affected keys rather than treating initial selection as final."
+    },
+    {
+      "audit": "A12",
+      "verdict": "pass",
+      "notes": "The guard delegates attempt ownership to the common fence helpers."
+    },
+    {
+      "audit": "A13",
+      "verdict": "pass",
+      "notes": "The epoch compare-and-set agrees with the documented stale-owner refusal."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "The scoped member inventory preserves unrelated subjects."
+    },
+    {
+      "audit": "A15",
+      "verdict": "pass",
+      "notes": "An unidentifiable row gives a refusal distinct from success."
+    },
+    {
+      "audit": "X01",
+      "verdict": "pass",
+      "notes": "The guard validates attempt and epoch together before writes."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "The extra reset namespace probe closes the gate."
+    },
+    {
+      "audit": "X03",
+      "verdict": "pass",
+      "notes": "Changed epochs invalidate the older attempt regardless of clock order."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/infrastructure/artifact_repository.py",
+        "blob": "543fe1d80eb91127bf969a0b6fae4eee285ea5e5"
+      },
+      {
+        "path": "src/menhir/infrastructure/base/graph_writes.py",
+        "blob": "ae2b440050d280c984fcd961bd5eb84270b9ffda"
+      },
+      {
+        "path": "src/menhir/infrastructure/base/work_artifact_base_declarations.py",
+        "blob": "a0473fc0a39c6d0950e8e333f06d50797a15c61f"
+      },
+      {
+        "path": "src/menhir/infrastructure/base/work_artifact_base_questions.py",
+        "blob": "f0b9d3139134cc1d0e4fa63908eac042bc4c2627"
+      },
+      {
+        "path": "src/menhir/infrastructure/base/work_artifact_base_register.py",
+        "blob": "3799aafe5f062483adb3e92bbe337c8feef53c84"
+      },
+      {
+        "path": "src/menhir/infrastructure/base/work_artifact_base_write.py",
+        "blob": "f3c694afcfa4a37c2336318e2453b9d4dd13a081"
+      },
+      {
+        "path": "src/menhir/infrastructure/candidate_repository.py",
+        "blob": "e31e02b3552abdcf2c33ff7f05fec4cc984eadae"
+      },
+      {
+        "path": "src/menhir/infrastructure/erased_key_records.py",
+        "blob": "1e562665aa19b68a028bb5ca2992bfebe060a52c"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_attempt_guard.py",
+        "blob": "ffbd0d7757fc065ec41bc0e586386e79eef72ae8"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence.py",
+        "blob": "3a9bcc2e05010d3361b2e697befe8a048abfb923"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence_attempts.py",
+        "blob": "2c3c569bb9430383e9acba5002a80d73fcc37aa8"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence_cypher.py",
+        "blob": "2222812f2f610c8a017b3dc774dba27b2539bf7d"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence_loop_guard.py",
+        "blob": "4cfebd6c32a28c93945fba6cccbe0a9371c49d25"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_purge.py",
+        "blob": "e8034604a6702836c262374fc8c71c25fb674ebf"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+        "blob": "023028e752cebb382ab687d0f71091421352a632"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
+        "blob": "e608a0a10b6479859812d21ae5539ac8abb68823"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py",
+        "blob": "ea865084748d6234487a63ea3c8c947d369b5d85"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py",
+        "blob": "5e5c57023a6a79a738c0cf96fa560664ac0800dd"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_work.py",
+        "blob": "cff4551c1ac1d4bc42a3a992eaf1eb5ee09fa573"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+        "blob": "9ba66dbb5e53e9c9323ab0bdb6dbfd0c6ac8d136"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_backend.py",
+        "blob": "98db464d89911661ef064fdc9be4d488616851bc"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_repository_contracts.py",
+        "blob": "c0831ebc3bf9ebb3c296ac931da1fe945bc26a76"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
+        "blob": "a854d234313ee2fea52f0bb5810f10fbf31ea88d"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_memory_queries.py",
+        "blob": "9068d35ec772b35bb1f79df34f49c25ddc1a4643"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_turn_evidence.py",
+        "blob": "a73a8c4666c4c38f349b2c0ef5d83cb3ab7dacd6"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_core.py",
+        "blob": "5459845c4e65054e3c81e9aa05b0539a35012289"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_erasure.py",
+        "blob": "c09e57328177dd91bf69cc0cd992ad9dc8df4118"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_namespace_erase.py",
+        "blob": "6bb3d5efb34a6f9c17019c7b3985800b29840b23"
+      },
+      {
+        "path": "src/menhir/infrastructure/namespace_erase_member_listing.py",
+        "blob": "8e718fd5d68d5a0e477d25bcf44378379c540d04"
+      },
+      {
+        "path": "src/menhir/infrastructure/namespace_erase_members.py",
+        "blob": "222767c9e8fb396b669299ef610818bccc0f71c7"
+      },
+      {
+        "path": "src/menhir/infrastructure/namespace_erase_scope.py",
+        "blob": "f0b2e964a37e5beb96e7f20b323a9361ba99d75c"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j.py",
+        "blob": "d2c483b5059add702faf7ac2c90b8a204f9a39a1"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+        "blob": "8dddceffb0eb7ec46fa9a9d69f0454db8a760859"
+      },
+      {
+        "path": "src/menhir/infrastructure/preference_scopes.py",
+        "blob": "937d50c9dd898d7fecb19f4373acc5150e72c4ef"
+      },
+      {
+        "path": "src/menhir/infrastructure/temporal_repository.py",
+        "blob": "c3927cee31dd6d522c357026f2cd8c54f5274771"
+      },
+      {
+        "path": "src/menhir/infrastructure/todo_repository_create.py",
+        "blob": "bb1b29090067f2f189001722b7099eb3a2dd2ccb"
+      },
+      {
+        "path": "src/menhir/infrastructure/tool_event_repository.py",
+        "blob": "1b298d6df3b351ef2dfc8023217e7cc68abc74f1"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository_purge.py",
+        "blob": "440077bad91fc2f505c066b9eac53aecfcc61618"
+      },
+      {
+        "path": "src/menhir/services/erasure_coordinator.py",
+        "blob": "c980fe75be60852e1bc3d4fcd6ad4550c0b23976"
+      },
+      {
+        "path": "tests/test_erased_key_records.py",
+        "blob": "32d8afd5e760dc69179738e8dc7a44a575bc7b67"
+      },
+      {
+        "path": "tests/test_erased_key_records_online.py",
+        "blob": "5ebdb8de3571794c8e1d19381b55b240464bb939"
+      },
+      {
+        "path": "tests/test_erasure_attempt_guard.py",
+        "blob": "7606864f2c06061eef7ad23434847960b085c470"
+      },
+      {
+        "path": "tests/test_erasure_attempt_guard_online.py",
+        "blob": "affb213b2b8d6409ecc7e8a4b75a60183b708397"
+      },
+      {
+        "path": "tests/test_erasure_attempt_replay.py",
+        "blob": "b44d7e6c4ac4e3875ecbbbd7f6a45f936458c7d0"
+      },
+      {
+        "path": "tests/test_erasure_attempt_wiring.py",
+        "blob": "a244c99cf8f22dd6abc9a1bfdf5c65531203b022"
+      },
+      {
+        "path": "tests/test_erasure_coordinator.py",
+        "blob": "38a1bc87f63e8c131e1d5621d04fc260a419a61b"
+      },
+      {
+        "path": "tests/test_erasure_departed.py",
+        "blob": "4072afacccdd8f784c36f3d1a4c2a45dd9dc5c6d"
+      },
+      {
+        "path": "tests/test_erasure_ended_mark.py",
+        "blob": "c3b1f54dc4ff9ddadb45a3e3b45970eb0b1c1b3f"
+      },
+      {
+        "path": "tests/test_erasure_fence_attempts.py",
+        "blob": "c623ae9e469dda7e110f475d4740267caa0979c8"
+      },
+      {
+        "path": "tests/test_erasure_fence_attempts_online.py",
+        "blob": "e4ba2920e00fe18d887e38b64a1c738da6146bbb"
+      },
+      {
+        "path": "tests/test_erasure_repair_row_fence.py",
+        "blob": "ca80fd1020bf7eefd1c34612a7cf2cf3cf1ddbc5"
+      },
+      {
+        "path": "tests/test_erasure_repair_row_fence_online.py",
+        "blob": "27479608ef75ddae06629f2adca3e684228bf12b"
+      },
+      {
+        "path": "tests/test_namespace_erase_members.py",
+        "blob": "858ae91647859a399f0fd12be6827033290f301f"
+      },
+      {
+        "path": "tests/test_namespace_erase_members_online.py",
+        "blob": "42eecdb3b199461aa43d384090498e6fbe0e13b5"
+      },
+      {
+        "path": "tests/test_namespace_erase_new_nodes_online.py",
+        "blob": "e8a0e9995180ceb5976e57cad8124012e32ff48c"
+      },
+      {
+        "path": "tests/test_saga_complete_erasure.py",
+        "blob": "e283710bff416e9aa516d901a3fd7d9aaa6464a9"
+      },
+      {
+        "path": "tests/test_typed_assertion_erase_online.py",
+        "blob": "dcd7904869e85bd8919caaa635cc7c853b6d1c37"
+      }
+    ],
+    "unit_definition_digest": "d5f76aed72be100a8aaa9c34ee20de513755964c565dc6ecd3fda843ee920cae",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/infrastructure/artifact_repository.py",
+      "src/menhir/infrastructure/base/graph_writes.py",
+      "src/menhir/infrastructure/base/work_artifact_base_declarations.py",
+      "src/menhir/infrastructure/base/work_artifact_base_questions.py",
+      "src/menhir/infrastructure/base/work_artifact_base_register.py",
+      "src/menhir/infrastructure/base/work_artifact_base_write.py",
+      "src/menhir/infrastructure/candidate_repository.py",
+      "src/menhir/infrastructure/erased_key_records.py",
+      "src/menhir/infrastructure/erasure_fence.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_purge.py",
+      "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+      "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_work.py",
+      "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/graph_repository_contracts.py",
+      "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
+      "src/menhir/infrastructure/memory_graph_adapter_memory_queries.py",
+      "src/menhir/infrastructure/memory_graph_adapter_turn_evidence.py",
+      "src/menhir/infrastructure/memory_queries_core.py",
+      "src/menhir/infrastructure/memory_queries_erasure.py",
+      "src/menhir/infrastructure/memory_queries_namespace_erase.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "src/menhir/infrastructure/preference_scopes.py",
+      "src/menhir/infrastructure/temporal_repository.py",
+      "src/menhir/infrastructure/todo_repository_create.py",
+      "src/menhir/infrastructure/tool_event_repository.py",
+      "src/menhir/infrastructure/turn_evidence_repository_purge.py",
+      "src/menhir/services/erasure_coordinator.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12. Offline selection excludes online and live. Module results are subsets of combined runs."
+    ],
+    "contracts_checked": [
+      "A06 The namespace inventory includes turn purge members.",
+      "A07 The checked selection refuses unlisted rows before deleting.",
+      "A08 Both engines expose the same member identification contract.",
+      "A10 Member rounds recheck the affected keys rather than treating initial selection as final.",
+      "A12 The guard delegates attempt ownership to the common fence helpers.",
+      "A13 The epoch compare-and-set agrees with the documented stale-owner refusal.",
+      "A14 The scoped member inventory preserves unrelated subjects.",
+      "A15 An unidentifiable row gives a refusal distinct from success.",
+      "X01 The guard validates attempt and epoch together before writes.",
+      "X02 The extra reset namespace probe closes the gate.",
+      "X03 Changed epochs invalidate the older attempt regardless of clock order."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_erased_key_records.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_erasure_attempt_guard.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_erasure_attempt_replay.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_erasure_attempt_wiring.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_erasure_coordinator.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_erasure_departed.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_erasure_ended_mark.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_erasure_fence_attempts.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_erasure_repair_row_fence.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_namespace_erase_members.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_saga_complete_erasure.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No production data or deployed configuration was examined.",
+    "Partial or skipped cases in tests/test_erased_key_records.py, tests/test_erasure_attempt_wiring.py, tests/test_namespace_erase_members.py. No credit for skipped cases."
+  ],
+  "linked_review_path": ".agent/reviews/s1-coverage-f68a3e6d7.md"
+}

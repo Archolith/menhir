@@ -1,0 +1,310 @@
+{
+  "schema": 1,
+  "review_uuid": "b5412715-a8d5-4522-a458-c0b85aa27704",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T05:20:29Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "f68a3e6d79de84408a5a7201241fc4a48cb1ce87",
+  "unit": "S1.6.1",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Targeted source and offline evidence for Queue and worker. Test totals and selected CI controls are in the companion review. Estimates concern the named path only. Prior findings are not automatically resolved.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "Resume counts only IDs actually enqueued."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "A process without the lease leaves recovery work pending."
+    },
+    {
+      "audit": "A04",
+      "verdict": "pass",
+      "notes": "Forced scheduler takeover fences the displaced owner mid-batch."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "Orphan enriching rows are reset and exhausted stale rows fail."
+    },
+    {
+      "audit": "A06",
+      "verdict": "pass",
+      "notes": "The dedup gate prevents repeated local queue entries."
+    },
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "The worker reads the claimed namespace for telemetry."
+    },
+    {
+      "audit": "A08",
+      "verdict": "pass",
+      "notes": "A disabled consumer still returns the durable intake receipt."
+    },
+    {
+      "audit": "A10",
+      "verdict": "pass",
+      "notes": "Pool size follows configured concurrency."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "Shutdown fixtures distinguish exhausted leases from recoverable ones."
+    },
+    {
+      "audit": "A12",
+      "verdict": "pass",
+      "notes": "The shared gate handles missing group through a common default key."
+    },
+    {
+      "audit": "A13",
+      "verdict": "pass",
+      "notes": "Resume semantics match the pending recovery receipt."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "Resuming a linked item does not imply it is already ready."
+    },
+    {
+      "audit": "A15",
+      "verdict": "pass",
+      "notes": "Progress ownership loss is reported while successful stamps stay quiet."
+    },
+    {
+      "audit": "X01",
+      "verdict": "pass",
+      "notes": "Claim requires a non-erased and unmarked episode."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "Worker dispatch retains the claimed group."
+    },
+    {
+      "audit": "X03",
+      "verdict": "pass",
+      "notes": "Heartbeat preserves the original claim instant."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/core/backend_client_ops_queue.py",
+        "blob": "989a6912950cba9316c553e46fc6d6e1c07be3dd"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_admin_ops.py",
+        "blob": "02233d7864a4064815052f995f01307fdbb087b2"
+      },
+      {
+        "path": "src/menhir/core/runtime_init.py",
+        "blob": "26fc972fa80b7c92597446e6a2ad79a2a76ee25f"
+      },
+      {
+        "path": "src/menhir/domain/__init__.py",
+        "blob": "40aa80cdf344f3fce6052a27f86aec230839bdf6"
+      },
+      {
+        "path": "src/menhir/domain/models.py",
+        "blob": "04afc65f7cf58ee22854e77256947a3f908386e7"
+      },
+      {
+        "path": "src/menhir/domain/turn_role.py",
+        "blob": "8286f3e01fd650a3001704c8974cf6f0e3bd068b"
+      },
+      {
+        "path": "src/menhir/domain/utils.py",
+        "blob": "3ff139919542d16c642fac248d51ca41ba9f486e"
+      },
+      {
+        "path": "src/menhir/infrastructure/git_log.py",
+        "blob": "16a9e6a3090747e2bf8e55413eacaab28c36ea04"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_receipt_fields.py",
+        "blob": "138432aa7f129f01819b81ec13a2d9c39cd5fb49"
+      },
+      {
+        "path": "src/menhir/infrastructure/observability.py",
+        "blob": "86fbfb9491443186d56ad2509854baf66d9f1056"
+      },
+      {
+        "path": "src/menhir/infrastructure/publish_fence.py",
+        "blob": "302e2a0f4cceb5983f87f9ea3eb16e9c980ab353"
+      },
+      {
+        "path": "src/menhir/services/candidate_approval.py",
+        "blob": "9d5c05abc995743207b3114bf808effdd1bfe07e"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_context.py",
+        "blob": "aa59eb41e0f648f0c8bed09f111d937ef23951ce"
+      },
+      {
+        "path": "src/menhir/services/failure_text.py",
+        "blob": "76c012f83bb92b87f89a42d1a47eddcb5939ce4e"
+      },
+      {
+        "path": "src/menhir/services/ingest_gate.py",
+        "blob": "52a57c0690c24712bf848de6883b1d89f12881dc"
+      },
+      {
+        "path": "src/menhir/services/ingest_intake.py",
+        "blob": "eaa76716a6d1106ecb99f1d4ec8fbf3f0b0ab42d"
+      },
+      {
+        "path": "src/menhir/services/ingest_models.py",
+        "blob": "7ebdc929292a96e4bc6d21d892710397cbb05715"
+      },
+      {
+        "path": "src/menhir/services/ingest_queue.py",
+        "blob": "32a742afd98f687ede2a36c2c4af45595a45df05"
+      },
+      {
+        "path": "src/menhir/services/ingest_service.py",
+        "blob": "60a390ea16dd470844545536d7f499f0c768e819"
+      },
+      {
+        "path": "src/menhir/services/ingest_worker.py",
+        "blob": "bfee6382184d3e384098a5cb266ce043a7b351ca"
+      },
+      {
+        "path": "src/menhir/services/recall_policies.py",
+        "blob": "01dc0cdc61f7223e057d3058751ea06d612ad334"
+      },
+      {
+        "path": "src/menhir/services/recall_service.py",
+        "blob": "eecdb849e807143884a4a4e51869fdb0756294e8"
+      },
+      {
+        "path": "src/menhir/services/recall_support.py",
+        "blob": "bc239013f7382fe8c4235274267c80498788495e"
+      },
+      {
+        "path": "src/menhir/services/scheduler_lease.py",
+        "blob": "d4e9e6a90f1551de47828a22699ffa42ee8f89df"
+      },
+      {
+        "path": "tests/test_905_906_878_publish_ready.py",
+        "blob": "69bc63e29e47359e241adf0860d4ef9d8e5672f7"
+      },
+      {
+        "path": "tests/test_heartbeat_lease_renewal.py",
+        "blob": "a6c645e7db65295e37a098e3600d68caf25b9a9f"
+      },
+      {
+        "path": "tests/test_high_wave1_remediation.py",
+        "blob": "a44a7bcd52d026597b430a960a310dbec16d8e34"
+      },
+      {
+        "path": "tests/test_ingest_gate.py",
+        "blob": "dbccf29badf14e014638f1c09e662470e60d9b90"
+      },
+      {
+        "path": "tests/test_intake_status_880_879.py",
+        "blob": "87d748a7ba42532068438699df2c2d884456e580"
+      },
+      {
+        "path": "tests/test_regression_state_machines.py",
+        "blob": "d74f4dc0810c3dfd09dc0465904a6156b1146034"
+      },
+      {
+        "path": "tests/test_verbatim_skip_worker.py",
+        "blob": "486e8d3c8ac28cad918e1ed9399b6483588a4c73"
+      }
+    ],
+    "unit_definition_digest": "bde93d17f00d2d293b74bb453ed40a9731b28f7c676d0c2d278d1f79831e7119",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/services/candidate_approval.py",
+      "src/menhir/services/enrichment_steps_context.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/ingest_models.py",
+      "src/menhir/services/recall_policies.py",
+      "src/menhir/services/recall_service.py",
+      "src/menhir/services/recall_support.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12. Offline selection excludes online and live. Module results are subsets of combined runs."
+    ],
+    "contracts_checked": [
+      "A02 Resume counts only IDs actually enqueued.",
+      "A03 A process without the lease leaves recovery work pending.",
+      "A04 Forced scheduler takeover fences the displaced owner mid-batch.",
+      "A05 Orphan enriching rows are reset and exhausted stale rows fail.",
+      "A06 The dedup gate prevents repeated local queue entries.",
+      "A07 The worker reads the claimed namespace for telemetry.",
+      "A08 A disabled consumer still returns the durable intake receipt.",
+      "A10 Pool size follows configured concurrency.",
+      "A11 Shutdown fixtures distinguish exhausted leases from recoverable ones.",
+      "A12 The shared gate handles missing group through a common default key.",
+      "A13 Resume semantics match the pending recovery receipt.",
+      "A14 Resuming a linked item does not imply it is already ready.",
+      "A15 Progress ownership loss is reported while successful stamps stay quiet.",
+      "X01 Claim requires a non-erased and unmarked episode.",
+      "X02 Worker dispatch retains the claimed group.",
+      "X03 Heartbeat preserves the original claim instant."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_905_906_878_publish_ready.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_heartbeat_lease_renewal.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_high_wave1_remediation.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_ingest_gate.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_intake_status_880_879.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_regression_state_machines.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_verbatim_skip_worker.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No production data or deployed configuration was examined."
+  ],
+  "linked_review_path": ".agent/reviews/s1-coverage-f68a3e6d7.md"
+}

@@ -1,0 +1,288 @@
+{
+  "schema": 1,
+  "review_uuid": "9be98c4f-a01b-4dcf-8e83-62dc3b238416",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T05:20:29Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "f68a3e6d79de84408a5a7201241fc4a48cb1ce87",
+  "unit": "S1.5.2",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Targeted source and offline evidence for Records and protocol. Test totals and selected CI controls are in the companion review. Estimates concern the named path only. Prior findings are not automatically resolved.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "An ordinary bundle passes while hostile entries are refused."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "Duplicate or colliding paths cannot define two identities."
+    },
+    {
+      "audit": "A04",
+      "verdict": "pass",
+      "notes": "Sorting makes manifest identity independent of enumeration order."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "Invalid metadata fails validation before extraction."
+    },
+    {
+      "audit": "A06",
+      "verdict": "pass",
+      "notes": "Content, size and executable-bit changes affect the digest."
+    },
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "Hostile path values are withheld on refusal."
+    },
+    {
+      "audit": "A08",
+      "verdict": "pass",
+      "notes": "The manifest and file records share the normalized path contract."
+    },
+    {
+      "audit": "A10",
+      "verdict": "pass",
+      "notes": "Maximum file-count and size boundaries have equality controls."
+    },
+    {
+      "audit": "A11",
+      "verdict": "fail",
+      "notes": "The registered deep glob test fails while adding its Windows Git fixture before reaching the assertion. A short temporary root passed. Hostile archive tests read back actual entries."
+    },
+    {
+      "audit": "A12",
+      "verdict": "pass",
+      "notes": "The shared digest routine centralizes tree identity."
+    },
+    {
+      "audit": "A13",
+      "verdict": "pass",
+      "notes": "The protocol documents stable ordering as reflected by permutation checks."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "Absent provenance stays absent rather than becoming a guessed revision."
+    },
+    {
+      "audit": "A15",
+      "verdict": "pass",
+      "notes": "Refusal codes identify the failed validation."
+    },
+    {
+      "audit": "X01",
+      "verdict": "pass",
+      "notes": "Protocol construction does not read the graph."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "Project identity is carried separately from file paths."
+    },
+    {
+      "audit": "X03",
+      "verdict": "pass",
+      "notes": "Snapshot identity describes captured contents rather than current fact validity."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/cli/sync.py",
+        "blob": "6fb9b23a531931fa1001612570626b0e3432b80f"
+      },
+      {
+        "path": "src/menhir/infrastructure/project_scanner_selection.py",
+        "blob": "89615e435f3a4c11fbac7fc4d422ad4840b8d824"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/observation_staging.py",
+        "blob": "29ce69347e0010f069372ed3ec7e043e897b3cf9"
+      },
+      {
+        "path": "src/menhir/services/observation_apply.py",
+        "blob": "071cdf5ecc9d7eb07813eb57942dd34c38081f86"
+      },
+      {
+        "path": "src/menhir/snapshot/archive_plan.py",
+        "blob": "80c210bb26c853bf8ff5236c09e0f161e061ba94"
+      },
+      {
+        "path": "src/menhir/snapshot/bundler.py",
+        "blob": "fe68ee111cfba32c8d4311518c75c091044e7dfd"
+      },
+      {
+        "path": "src/menhir/snapshot/extract_worker.py",
+        "blob": "6d6a460d6a5b46c661a12c0edbf34ea86bab09bb"
+      },
+      {
+        "path": "src/menhir/snapshot/extraction_writer.py",
+        "blob": "78df163ef8be981990cced321e048e124920cd6c"
+      },
+      {
+        "path": "src/menhir/snapshot/observation.py",
+        "blob": "18613735574cb85716a99e4da5bd37b7f9c453df"
+      },
+      {
+        "path": "src/menhir/snapshot/observation_scan.py",
+        "blob": "4460fda4ca09d7d73d5649ddb7e3a4141191b120"
+      },
+      {
+        "path": "src/menhir/snapshot/policy.py",
+        "blob": "b9a3397d7ae3c631b17689e177ee48d09edd55ea"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol.py",
+        "blob": "a5bc84d0c04210a033d4158bbf9e378ef8679064"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol_digest.py",
+        "blob": "4a9ac352be80b9fd5a959f4f3497d110bf2c7717"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol_records.py",
+        "blob": "61293ceb48c7c6390dd5609e392f962c150f5e86"
+      },
+      {
+        "path": "src/menhir/snapshot/receive.py",
+        "blob": "7a40cf0143805b880281f677fb1ec52c44b27778"
+      },
+      {
+        "path": "src/menhir/snapshot/upload_client.py",
+        "blob": "504bdd1e85f581d2fb3f4247b1afb145f12188d1"
+      },
+      {
+        "path": "tests/snapshot/test_hostile_corpus.py",
+        "blob": "d74cc6be09a71df9bdd03ae61ae14d9c2012b9a5"
+      },
+      {
+        "path": "tests/snapshot/test_hostile_manifest.py",
+        "blob": "ca53fefb400491dd7bd79d366996fcafd7bc954c"
+      },
+      {
+        "path": "tests/snapshot/test_limit_boundaries.py",
+        "blob": "a5bccefd52468a8ff8314d790f291b601bd330d8"
+      },
+      {
+        "path": "tests/snapshot/test_secret_filter_814.py",
+        "blob": "0c190aa150cb6edce7458004e6faab32a4d3aaf7"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_bundler.py",
+        "blob": "31011602f9b845b48e0a4145f671ebd8bbf981b0"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_protocol.py",
+        "blob": "1c075d2ce0c35fad7a270a7a043350c2428a9602"
+      },
+      {
+        "path": "tests/snapshot/test_sync_cli.py",
+        "blob": "53d842654828796ec5a65142494dc6c21422ca83"
+      }
+    ],
+    "unit_definition_digest": "c30cd7ce68c919582881749f34d60178a2c03ef3317981df0cd630b3574a90e3",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/cli/sync.py",
+      "src/menhir/infrastructure/project_scanner_selection.py",
+      "src/menhir/mcp/tools/ingest/observation_staging.py",
+      "src/menhir/services/observation_apply.py",
+      "src/menhir/snapshot/archive_plan.py",
+      "src/menhir/snapshot/bundler.py",
+      "src/menhir/snapshot/extract_worker.py",
+      "src/menhir/snapshot/extraction_writer.py",
+      "src/menhir/snapshot/observation_scan.py",
+      "src/menhir/snapshot/policy.py",
+      "src/menhir/snapshot/receive.py",
+      "src/menhir/snapshot/upload_client.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12. Offline selection excludes online and live. Module results are subsets of combined runs."
+    ],
+    "contracts_checked": [
+      "A02 An ordinary bundle passes while hostile entries are refused.",
+      "A03 Duplicate or colliding paths cannot define two identities.",
+      "A04 Sorting makes manifest identity independent of enumeration order.",
+      "A05 Invalid metadata fails validation before extraction.",
+      "A06 Content, size and executable-bit changes affect the digest.",
+      "A07 Hostile path values are withheld on refusal.",
+      "A08 The manifest and file records share the normalized path contract.",
+      "A10 Maximum file-count and size boundaries have equality controls.",
+      "A11 The registered deep glob test fails while adding its Windows Git fixture before reaching the assertion. A short temporary root passed. Hostile archive tests read back actual entries.",
+      "A12 The shared digest routine centralizes tree identity.",
+      "A13 The protocol documents stable ordering as reflected by permutation checks.",
+      "A14 Absent provenance stays absent rather than becoming a guessed revision.",
+      "A15 Refusal codes identify the failed validation.",
+      "X01 Protocol construction does not read the graph.",
+      "X02 Project identity is carried separately from file paths.",
+      "X03 Snapshot identity describes captured contents rather than current fact validity."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/snapshot/test_hostile_corpus.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/snapshot/test_hostile_manifest.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/snapshot/test_limit_boundaries.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/snapshot/test_secret_filter_814.py",
+        "result": "fail"
+      },
+      {
+        "command": "python -B -m pytest -q --basetemp=<short-temporary-root> tests/snapshot/test_secret_filter_814.py::test_many_double_star_segments_match_quickly",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/snapshot/test_snapshot_bundler.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/snapshot/test_snapshot_protocol.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/snapshot/test_sync_cli.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No production data or deployed configuration was examined.",
+    "Partial or skipped cases in tests/snapshot/test_secret_filter_814.py. No credit for skipped cases."
+  ],
+  "linked_review_path": ".agent/reviews/s1-coverage-f68a3e6d7.md"
+}

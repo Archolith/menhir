@@ -1,0 +1,329 @@
+{
+  "schema": 1,
+  "review_uuid": "85bf8f73-0842-4f3d-aceb-3802e2038f36",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T05:20:29Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "f68a3e6d79de84408a5a7201241fc4a48cb1ce87",
+  "unit": "S1.9.2",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Targeted source and offline evidence for Text and subjects. Test totals and selected CI controls are in the companion review. Estimates concern the named path only. Prior findings are not automatically resolved.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "With no suppression table the reader can return ordinary data."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "An unreadable inventory suppresses every requested ID."
+    },
+    {
+      "audit": "A04",
+      "verdict": "pass",
+      "notes": "Export brackets graph reads with fence checks and refuses an epoch change."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "Refusal leaves the original output directory untouched."
+    },
+    {
+      "audit": "A06",
+      "verdict": "pass",
+      "notes": "Distinct active subject types and the durable denylist are combined."
+    },
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "A failed fence read refuses the complete export."
+    },
+    {
+      "audit": "A08",
+      "verdict": "pass",
+      "notes": "Both graph readers support the node and relationship export contract."
+    },
+    {
+      "audit": "A10",
+      "verdict": "pass",
+      "notes": "SQLite lookup splits large candidate sets into chunks."
+    },
+    {
+      "audit": "A11",
+      "verdict": "fail",
+      "notes": "The registered selection omits the direct withheld-export tests, issue 1901."
+    },
+    {
+      "audit": "A12",
+      "verdict": "pass",
+      "notes": "The column inventory and writer lint provide a common coverage census."
+    },
+    {
+      "audit": "A13",
+      "verdict": "pass",
+      "notes": "The manifest accurately flags the absent export caller."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "Purged explicit subjects remain denied while transient ones can release."
+    },
+    {
+      "audit": "A15",
+      "verdict": "pass",
+      "notes": "Refused export is distinct from an empty successful export."
+    },
+    {
+      "audit": "X01",
+      "verdict": "pass",
+      "notes": "A held fence prevents publication of the output directory."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "A whole-store export accounts for a fenced namespace outside a narrow selection."
+    },
+    {
+      "audit": "X03",
+      "verdict": "pass",
+      "notes": "A newer epoch refuses export even if the final fence is idle."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": ".github/workflows/tests.yml",
+        "blob": "bded8be9c688c239ce0f89834033a15bbb721534"
+      },
+      {
+        "path": "pyproject.toml",
+        "blob": "64ed75491412ab123d2fe53cd5192f1f44c234db"
+      },
+      {
+        "path": "src/menhir/domain/self_identity.py",
+        "blob": "86c6e12400703ec39dca8419741eab87271431a2"
+      },
+      {
+        "path": "src/menhir/infrastructure/consolidation_queries_resolve.py",
+        "blob": "62737cb2880b49410746637385f1f556c19ef4f9"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_subjects.py",
+        "blob": "be431c089a14b718f033c5a42c6bff5c5f3090a1"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py",
+        "blob": "ae340a99af780deb7542b1d0936a7772e49f0b13"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py",
+        "blob": "fedcae20fe10294d6d8524c9861773d8e2dba642"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/exports_reads.py",
+        "blob": "2d7e28a4a839201bee1f464cdc2cb0ab2f9188bb"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
+        "blob": "e608a0a10b6479859812d21ae5539ac8abb68823"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_text_inventory.py",
+        "blob": "ea4310879d5deb35afacc0d9a005dcd2944778a8"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_derived.py",
+        "blob": "d720671f0b9dc0f9dca8d26377bbdf77f02a0712"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/erasure_denylist.py",
+        "blob": "a2d2e67d817020a24dc736aeb34e101d5701c260"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/erasure_inventory.py",
+        "blob": "564ab1927a5f44fe5b2dc2b7e3925b386becc3c3"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/erasure_purge.py",
+        "blob": "1840050bb9d5b2cc7327496c441099d3c87ef324"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/lifecycle_store.py",
+        "blob": "4420341504c1e2be122a994dd6dade73f3368080"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/recall_store_archive.py",
+        "blob": "48258e9acd27fad6c5ad5980d412cf5a6f98017b"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/recall_store_folds.py",
+        "blob": "56658047b169846bb40fb4d4e664252f0c8f0b38"
+      },
+      {
+        "path": "src/menhir/services/erasure_coordinator.py",
+        "blob": "c980fe75be60852e1bc3d4fcd6ad4550c0b23976"
+      },
+      {
+        "path": "src/menhir/services/erasure_late_entities.py",
+        "blob": "3ebf85f994914b743e5547e5c31fc47ec060783d"
+      },
+      {
+        "path": "src/menhir/services/erasure_lost_inventory.py",
+        "blob": "11baf0c2cf3b08a33f886901d1324846bf43f97d"
+      },
+      {
+        "path": "src/menhir/services/erasure_retry.py",
+        "blob": "000f33391e31eba2805e3db36f0281c5b513259f"
+      },
+      {
+        "path": "src/menhir/services/erasure_self_release.py",
+        "blob": "01366fe7c70cc06e49aee302ef763a6ab98f0208"
+      },
+      {
+        "path": "src/menhir/services/subject_export.py",
+        "blob": "35674ef482f5042bb8cc8e5c00b50a2544c30fd5"
+      },
+      {
+        "path": "src/menhir/services/unmatched_history_clear.py",
+        "blob": "f90e34528dad6a7957925c118e370f44d54d95aa"
+      },
+      {
+        "path": "tests/services/test_cf180_subject_export.py",
+        "blob": "9fddaa116f749a5a68dc9f4e445627b8e365ecb6"
+      },
+      {
+        "path": "tests/test_erasure_fence_seal_online.py",
+        "blob": "6878c1264332fbb3de28ffc15dc6e24e73d38886"
+      },
+      {
+        "path": "tests/test_erasure_subjects.py",
+        "blob": "f4352663c5afde1cb0e71cf9c8ce0b32af8b2dee"
+      },
+      {
+        "path": "tests/test_erasure_suppression_contract.py",
+        "blob": "2cef1869ca2348fb70fdc413bdb0998f07d1e1b7"
+      },
+      {
+        "path": "tests/test_erasure_text_writer_lint.py",
+        "blob": "096e0b4daf88f25580cf501710c21d77d36f2b9f"
+      },
+      {
+        "path": "tests/test_keep_self_entity_lift.py",
+        "blob": "ec23c83ef6e4c5d75a0c855edfc5fedd5a48c922"
+      },
+      {
+        "path": "tests/test_keep_self_entity_startup.py",
+        "blob": "07f314bac0137d5c624ca03c329ac708093408f0"
+      },
+      {
+        "path": "tests/test_withheld_export.py",
+        "blob": "2135d2fe62b9e59fc6f3d93ae64163d2ae3b9867"
+      },
+      {
+        "path": "tests/test_withheld_reads_online.py",
+        "blob": "236b9d7c1a0e1eba17230bdc3f65f6aa040d774a"
+      },
+      {
+        "path": "uv.lock",
+        "blob": "5139c35d80411cb04d029e971a1fb20f4f378539"
+      }
+    ],
+    "unit_definition_digest": "7c2f051e1b230be4259b05a75e973cede0505b1a3d60f673b0fef481ed7f3c9d",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/infrastructure/consolidation_queries_resolve.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py",
+      "src/menhir/infrastructure/memory_queries_derived.py",
+      "src/menhir/infrastructure/telemetry/lifecycle_store.py",
+      "src/menhir/infrastructure/telemetry/recall_store_archive.py",
+      "src/menhir/infrastructure/telemetry/recall_store_folds.py",
+      "src/menhir/services/erasure_coordinator.py",
+      "src/menhir/services/erasure_late_entities.py",
+      "src/menhir/services/erasure_lost_inventory.py",
+      "src/menhir/services/erasure_retry.py",
+      "src/menhir/services/erasure_self_release.py",
+      "src/menhir/services/unmatched_history_clear.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12. Offline selection excludes online and live. Module results are subsets of combined runs.",
+      "Passing CI case tests/test_withheld_reads_online.py::test_export_refuses_while_a_fence_is_active_and_leaves_no_output in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693117142"
+    ],
+    "contracts_checked": [
+      "A02 With no suppression table the reader can return ordinary data.",
+      "A03 An unreadable inventory suppresses every requested ID.",
+      "A04 Export brackets graph reads with fence checks and refuses an epoch change.",
+      "A05 Refusal leaves the original output directory untouched.",
+      "A06 Distinct active subject types and the durable denylist are combined.",
+      "A07 A failed fence read refuses the complete export.",
+      "A08 Both graph readers support the node and relationship export contract.",
+      "A10 SQLite lookup splits large candidate sets into chunks.",
+      "A11 The registered selection omits the direct withheld-export tests, issue 1901.",
+      "A12 The column inventory and writer lint provide a common coverage census.",
+      "A13 The manifest accurately flags the absent export caller.",
+      "A14 Purged explicit subjects remain denied while transient ones can release.",
+      "A15 Refused export is distinct from an empty successful export.",
+      "X01 A held fence prevents publication of the output directory.",
+      "X02 A whole-store export accounts for a fenced namespace outside a narrow selection.",
+      "X03 A newer epoch refuses export even if the final fence is idle."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/services/test_cf180_subject_export.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_erasure_subjects.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_erasure_suppression_contract.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_erasure_text_writer_lint.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_keep_self_entity_lift.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_keep_self_entity_startup.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_withheld_export.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No production data or deployed configuration was examined."
+  ],
+  "linked_review_path": ".agent/reviews/s1-coverage-f68a3e6d7.md"
+}

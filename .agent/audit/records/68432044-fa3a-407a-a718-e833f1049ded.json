@@ -1,0 +1,677 @@
+{
+  "schema": 1,
+  "review_uuid": "68432044-fa3a-407a-a718-e833f1049ded",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T05:20:29Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "f68a3e6d79de84408a5a7201241fc4a48cb1ce87",
+  "unit": "S1.2.7",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A04",
+    "A06",
+    "A07",
+    "A08",
+    "A10",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "02f3661e-cab7-412e-986f-dbc9cbb4f978",
+  "supersedes_review_uuid": "02f3661e-cab7-412e-986f-dbc9cbb4f978",
+  "scope_notes": "Targeted source and offline evidence for Protocol-2 publish fence. Test totals and selected CI controls are in the companion review. Estimates concern the named path only. Prior findings are not automatically resolved.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "Native publication rejects a missing guard or oversized request."
+    },
+    {
+      "audit": "A04",
+      "verdict": "pass",
+      "notes": "Falkor capture preserves order for repeated UUIDs and runs callbacks on commit."
+    },
+    {
+      "audit": "A06",
+      "verdict": "pass",
+      "notes": "Postcondition rejection carries a distinct reason and does not report success."
+    },
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "The guarded path binds the publication to the owned queue item."
+    },
+    {
+      "audit": "A08",
+      "verdict": "pass",
+      "notes": "The Falkor executor accepted ordinary and timeout calls in the binding probe."
+    },
+    {
+      "audit": "A10",
+      "verdict": "pass",
+      "notes": "Settle has a timeout and oversized capture is refused before sending."
+    },
+    {
+      "audit": "A12",
+      "verdict": "fail",
+      "notes": "The unused attempt argument invites callers to rely on a nonexistent control."
+    },
+    {
+      "audit": "A13",
+      "verdict": "fail",
+      "notes": "run_fenced_call documents one write transaction. The native branch instead holds a namespace lock across a separate recheck and executor call."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "Vetoed writes cannot be counted as a successful twin."
+    },
+    {
+      "audit": "A15",
+      "verdict": "pass",
+      "notes": "Failed postcondition and unsettled server exception are distinct."
+    },
+    {
+      "audit": "X01",
+      "verdict": "pass",
+      "notes": "A guard veto stops publication before callbacks. Live overlap remains outside this check."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "Native repair identity includes namespace, kind, operation and subject."
+    },
+    {
+      "audit": "X03",
+      "verdict": "pass",
+      "notes": "The fenced transaction checks ownership time rather than modifying fact truth time."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": ".github/workflows/tests.yml",
+        "blob": "bded8be9c688c239ce0f89834033a15bbb721534"
+      },
+      {
+        "path": "pyproject.toml",
+        "blob": "64ed75491412ab123d2fe53cd5192f1f44c234db"
+      },
+      {
+        "path": "src/menhir/domain/erased_keys.py",
+        "blob": "d0341a1cc58e970f6326c4c5f3c0388fb401c8f5"
+      },
+      {
+        "path": "src/menhir/domain/graphiti_replay_receipt.py",
+        "blob": "79b45ff479f415ab07ff2575a85277469f55800b"
+      },
+      {
+        "path": "src/menhir/extensions.py",
+        "blob": "899e7490b7b5bbabbbb87174742177341841945a"
+      },
+      {
+        "path": "src/menhir/infrastructure/anchored_time_persist.py",
+        "blob": "0ab777a6cdcd8909e3a7721536c0e539d592f0ad"
+      },
+      {
+        "path": "src/menhir/infrastructure/artifact_repository.py",
+        "blob": "543fe1d80eb91127bf969a0b6fae4eee285ea5e5"
+      },
+      {
+        "path": "src/menhir/infrastructure/base/graph_writes.py",
+        "blob": "ae2b440050d280c984fcd961bd5eb84270b9ffda"
+      },
+      {
+        "path": "src/menhir/infrastructure/base/work_artifact_base_register.py",
+        "blob": "3799aafe5f062483adb3e92bbe337c8feef53c84"
+      },
+      {
+        "path": "src/menhir/infrastructure/base/work_artifact_base_write.py",
+        "blob": "f3c694afcfa4a37c2336318e2453b9d4dd13a081"
+      },
+      {
+        "path": "src/menhir/infrastructure/candidate_repository.py",
+        "blob": "e31e02b3552abdcf2c33ff7f05fec4cc984eadae"
+      },
+      {
+        "path": "src/menhir/infrastructure/candidate_write_repository.py",
+        "blob": "438df122bcb273bc237beaba80c25a7408bc6ad8"
+      },
+      {
+        "path": "src/menhir/infrastructure/circuit_breaker.py",
+        "blob": "bca68347ad5d1066e0082c3e577933189353f7ec"
+      },
+      {
+        "path": "src/menhir/infrastructure/consolidation_queries_decay.py",
+        "blob": "26b787d72c47b06951ca7b98ca7ce26cacbe8ceb"
+      },
+      {
+        "path": "src/menhir/infrastructure/consolidation_queries_maintenance.py",
+        "blob": "794e1b8da03bf25075e2f351409d0f9b9d9e79f3"
+      },
+      {
+        "path": "src/menhir/infrastructure/consolidation_queries_resolve.py",
+        "blob": "62737cb2880b49410746637385f1f556c19ef4f9"
+      },
+      {
+        "path": "src/menhir/infrastructure/correlation_queries_merge.py",
+        "blob": "2b72be8371e65d591949ebea99c28777abc74010"
+      },
+      {
+        "path": "src/menhir/infrastructure/correlation_queries_snapshots.py",
+        "blob": "b36d592abd9f77aaf174f1fc5c8f100cccd6ec50"
+      },
+      {
+        "path": "src/menhir/infrastructure/correlation_queries_split.py",
+        "blob": "263fc5c2d373ad3f56cde63fe106f6ce2737a941"
+      },
+      {
+        "path": "src/menhir/infrastructure/dns_cache.py",
+        "blob": "fc71720ee264b9b4413bb13846f96e3f5b985c70"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_core.py",
+        "blob": "4687330eb2ae335acfdb38be377427fe450cf360"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_pending.py",
+        "blob": "12749de5d29c138eabdef5f3a6fcea9b2742c7f3"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_ready.py",
+        "blob": "4f25014cf203ac1571f2b1e4575ce2d3ca366f2d"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_maintenance.py",
+        "blob": "00bc83e924463d13f610b93dc3f11235fc2f692e"
+      },
+      {
+        "path": "src/menhir/infrastructure/erase_refusal.py",
+        "blob": "c04115770381af0a773abd6b5323e0b0f5fd6c22"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence.py",
+        "blob": "3a9bcc2e05010d3361b2e697befe8a048abfb923"
+      },
+      {
+        "path": "src/menhir/infrastructure/fact_ended_by.py",
+        "blob": "71ddd0697c4bcb904cb0003620df82bc0d69cf12"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor.py",
+        "blob": "f561f5bed04b58c6b01846296eac03e477425607"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py",
+        "blob": "ae340a99af780deb7542b1d0936a7772e49f0b13"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_decay.py",
+        "blob": "1b21854d80115d0e175a3985a518282516988a34"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_gates.py",
+        "blob": "5bfc88227225914184a145f0b7910bf621242337"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py",
+        "blob": "fedcae20fe10294d6d8524c9861773d8e2dba642"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
+        "blob": "38bfc266dbae0ee69a2740075d0198b033039928"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/consolidation.py",
+        "blob": "44c568b131b1551861c38421b3ff4682415b060f"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+        "blob": "01a28154ac023d80937c28049570d958e7051f59"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+        "blob": "023028e752cebb382ab687d0f71091421352a632"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py",
+        "blob": "ea865084748d6234487a63ea3c8c947d369b5d85"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py",
+        "blob": "5e5c57023a6a79a738c0cf96fa560664ac0800dd"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_instant.py",
+        "blob": "464e821ae25637559024189a2bdf45a579bca92d"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_publish.py",
+        "blob": "1ac662b6884496d00dc1107b2bf8fe9054e2fef5"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_backend.py",
+        "blob": "98db464d89911661ef064fdc9be4d488616851bc"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_repository_contracts.py",
+        "blob": "c0831ebc3bf9ebb3c296ac931da1fe945bc26a76"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_client_add_episode.py",
+        "blob": "72a0cdd99893a5f047e5b6446857753d6bd789b3"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_observation_store.py",
+        "blob": "2df93e3c16c801a587b98646ea511df70c52e90c"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_receipt_fields.py",
+        "blob": "138432aa7f129f01819b81ec13a2d9c39cd5fb49"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_replay_serving.py",
+        "blob": "bddd778ac373c52f93f49edddc860cd48c59ce1a"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter.py",
+        "blob": "4c6017b7871ae737018928ad0e9a6b0f595d7362"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_reset.py",
+        "blob": "4efde4bbe267e5f79d6b63f1d00d4b5d7efc8b9b"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_rederive.py",
+        "blob": "515ff9bac32234d8c3dedb2ca9ead1152f57c215"
+      },
+      {
+        "path": "src/menhir/infrastructure/mention_surfaces.py",
+        "blob": "df1e506b8b6b0c9d5ad1b00027974f52ba5d97c0"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+        "blob": "7b1813aa84e9a879983f3b8bca92a1bfd4bf18e8"
+      },
+      {
+        "path": "src/menhir/infrastructure/own_thread.py",
+        "blob": "aa4436c2c2ab9d36477faf935b2bb5bb61b623de"
+      },
+      {
+        "path": "src/menhir/infrastructure/publish_fence.py",
+        "blob": "302e2a0f4cceb5983f87f9ea3eb16e9c980ab353"
+      },
+      {
+        "path": "src/menhir/infrastructure/saga_revocation.py",
+        "blob": "c07dc622e9e545f455bea4b8339ab92f9d1572c9"
+      },
+      {
+        "path": "src/menhir/infrastructure/scalar_projection_materializer.py",
+        "blob": "c5fcd85f116ee1aba2fa1d836ff8c6e121feb59d"
+      },
+      {
+        "path": "src/menhir/infrastructure/scalar_view_repository.py",
+        "blob": "e0abaac8c5de7ae4991eedf280a3bbd6987d7bb3"
+      },
+      {
+        "path": "src/menhir/infrastructure/temporal_repository.py",
+        "blob": "c3927cee31dd6d522c357026f2cd8c54f5274771"
+      },
+      {
+        "path": "src/menhir/infrastructure/todo_repository_create.py",
+        "blob": "bb1b29090067f2f189001722b7099eb3a2dd2ccb"
+      },
+      {
+        "path": "src/menhir/infrastructure/tool_event_repository.py",
+        "blob": "1b298d6df3b351ef2dfc8023217e7cc68abc74f1"
+      },
+      {
+        "path": "src/menhir/infrastructure/typed_assertion_write_repository.py",
+        "blob": "937bfc09d9b9ce69f3a783d05def54f1ca01d92c"
+      },
+      {
+        "path": "src/menhir/infrastructure/view_query_repository.py",
+        "blob": "50a9a5a0736fdc2acf1236c2ed8cb0c00cbf1a2b"
+      },
+      {
+        "path": "src/menhir/infrastructure/view_write_repository_anchors.py",
+        "blob": "4146dbf2d7b8f5c7e6c8c4d2199e69c19a2e5007"
+      },
+      {
+        "path": "src/menhir/infrastructure/view_write_repository_core.py",
+        "blob": "12c72d2977d974f08a13fac4ce2ad451fcbb529f"
+      },
+      {
+        "path": "src/menhir/infrastructure/view_write_repository_fact_provenance.py",
+        "blob": "ff0168ec0387707ef767e643ff8fc5e748d1a3b7"
+      },
+      {
+        "path": "src/menhir/infrastructure/view_write_repository_write.py",
+        "blob": "b97c1f594bacb5daf9bd261ddce53605a608819f"
+      },
+      {
+        "path": "src/menhir/services/candidate_approval.py",
+        "blob": "9d5c05abc995743207b3114bf808effdd1bfe07e"
+      },
+      {
+        "path": "src/menhir/services/counting_consolidation_core.py",
+        "blob": "1132124e30ae637f63620619d96f379090d47e7b"
+      },
+      {
+        "path": "src/menhir/services/counting_consolidation_decide.py",
+        "blob": "5607551944b771ae9d8573da6c4e52aa8c9c84e1"
+      },
+      {
+        "path": "src/menhir/services/counting_consolidation_rebuild.py",
+        "blob": "d46b189f666c95b31ce269c3811e4d7dd5bdaa8e"
+      },
+      {
+        "path": "src/menhir/services/counting_consolidation_run.py",
+        "blob": "c96a57f3382ce41350236eaa293f34de00f4c8b1"
+      },
+      {
+        "path": "src/menhir/services/derived_rederive.py",
+        "blob": "a26f47660335db77454a52cfb87681d3d0f6e58b"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_context.py",
+        "blob": "aa59eb41e0f648f0c8bed09f111d937ef23951ce"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_failure.py",
+        "blob": "3de45e2ddbfc0767dac02d0eb70f40f787626609"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_finalize.py",
+        "blob": "d606dc811ed4506e7f6742f3b44092b39afed0f8"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_helpers.py",
+        "blob": "0aab376f7257709f02cb993284d2afc0d14ee1c2"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_stamp.py",
+        "blob": "b399ec487525f9dc94fd07bf17e67c453c0267fe"
+      },
+      {
+        "path": "src/menhir/services/erasure_self_release.py",
+        "blob": "01366fe7c70cc06e49aee302ef763a6ab98f0208"
+      },
+      {
+        "path": "src/menhir/services/event_fold.py",
+        "blob": "b127613d4c2dbe48511ff6a3f66d3adb4cb76ba2"
+      },
+      {
+        "path": "src/menhir/services/failure_counter_bridge.py",
+        "blob": "9f80af7891e4909b38e5ed920b29c2b59cd9c8ff"
+      },
+      {
+        "path": "src/menhir/services/ingest_intake.py",
+        "blob": "eaa76716a6d1106ecb99f1d4ec8fbf3f0b0ab42d"
+      },
+      {
+        "path": "src/menhir/services/ingest_worker.py",
+        "blob": "bfee6382184d3e384098a5cb266ce043a7b351ca"
+      },
+      {
+        "path": "src/menhir/services/instability_counter_bridge.py",
+        "blob": "d69295e88e2bada42fd6436d1eeee2cf9997237a"
+      },
+      {
+        "path": "src/menhir/services/legacy_unmerge_coordinator.py",
+        "blob": "0a1ecfd1840d2616f8a1e333c587a1e3bf2c6659"
+      },
+      {
+        "path": "src/menhir/services/lifecycle_decay.py",
+        "blob": "a6955f8b4fa6d04d89397eaf5f70c743a00a38e6"
+      },
+      {
+        "path": "src/menhir/services/maintenance_scheduler_runloop.py",
+        "blob": "e59d2f57b87eb7330479678eb914bf498444b6c6"
+      },
+      {
+        "path": "src/menhir/services/metric_write_coordinator_reconcile.py",
+        "blob": "b6dab6793e4114015e5e28881b38ea81f4e9f2b4"
+      },
+      {
+        "path": "src/menhir/services/scalar_consolidation.py",
+        "blob": "403c20a3431b1acca682d3413ad0ea98c1a8eb3b"
+      },
+      {
+        "path": "src/menhir/services/scalar_state_service_core.py",
+        "blob": "bb891dee375c04ea4bb03bb511b0f794ae60abb6"
+      },
+      {
+        "path": "src/menhir/services/scalar_state_service_rebuild.py",
+        "blob": "62c99b26913fd66c5f6daaa99b2722cd69f82170"
+      },
+      {
+        "path": "src/menhir/services/scalar_state_service_reconcile.py",
+        "blob": "72ff5f18ff3e810c7a56f7c6a61555f25d9f6567"
+      },
+      {
+        "path": "src/menhir/services/scalar_state_service_repair.py",
+        "blob": "a081771caf29a5c0b1e638d79acd62b107400217"
+      },
+      {
+        "path": "src/menhir/services/split_coordinator.py",
+        "blob": "7d903f58c1ea8988dbc64df9be42072cf91e9ee7"
+      },
+      {
+        "path": "src/menhir/services/typed_scalar_persistence.py",
+        "blob": "e1cd6ed2936f561e812cc0f8c7995070d4c77ada"
+      },
+      {
+        "path": "src/menhir/services/typed_scalar_service.py",
+        "blob": "5fbf9abdc4b026977c8927bca76146afbd59da42"
+      },
+      {
+        "path": "src/menhir/services/unmerge_coordinator.py",
+        "blob": "19a669f83dca948c045256ea7dcff874c91ffbf1"
+      },
+      {
+        "path": "src/menhir/services/verifier_sync.py",
+        "blob": "ff336a30c6949d59da8957877dfe5363da183231"
+      },
+      {
+        "path": "src/menhir/services/view_projection_repair.py",
+        "blob": "3075300641123ceccf990f2497dc124b9bb64e73"
+      },
+      {
+        "path": "tests/infrastructure/test_falkor.py",
+        "blob": "a251f3f7506688d7eafcea2d12dda23ba329d043"
+      },
+      {
+        "path": "tests/infrastructure/test_falkor_native_publication.py",
+        "blob": "ea4155d59e60e31ac5751885346af08d8e77f09f"
+      },
+      {
+        "path": "tests/infrastructure/test_falkor_one_command_publish_live.py",
+        "blob": "4fd3e6bde82badf0c2bbd80fd34f7beaeaf00197"
+      },
+      {
+        "path": "tests/infrastructure/test_falkor_publish.py",
+        "blob": "a64e7b47c441600b2768c4a7027252edf6dd02ff"
+      },
+      {
+        "path": "tests/infrastructure/test_publish_fence_namespace_binding.py",
+        "blob": "314de9d24bfb86e835d7695f1e7d603eee9489be"
+      },
+      {
+        "path": "tests/test_erasure_r2_post_publish_online.py",
+        "blob": "8a32763b4e13de82a5292059ca2a566d3d375c50"
+      },
+      {
+        "path": "tests/test_fact_ended_by.py",
+        "blob": "e4a69c70998e8a59dceb8a69a40f398ea809136e"
+      },
+      {
+        "path": "tests/test_fence_lock_off_event_loop.py",
+        "blob": "25dd2cfa1d08fbaf4c1be2e331f4f78afceb8fe0"
+      },
+      {
+        "path": "tests/test_fence_lock_off_event_loop_online.py",
+        "blob": "f5f1706a7d628072294dac7e3281e2febe56d431"
+      },
+      {
+        "path": "tests/test_menhir_publish_fence_online.py",
+        "blob": "229eb70417fa76e6b1c447f3f0a629c0e5ed69ad"
+      },
+      {
+        "path": "uv.lock",
+        "blob": "5139c35d80411cb04d029e971a1fb20f4f378539"
+      }
+    ],
+    "unit_definition_digest": "bcef489d28b60bc8aa075a8b6c88bf07e0962efac9b516ee6ca9df1d3a45421c",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/extensions.py",
+      "src/menhir/infrastructure/anchored_time_persist.py",
+      "src/menhir/infrastructure/artifact_repository.py",
+      "src/menhir/infrastructure/base/graph_writes.py",
+      "src/menhir/infrastructure/base/work_artifact_base_register.py",
+      "src/menhir/infrastructure/base/work_artifact_base_write.py",
+      "src/menhir/infrastructure/candidate_repository.py",
+      "src/menhir/infrastructure/candidate_write_repository.py",
+      "src/menhir/infrastructure/consolidation_queries_decay.py",
+      "src/menhir/infrastructure/consolidation_queries_maintenance.py",
+      "src/menhir/infrastructure/consolidation_queries_resolve.py",
+      "src/menhir/infrastructure/correlation_queries_merge.py",
+      "src/menhir/infrastructure/correlation_queries_snapshots.py",
+      "src/menhir/infrastructure/correlation_queries_split.py",
+      "src/menhir/infrastructure/dns_cache.py",
+      "src/menhir/infrastructure/episode_lifecycle_core.py",
+      "src/menhir/infrastructure/episode_lifecycle_pending.py",
+      "src/menhir/infrastructure/episode_lifecycle_ready.py",
+      "src/menhir/infrastructure/episode_maintenance.py",
+      "src/menhir/infrastructure/erase_refusal.py",
+      "src/menhir/infrastructure/erasure_fence.py",
+      "src/menhir/infrastructure/fact_ended_by.py",
+      "src/menhir/infrastructure/falkor.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_decay.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_gates.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py",
+      "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/consolidation.py",
+      "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+      "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/graph_repository_contracts.py",
+      "src/menhir/infrastructure/graphiti_client_add_episode.py",
+      "src/menhir/infrastructure/graphiti_observation_store.py",
+      "src/menhir/infrastructure/memory_graph_adapter.py",
+      "src/menhir/infrastructure/memory_graph_adapter_episode_reset.py",
+      "src/menhir/infrastructure/memory_queries_rederive.py",
+      "src/menhir/infrastructure/mention_surfaces.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/infrastructure/scalar_projection_materializer.py",
+      "src/menhir/infrastructure/scalar_view_repository.py",
+      "src/menhir/infrastructure/temporal_repository.py",
+      "src/menhir/infrastructure/todo_repository_create.py",
+      "src/menhir/infrastructure/tool_event_repository.py",
+      "src/menhir/infrastructure/typed_assertion_write_repository.py",
+      "src/menhir/infrastructure/view_query_repository.py",
+      "src/menhir/infrastructure/view_write_repository_anchors.py",
+      "src/menhir/infrastructure/view_write_repository_core.py",
+      "src/menhir/infrastructure/view_write_repository_fact_provenance.py",
+      "src/menhir/infrastructure/view_write_repository_write.py",
+      "src/menhir/services/candidate_approval.py",
+      "src/menhir/services/counting_consolidation_core.py",
+      "src/menhir/services/counting_consolidation_decide.py",
+      "src/menhir/services/counting_consolidation_rebuild.py",
+      "src/menhir/services/counting_consolidation_run.py",
+      "src/menhir/services/derived_rederive.py",
+      "src/menhir/services/enrichment_steps_context.py",
+      "src/menhir/services/enrichment_steps_failure.py",
+      "src/menhir/services/enrichment_steps_finalize.py",
+      "src/menhir/services/enrichment_steps_helpers.py",
+      "src/menhir/services/enrichment_steps_stamp.py",
+      "src/menhir/services/erasure_self_release.py",
+      "src/menhir/services/event_fold.py",
+      "src/menhir/services/failure_counter_bridge.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/ingest_worker.py",
+      "src/menhir/services/instability_counter_bridge.py",
+      "src/menhir/services/legacy_unmerge_coordinator.py",
+      "src/menhir/services/maintenance_scheduler_runloop.py",
+      "src/menhir/services/metric_write_coordinator_reconcile.py",
+      "src/menhir/services/scalar_consolidation.py",
+      "src/menhir/services/scalar_state_service_core.py",
+      "src/menhir/services/scalar_state_service_rebuild.py",
+      "src/menhir/services/scalar_state_service_reconcile.py",
+      "src/menhir/services/scalar_state_service_repair.py",
+      "src/menhir/services/split_coordinator.py",
+      "src/menhir/services/typed_scalar_persistence.py",
+      "src/menhir/services/typed_scalar_service.py",
+      "src/menhir/services/unmerge_coordinator.py",
+      "src/menhir/services/verifier_sync.py",
+      "src/menhir/services/view_projection_repair.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12. Offline selection excludes online and live. Module results are subsets of combined runs.",
+      "Passing CI case tests/test_menhir_publish_fence_online.py::test_a_late_failure_rolls_back_twin_link_and_context in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116720",
+      "Passing CI case tests/test_menhir_publish_fence_online.py::test_run_fenced_writes_when_the_claim_holds in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116720",
+      "Passing CI case tests/test_menhir_publish_fence_online.py::test_run_fenced_raises_fence_lost_on_a_marker_and_writes_nothing in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116720",
+      "Passing CI case tests/test_menhir_publish_fence_online.py::test_run_fenced_epoch_and_erasing_ops_apply_only_with_a_gate in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116720",
+      "Passing CI case tests/test_menhir_publish_fence_online.py::test_requeue_fenced_refunds_the_attempt in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116720",
+      "Passing CI case tests/test_menhir_publish_fence_online.py::test_requeue_fenced_is_silent_with_a_marker in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116720",
+      "Passing CI case tests/infrastructure/test_publish_fence_namespace_binding.py::test_run_fenced_namespace_mismatch in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116720",
+      "Passing CI case tests/infrastructure/test_publish_fence_namespace_binding.py::test_run_fenced_blank_namespace_claim in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116720",
+      "Passing CI case tests/infrastructure/test_publish_fence_namespace_binding.py::test_requeue_fenced_refuses_marker_and_wrong_namespace_but_not_erasing_ops in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116720",
+      "Passing CI case tests/infrastructure/test_publish_fence_namespace_binding.py::test_requeue_fenced_proceeds_while_its_own_namespace_is_erasing in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116720",
+      "Passing CI case tests/infrastructure/test_publish_fence_namespace_binding.py::test_requeue_fenced_isolated_from_other_namespace_erasing_ops in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116720"
+    ],
+    "contracts_checked": [
+      "A02 Native publication rejects a missing guard or oversized request.",
+      "A04 Falkor capture preserves order for repeated UUIDs and runs callbacks on commit.",
+      "A06 Postcondition rejection carries a distinct reason and does not report success.",
+      "A07 The guarded path binds the publication to the owned queue item.",
+      "A08 The Falkor executor accepted ordinary and timeout calls in the binding probe.",
+      "A10 Settle has a timeout and oversized capture is refused before sending.",
+      "A12 The unused attempt argument invites callers to rely on a nonexistent control.",
+      "A13 run_fenced_call documents one write transaction. The native branch instead holds a namespace lock across a separate recheck and executor call.",
+      "A14 Vetoed writes cannot be counted as a successful twin.",
+      "A15 Failed postcondition and unsettled server exception are distinct.",
+      "X01 A guard veto stops publication before callbacks. Live overlap remains outside this check.",
+      "X02 Native repair identity includes namespace, kind, operation and subject.",
+      "X03 The fenced transaction checks ownership time rather than modifying fact truth time."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/infrastructure/test_falkor.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/infrastructure/test_falkor_native_publication.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/infrastructure/test_falkor_publish.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_fact_ended_by.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_fence_lock_off_event_loop.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No production data or deployed configuration was examined."
+  ],
+  "linked_review_path": ".agent/reviews/s1-coverage-f68a3e6d7.md"
+}

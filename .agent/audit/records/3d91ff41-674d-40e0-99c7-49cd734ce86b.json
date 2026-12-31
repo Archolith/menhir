@@ -1,0 +1,409 @@
+{
+  "schema": 1,
+  "review_uuid": "3d91ff41-674d-40e0-99c7-49cd734ce86b",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T05:20:29Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "f68a3e6d79de84408a5a7201241fc4a48cb1ce87",
+  "unit": "S1.9.4",
+  "end_to_end_path": null,
+  "audits": [
+    "A05",
+    "A06",
+    "A07",
+    "A14",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Targeted source and offline evidence for Provenance and reads. Test totals and selected CI controls are in the companion review. Estimates concern the named path only. Prior findings are not automatically resolved.",
+  "exclusions": [
+    {
+      "audit": "A02",
+      "reason": "Deferred beyond the pilot assignment; rewrite correctness is revisited when the pilot expands beyond recovery and privacy."
+    },
+    {
+      "audit": "A03",
+      "reason": "Seeded invariants are review prompts here; the invariant audit itself is not in the pilot assignment."
+    },
+    {
+      "audit": "A04",
+      "reason": "Repair-write ordering is examined through recovery (A05) in the pilot and must be revisited for full coverage."
+    },
+    {
+      "audit": "A08",
+      "reason": "Backend adapter agreement sits behind the watched memory_queries surface until a later assignment owns it."
+    },
+    {
+      "audit": "A09",
+      "reason": "Scheduler wiring is watched here, not owned; wiring belongs to a later assignment."
+    },
+    {
+      "audit": "A10",
+      "reason": "No cost baseline for rederive repairs exists yet."
+    },
+    {
+      "audit": "A11",
+      "reason": "Direct tests are listed for the unit; the test-gap audit is not in the pilot assignment."
+    },
+    {
+      "audit": "A12",
+      "reason": "The godfile split is proceeding independently; maintainability re-mapping follows its merge."
+    },
+    {
+      "audit": "A13",
+      "reason": "Documented erasure promises are checked through privacy (A07) in the pilot."
+    },
+    {
+      "audit": "A15",
+      "reason": "Observability of repair failures is recorded in the invariants and revisited beyond the pilot."
+    }
+  ],
+  "verdicts": [
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "A missing or reflagged item cannot be restored by stale repair."
+    },
+    {
+      "audit": "A06",
+      "verdict": "pass",
+      "notes": "Missing cited evidence is distinguished from a legitimately empty citation set."
+    },
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "A sealed source is excluded from text sent to reconstruction."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "Unavailable sources and truncated evidence cannot justify a destructive rewrite."
+    },
+    {
+      "audit": "X01",
+      "verdict": "pass",
+      "notes": "A sealed cited source fences the job, including blocked episodes beyond the source limit."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "The foreign-silo citation control sends no foreign text to the model."
+    },
+    {
+      "audit": "X03",
+      "verdict": "pass",
+      "notes": "Source times align with source positions using valid_at then creation time, then no time."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": ".github/workflows/tests.yml",
+        "blob": "bded8be9c688c239ce0f89834033a15bbb721534"
+      },
+      {
+        "path": "pyproject.toml",
+        "blob": "64ed75491412ab123d2fe53cd5192f1f44c234db"
+      },
+      {
+        "path": "src/menhir/domain/rederive_sources.py",
+        "blob": "a0c5666a0a94421ca65e884e1254a529c8103402"
+      },
+      {
+        "path": "src/menhir/domain/retirement_marker.py",
+        "blob": "69156d5acbeca4db50c2e57201bd2c341531b23b"
+      },
+      {
+        "path": "src/menhir/domain/structural_memory.py",
+        "blob": "80d5f92a212dfcf8a44df136f403fcd3143b3869"
+      },
+      {
+        "path": "src/menhir/infrastructure/base/candidate_provenance.py",
+        "blob": "dce9b24586184e6c9201912b7e883ae3bfa188ce"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_attempt_guard.py",
+        "blob": "ffbd0d7757fc065ec41bc0e586386e79eef72ae8"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence.py",
+        "blob": "3a9bcc2e05010d3361b2e697befe8a048abfb923"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence_attempts.py",
+        "blob": "2c3c569bb9430383e9acba5002a80d73fcc37aa8"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_subjects.py",
+        "blob": "be431c089a14b718f033c5a42c6bff5c5f3090a1"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+        "blob": "01a28154ac023d80937c28049570d958e7051f59"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/memory_reads.py",
+        "blob": "2940ebf03812d0bfe652f121f7eaed6990dadda5"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/queries.py",
+        "blob": "4cc1833120dc90dcc7f3e56116ee707fb1e0a34f"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/reads_provenance.py",
+        "blob": "de6bf630e5b2eaba8f587e1030f487298302e0e5"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
+        "blob": "e608a0a10b6479859812d21ae5539ac8abb68823"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/timeline.py",
+        "blob": "86bee8b006a320e3746d1688250032bbbaedb37b"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_backend.py",
+        "blob": "98db464d89911661ef064fdc9be4d488616851bc"
+      },
+      {
+        "path": "src/menhir/infrastructure/llm_prompts.py",
+        "blob": "bd6b4fa429eddb220f40d937a69ecfb7308e69af"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_memory_queries.py",
+        "blob": "9068d35ec772b35bb1f79df34f49c25ddc1a4643"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries.py",
+        "blob": "a13b945a2b9c89bc3f2dd9086631b2549d2877b0"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_candidate.py",
+        "blob": "78e351c791a24649be2182ea3fdeb46c34bdfe9d"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_core.py",
+        "blob": "5459845c4e65054e3c81e9aa05b0539a35012289"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_derived.py",
+        "blob": "d720671f0b9dc0f9dca8d26377bbdf77f02a0712"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_episode_search.py",
+        "blob": "5d6f3939ed1fe06f1f03d6baef0202b448225436"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_erasure.py",
+        "blob": "c09e57328177dd91bf69cc0cd992ad9dc8df4118"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_flagged.py",
+        "blob": "3218ac70bfdfabc76bab6681879b9c6c9a5b2e0d"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_namespace_erase.py",
+        "blob": "6bb3d5efb34a6f9c17019c7b3985800b29840b23"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_overview.py",
+        "blob": "460307cb24d1e964850b33425f142aa019357a5c"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_provenance.py",
+        "blob": "5ef46c85a4148bbe03955ebd097c99626950bc17"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_rederive.py",
+        "blob": "515ff9bac32234d8c3dedb2ca9ead1152f57c215"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_retention.py",
+        "blob": "eca46e205b8f519ee940bcbc6514edb6d7d251fe"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_timeline.py",
+        "blob": "04e9b3e0bacd8b449c382ea29638ef2a561c1271"
+      },
+      {
+        "path": "src/menhir/infrastructure/namespace_erase_scope.py",
+        "blob": "f0b2e964a37e5beb96e7f20b323a9361ba99d75c"
+      },
+      {
+        "path": "src/menhir/infrastructure/namespace_rebuild_erase.py",
+        "blob": "d187dbcde19fefe88149c13075376e922b67a5c5"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/__init__.py",
+        "blob": "d21a895dc5936d28a8a129abca8780dac9964fe6"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+        "blob": "8dddceffb0eb7ec46fa9a9d69f0454db8a760859"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/memory_reads.py",
+        "blob": "ff4abec175c8245aad37fd305216fd05255f7761"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/operator_reads.py",
+        "blob": "0cfc5de5515222ffbcf3f911e5cda2ed05e7c09f"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/pending_reads.py",
+        "blob": "b2c6c06230c97f04321fabb59dd7d3a3f5011dab"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/schema_structure.py",
+        "blob": "242e70e175684f6d717567bbaf85f3346aff8625"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+        "blob": "7b1813aa84e9a879983f3b8bca92a1bfd4bf18e8"
+      },
+      {
+        "path": "src/menhir/infrastructure/withheld_memory.py",
+        "blob": "c546e5227dbcd3cbcc9fb37b05dc30bfc44d35f7"
+      },
+      {
+        "path": "src/menhir/services/derived_rederive.py",
+        "blob": "a26f47660335db77454a52cfb87681d3d0f6e58b"
+      },
+      {
+        "path": "src/menhir/services/scheduler_tasks.py",
+        "blob": "64b3e877dcbc39d09445c88027d6959aa01dff84"
+      },
+      {
+        "path": "src/menhir/services/scheduler_tasks_core.py",
+        "blob": "b0a8c89cfdd5b9994f5c4d2f2c982f3bbb1043a4"
+      },
+      {
+        "path": "tests/infrastructure/test_derived_erasure_dialect.py",
+        "blob": "9b04b367910260e40c0275d5bee3d9291afcf9d7"
+      },
+      {
+        "path": "tests/test_derived_rederive_1005.py",
+        "blob": "15bc0803152c4a7c92ee4f401d4eaf5ad868ee7b"
+      },
+      {
+        "path": "tests/test_derived_rederive_1005_live.py",
+        "blob": "693681e19fa2b8252a34ff769372cce51ee429c2"
+      },
+      {
+        "path": "tests/test_derived_rederive_874.py",
+        "blob": "5e39b703e17faa71407d9e30581d75a1cfd03e8d"
+      },
+      {
+        "path": "tests/test_derived_rederive_defer_live.py",
+        "blob": "2242bfe8f36cbdd3307e0211f4791a7d2ac17303"
+      },
+      {
+        "path": "tests/test_derived_rederive_fence.py",
+        "blob": "a62cacd7bf333e7148a2e52c283c0335e0e29c79"
+      },
+      {
+        "path": "tests/test_erasure_derived_cleanup.py",
+        "blob": "bb37f13f5c9222c0a4fddab5910fd4eaa7f48f8e"
+      },
+      {
+        "path": "tests/test_erasure_inflight_race.py",
+        "blob": "ed2cdab6db83a5a439ca9d55431b4e8c5023c078"
+      },
+      {
+        "path": "tests/test_erasure_rederive_online.py",
+        "blob": "090a220958fcf7b4798f43d7e56dfe8cfbd4e477"
+      },
+      {
+        "path": "tests/test_rederive_fence_online.py",
+        "blob": "be86273b59c0d97f3bc3b245084b91764397dada"
+      },
+      {
+        "path": "tests/test_rederive_partial_evidence.py",
+        "blob": "4239de1807dbd3309b7ce56b4674aab460b95da1"
+      },
+      {
+        "path": "tests/test_rederive_source_loading.py",
+        "blob": "df19a880621232c06edb5f9d77412764f73b5eb9"
+      },
+      {
+        "path": "uv.lock",
+        "blob": "5139c35d80411cb04d029e971a1fb20f4f378539"
+      }
+    ],
+    "unit_definition_digest": "0d26056b99c98c90aa88ac6af4fd7de0fbb96c13958ad78d6be7a0e28cd4948f",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+      "src/menhir/infrastructure/falkor_backend/memory_reads.py",
+      "src/menhir/infrastructure/falkor_backend/queries.py",
+      "src/menhir/infrastructure/falkor_backend/reads_provenance.py",
+      "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
+      "src/menhir/infrastructure/falkor_backend/timeline.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/llm_prompts.py",
+      "src/menhir/infrastructure/memory_queries_candidate.py",
+      "src/menhir/infrastructure/memory_queries_derived.py",
+      "src/menhir/infrastructure/memory_queries_episode_search.py",
+      "src/menhir/infrastructure/memory_queries_erasure.py",
+      "src/menhir/infrastructure/memory_queries_flagged.py",
+      "src/menhir/infrastructure/memory_queries_namespace_erase.py",
+      "src/menhir/infrastructure/memory_queries_provenance.py",
+      "src/menhir/infrastructure/memory_queries_rederive.py",
+      "src/menhir/infrastructure/memory_queries_retention.py",
+      "src/menhir/infrastructure/memory_queries_timeline.py",
+      "src/menhir/infrastructure/namespace_rebuild_erase.py",
+      "src/menhir/infrastructure/neo4j_backend/__init__.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/memory_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/operator_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/schema_structure.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/services/derived_rederive.py",
+      "src/menhir/services/scheduler_tasks.py",
+      "src/menhir/services/scheduler_tasks_core.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12. Offline selection excludes online and live. Module results are subsets of combined runs.",
+      "Passing CI case tests/test_rederive_fence_online.py::test_sealed_cited_source_fences_the_job_and_sends_nothing_to_the_llm in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116704",
+      "Passing CI case tests/test_rederive_fence_online.py::test_namespace_erase_in_flight_fences_the_job_and_sends_nothing_to_the_llm in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116704",
+      "Passing CI case tests/test_rederive_fence_online.py::test_seal_between_load_and_apply_refuses_the_apply_without_spending_an_attempt in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116704",
+      "Passing CI case tests/test_rederive_fence_online.py::test_fact_citing_a_foreign_silo_episode_never_sends_its_text_to_the_llm in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116704",
+      "Passing CI case tests/test_rederive_fence_online.py::test_fact_with_only_sealed_sources_is_not_deleted in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116704",
+      "Passing CI case tests/test_rederive_fence_online.py::test_item_outside_the_repair_namespace_is_marked_obsolete in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116704",
+      "Passing CI case tests/test_rederive_source_loading.py::test_source_times_aligned_valid_at_then_created_at_then_none in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116938",
+      "Passing CI case tests/test_rederive_source_loading.py::test_blocked_episodes_beyond_the_limit_still_fence_the_item in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116938"
+    ],
+    "contracts_checked": [
+      "A05 A missing or reflagged item cannot be restored by stale repair.",
+      "A06 Missing cited evidence is distinguished from a legitimately empty citation set.",
+      "A07 A sealed source is excluded from text sent to reconstruction.",
+      "A14 Unavailable sources and truncated evidence cannot justify a destructive rewrite.",
+      "X01 A sealed cited source fences the job, including blocked episodes beyond the source limit.",
+      "X02 The foreign-silo citation control sends no foreign text to the model.",
+      "X03 Source times align with source positions using valid_at then creation time, then no time."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/infrastructure/test_derived_erasure_dialect.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_derived_rederive_1005.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_derived_rederive_874.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No production data or deployed configuration was examined."
+  ],
+  "linked_review_path": ".agent/reviews/s1-coverage-f68a3e6d7.md"
+}
