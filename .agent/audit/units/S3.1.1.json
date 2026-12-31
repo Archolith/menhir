@@ -2,18 +2,13 @@
   "schema": 1,
   "id": "S3.1.1",
   "title": "Entity hybrid search (BM25 + cosine)",
-  "responsibility": "Fuse BM25 and cosine-similarity entity search (RRF reranking) with BM25-only and isolated-lane degradation on failure, expose per-method ranked lanes and a cosine-similarity count, and let recall surface total search failure as search_error. This includes keyword scoring and corpus statistics, entity and fact keyword searches, ranking capture and replay, and per-search step records.",
+  "responsibility": "Fuse BM25 and cosine-similarity entity search (RRF reranking) with BM25-only and isolated-lane degradation on failure, expose per-method ranked lanes and a cosine-similarity count, and let recall surface total search failure as search_error.",
   "parent": "S3.1",
   "risk": "high",
   "owns": [
     "src/menhir/domain/query_privacy.py",
     "src/menhir/infrastructure/graphiti_client_search.py",
-    "src/menhir/infrastructure/memory_queries_candidate.py",
-    "src/menhir/domain/keyword_ranking.py",
-    "src/menhir/infrastructure/graphiti_fulltext_ranking.py",
-    "src/menhir/infrastructure/graphiti_keyword_search.py",
-    "src/menhir/infrastructure/keyword_statistics.py",
-    "src/menhir/infrastructure/search_step_records.py"
+    "src/menhir/infrastructure/memory_queries_candidate.py"
   ],
   "watches": [
     "src/menhir/domain/namespace.py",
@@ -34,14 +29,7 @@
   "tests": [
     "tests/infrastructure/test_breaker_gaps_639_642.py",
     "tests/test_graphiti_client.py",
-    "tests/test_recall_breaker_note.py",
-    "tests/test_keyword_ranking.py",
-    "tests/test_keyword_statistics.py",
-    "tests/test_keyword_search_wiring.py",
-    "tests/test_fulltext_ranking_search_path.py",
-    "tests/test_replay_fulltext_ranking.py",
-    "tests/test_search_step_records.py",
-    "tests/infrastructure/test_keyword_ranking_backend_parity.py"
+    "tests/test_recall_breaker_note.py"
   ],
   "invariants": [
     {

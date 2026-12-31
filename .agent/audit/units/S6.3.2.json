@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S6.3.2",
   "title": "Onboarding: setup and up",
-  "responsibility": "The `menhir setup` and `menhir up` commands: src/menhir/cli/setup.py is the compatibility facade re-exporting the setup submodules, cli_setup_command.py implements the typer command, cli_setup_apply.py inspects and applies setup, cli_setup_core.py holds error/item types and provider/compose tables, cli_setup_discovery.py finds checkouts and detects Claude hooks, cli_setup_env.py parses env lines, cli_setup_envwrite.py performs atomic dotenv upserts, cli_setup_falkor.py handles FalkorDBLite runtime status and installs, cli_setup_interactive.py prompts and confirms backend selection, and src/menhir/cli/up.py brings a checkout from env through Neo4j preflight to serve. The up command also owns guided Neo4j upgrades, backup checks and the shared UpError.",
+  "responsibility": "The `menhir setup` and `menhir up` commands: src/menhir/cli/setup.py is the compatibility facade re-exporting the setup submodules, cli_setup_command.py implements the typer command, cli_setup_apply.py inspects and applies setup, cli_setup_core.py holds error/item types and provider/compose tables, cli_setup_discovery.py finds checkouts and detects Claude hooks, cli_setup_env.py parses env lines, cli_setup_envwrite.py performs atomic dotenv upserts, cli_setup_falkor.py handles FalkorDBLite runtime status and installs, cli_setup_interactive.py prompts and confirms backend selection, and src/menhir/cli/up.py brings a checkout from env through Neo4j preflight to serve.",
   "parent": "S6.3",
   "risk": "high",
   "owns": [
@@ -16,9 +16,7 @@
     "src/menhir/cli/cli_setup_falkor.py",
     "src/menhir/cli/cli_setup_interactive.py",
     "src/menhir/cli/up.py",
-    "src/menhir/config/graph_backend_config.py",
-    "src/menhir/cli/neo4j_upgrade.py",
-    "src/menhir/cli/up_error.py"
+    "src/menhir/config/graph_backend_config.py"
   ],
   "watches": [
     "src/menhir/cli/hook.py",
@@ -40,8 +38,7 @@
     "tests/test_cli_up.py",
     "tests/test_cli_up_env_file_isolation.py",
     "tests/test_cli_setup.py",
-    "tests/test_cli_setup_backend_choice.py",
-    "tests/test_neo4j_upgrade.py"
+    "tests/test_cli_setup_backend_choice.py"
   ],
   "invariants": [
     {
