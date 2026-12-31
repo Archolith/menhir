@@ -382,25 +382,37 @@ def _measurement_unit_from_source(stated_span: str) -> str | None:
     return units[0] if units and len(set(units)) == 1 else None
 
 
-_CLOCK_PERIOD_RE = re.compile(
-    r"^\s+(?:(?:in\s+the|every)\s+(morning|afternoon|evening|night)|at\s+(night))\b",
+_CLOCK_PERIOD = r"(?:(?:early|late)\s+)?(morning|afternoon|evening|night)s?\b"
+_CLOCK_PERIOD_AFTER = re.compile(
+    rf"^\s+(?:(?:in\s+the|every|this)\s+{_CLOCK_PERIOD}|at\s+(night)\b|(tonight)\b)",
+    re.IGNORECASE,
+)
+_CLOCK_PERIOD_BEFORE = re.compile(
+    rf"\b(?:(?:every|this|in\s+the)\s+{_CLOCK_PERIOD}|(tonight)\b)\s+at\s+$",
     re.IGNORECASE,
 )
 
 
-def _resolve_clock_hour(hour: int, minute: int, tail: str, model_value: object) -> int:
-    """Resolve an unsuffixed clock without changing its quoted hour modulo twelve."""
-    if not 1 <= hour <= 12:
+def _resolve_clock_hour(match: re.Match[str], model_value: object) -> int:
+    """Use the quoted clock unless an adjacent day period disambiguates it."""
+    hour = int(match["hour"])
+    if match["hour"].startswith("0") or hour > 12:
         return hour
-    period = _CLOCK_PERIOD_RE.match(tail)
-    if period:
-        word = (period.group(1) or period.group(2)).lower()
-        morning = word == "morning" or (word == "night" and (hour == 12 or hour < 6))
-        return hour % 12 if morning else hour % 12 + 12
-    alternate = (hour + 12) % 24
-    if isinstance(model_value, str) and model_value == f"{alternate:02d}:{minute:02d}":
-        return alternate
-    return hour
+    period = _CLOCK_PERIOD_AFTER.match(match.string[match.end():])
+    if not period:
+        period = _CLOCK_PERIOD_BEFORE.search(match.string[:match.start()])
+    if not period:
+        return hour
+
+    word = next(part for part in period.groups() if part).lower()
+    if word in ("night", "tonight"):
+        # Early night hours can refer to either side of midnight. Only
+        # accept a model choice that keeps both the dial hour and minute.
+        if hour < 6 and model_value != f"{hour + 12}:{match['minute']}":
+            return hour
+        if hour == 12:
+            return 0
+    return hour % 12 if word == "morning" else hour % 12 + 12
 
 
 def _clock_time_from_source(stated_span: str, model_value: object = None) -> str | None:
@@ -429,7 +441,7 @@ def _clock_time_from_source(stated_span: str, model_value: object = None) -> str
     elif not 0 <= hour <= 23:
         return None
     else:
-        hour = _resolve_clock_hour(hour, minute, tail, model_value)
+        hour = _resolve_clock_hour(match, model_value)
     return f"{hour:02d}:{minute:02d}"
 
 

@@ -166,7 +166,18 @@ def test_source_clock_meridiem_is_parsed_without_partial_tokens(source, expected
         ("5:45 in the evening", "17:45", "17:45"),
         ("6:45 in the morning", "18:45", "06:45"),
         ("12:30 in the afternoon", "00:30", "12:30"),
-        ("7:30", "19:30", "19:30"),
+        ("7:30", "19:30", "07:30"),
+        ("07:30", "19:30", "07:30"),
+        ("12:30", "00:30", "12:30"),
+        ("5:30 at night", "17:30", "17:30"),
+        ("5:45 every night", "17:45", "17:45"),
+        ("5:45 every night", "05:45", "05:45"),
+        ("5:45 at night", "17:46", "05:45"),
+        ("7:30 in the early evening", "07:30", "19:30"),
+        ("6:15 in the evenings", "06:15", "18:15"),
+        ("7:30 this evening", "07:30", "19:30"),
+        ("7:30 tonight", "07:30", "19:30"),
+        ("07:30 tonight", "19:30", "07:30"),
         ("7:30", "19:31", "07:30"),
         ("7:30 am", "19:30", "07:30"),
         ("19:30", "07:30", "19:30"),
@@ -174,6 +185,24 @@ def test_source_clock_meridiem_is_parsed_without_partial_tokens(source, expected
 )
 def test_clock_day_period_and_ambiguous_half_day(clock, model, expected):
     source = f"My shift starts at {clock}."
+    out = extract_typed_scalars_once(
+        [_Ep(uuid="ep-1", content=source)],
+        _llm([_row(value=model, stated_span=source, when="")]),
+    )
+    assert [p.value for p in out] == [expected]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("source", "model", "expected"),
+    [
+        ("Every evening at 6:30 I walk.", "06:30", "18:30"),
+        ("This morning at 7:15 I ran.", "19:15", "07:15"),
+        ("Tonight at 8:00 I work.", "08:00", "20:00"),
+        ("I work every evening. My train is at 07:30.", "19:30", "07:30"),
+    ],
+)
+def test_clock_period_before_time(source, model, expected):
     out = extract_typed_scalars_once(
         [_Ep(uuid="ep-1", content=source)],
         _llm([_row(value=model, stated_span=source, when="")]),
