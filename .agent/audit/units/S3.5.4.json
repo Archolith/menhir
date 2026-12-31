@@ -41,35 +41,35 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "Start-mode validation (timeline_service.py:266-283): exactly one of at, window, around, cursor or a non-blank query is allowed; subject is a filter, and a subject alone means the latest page; none of them raises ValueError. limit and history_limit are clamped to 1..50 (:256-257), and detail and direction are validated (:251-255). _validate_instant accepts a [Zone] suffix (:56-66)."
+      "text": "Start-mode validation: at most one of at, window, around, cursor or a non-blank query is allowed, and with none of them a subject is required and means the latest page of that subject; otherwise subject is a filter. Anything else raises ValueError, as do a blank subject, around or cursor, a window whose start is after its end, and a direction that conflicts with window mode (after), subject-only mode (before) or the cursor's own direction. limit and history_limit are clamped to 1..50. _validate_instant delegates to timeline_instant in domain/timeline.py, which checks a [Zone] suffix rather than only accepting it."
     },
     {
       "id": "I2",
-      "text": "Paging probe: _probe_page asks for count + 1 rows and sets has_more = len(rows) > count (:140-145). Both repository implementations clamp their limit to 50 (infrastructure/memory_queries_timeline.py:156 and watched falkor_backend/queries.py:360), so with limit=50 the probe request of 51 returns at most 50, has_more is always False, and the side that was probed gets no cursor: paging silently ends at 50 rows in the window, cursor, subject-only and one-sided at modes. The tests use fake adapters that do not clamp, so they do not exercise this."
+      "text": "Paging probe: _probe_page asks for count + 1 rows and sets has_more = len(rows) > count. The repositories clamp a page to 50 rows, so when exactly 50 rows come back for a count of 50 it runs a second one-row page from the edge row and sets has_more from that. A page of 50 therefore still reports whether more rows exist, and the public page size stays 50."
     },
     {
       "id": "I3",
-      "text": "Cursors: prev_cursor is emitted iff the before side was not probed or before_more is true (:462-468); next_cursor likewise (:469-475), so an unprobed side always gets a cursor. encode_cursor binds the namespace key and subject uuid with optional window bounds (domain/timeline.py:91-123). decode_cursor_with_window rejects bad base64 or JSON, missing keys, an unknown direction, and a mismatched namespace or subject (:126-169). The cursor is unauthenticated base64 JSON. decode_cursor (:172-186) has no production caller, only tests/test_recall_timeline.py (#1290)."
+      "text": "Cursors: prev_cursor is emitted when the before side was not probed or has more rows, next_cursor likewise for the after side, and neither is emitted when the page is empty. encode_cursor binds the namespace key and subject uuid with optional window bounds. decode_cursor_with_window rejects bad base64 or JSON, missing keys, an unknown direction, invalid order-key timestamps, non-string window bounds, and a mismatched namespace or subject; the service then validates the window bounds as instants. The cursor is unauthenticated base64 JSON: it selects a position and does not grant access, because every read applies the caller's own namespace. decode_cursor has no production caller."
     },
     {
       "id": "I4",
-      "text": "Anchors: 'at' uses the +infinity sentinels (at, _MAX_INSTANT, _MAX_UUID) (timeline_service.py:36-38, :310) so rows equal to at fall on the before side, and direction 'both' splits limit // 2. around and query modes give the anchor one slot, so count_after = limit - before - 1 (:343, :418). query mode embeds the query, returns a degraded note on embed failure when a refusal note exists and otherwise raises (:383-390), searches 20 candidates with resolved_only and include_retired, and tries hits in rank order until timeline_anchor returns a row (:406-412)."
+      "text": "Anchors: 'at' uses the maximum-instant sentinels (at, _MAX_INSTANT, _MAX_UUID), so rows equal to at fall on the before side, and direction 'both' gives limit // 2 to the before side. around and query modes give the anchor one slot. query mode embeds the query, returns a degraded note on an embedding failure when a refusal note exists and otherwise raises, searches 20 candidates with resolved_only and include_retired, and tries the hits in rank order until timeline_anchor returns a row."
     },
     {
       "id": "I5",
-      "text": "Subject resolution (:287-299): an unknown subject raises ValueError 'unknown subject'; an ambiguous one raises ValueError listing candidates. Typed histories are built only when a subject is given (:477-488), always with kind 'scalar' (:172-176), capped at _TYPED_HISTORY_CAP = 10 with a note (:40, :180-181), defaulting to the latest history_limit entries (:192). Headlines are 160 characters (:32, :87) and 'full' content is capped at 4000 (:88-92)."
+      "text": "Subject resolution: an unknown subject raises ValueError 'unknown subject' and an ambiguous one raises ValueError listing the candidates. Typed histories are built only when a subject is given and scalar_history_enabled is on, leave occurrences out unless counting_enabled is on, are capped at _TYPED_HISTORY_CAP = 10 with a note, and default to the latest history_limit entries. Headlines are 160 characters and 'full' content is capped at 4000."
     },
     {
       "id": "I6",
-      "text": "Visibility (memory_queries_timeline.py:63-96): MemoryTimelineMixin._timeline_episode_where requires valid_at IS NOT NULL, excludes FAILED and structural rows, uses include_retired visibility, requires a visible queue-node twin through resolved_episode_uuid, places the tenant prefilter first when scoped, and always applies tenant_scope_cypher. Ordering is (valid_at, created_at or epoch, uuid); 'before' queries DESC and reverses to ASC (_timeline_page_neo4j :137-209). _timeline_anchor_neo4j resolves a receipt uuid under the same visibility (:226-270)."
+      "text": "Visibility has two parts. _timeline_episode_where holds the row predicates, with one copy per backend. timeline_page_admission_cypher in timeline_read_guards.py is shared by both backends: it requires no erase marker and no active erase of the silo, and a visible, non-FAILED receipt twin in the same silo; retired rows are shown and labelled. Order is (valid_at, created_at or epoch, uuid); 'before' queries descending and reverses to ascending. Anchor lookup resolves a receipt uuid under the same admission."
     },
     {
       "id": "I7",
-      "text": "_index_backed (memory_queries_timeline.py:30-59) is a MemoryTimelineMixin method that is not timeline code: it is called as self._index_backed by watched memory_queries_candidate.py:90 and memory_queries_episode_search.py:265, so a change to the timeline module can alter candidate and episode search (#1290). The Falkor implementation of timeline_page and timeline_anchor is a separate copy in watched falkor_backend/queries.py and must be kept in step by hand; timeline_page and timeline_anchor here delegate to (self._backend or build_graph_backend(self.neo4j))."
+      "text": "_index_backed in memory_queries_timeline.py is a MemoryTimelineMixin method that is not timeline code: watched memory_queries_candidate.py and memory_queries_episode_search.py call it, so a change to the timeline module can alter candidate and episode search (#1290). The Falkor timeline_page and timeline_anchor are separate copies in watched falkor_backend/queries.py. They share the admission and return text with Neo4j, so what must be kept in step by hand is _timeline_episode_where and the page filter."
     },
     {
       "id": "I8",
-      "text": "The MCP tool maps ValueError to McpToolRefusal(code='invalid_argument') (recall_timeline.py:132-133), shapes entries, cursors and typed histories (:134-208), and asks for a namespace_note when the result has no entries and no histories (:204-208); the note appears only for a named, non-default namespace that the server reports as unknown. The namespace key used for cursor binding is '|'.join(namespace_to_group_ids(namespace) or ['*']) (timeline_service.py:285)."
+      "text": "The MCP tool maps ValueError to McpToolRefusal(code='invalid_argument'), shapes entries, cursors and typed histories, and asks for a namespace_note when the result has no entries and no histories; the note appears only for a named, non-default namespace that the server reports as unknown. The namespace key used for cursor binding is timeline_cursor_scope_key(namespace) from domain/namespace.py."
     }
   ],
   "audits": [
