@@ -66,7 +66,8 @@ _STRUCTURAL_DENSITY_THRESHOLD = 0.15
 def estimate_tokens(text: str) -> tuple[int, str]:
     """Return (token_count, mode) where mode is 'tokenizer' or 'heuristic'."""
     if _tiktoken_available and _tiktoken_enc is not None:
-        return len(_tiktoken_enc.encode(text)), "tokenizer"
+        # Memory text may contain "<|endoftext|>" and the like; encode() raises on them by default.
+        return len(_tiktoken_enc.encode(text, disallowed_special=())), "tokenizer"
     return math.ceil(len(text) / 3), "heuristic"
 
 
@@ -86,7 +87,20 @@ def _is_structurally_dense(text: str) -> bool:
 # Redundancy filter
 # ---------------------------------------------------------------------------
 
-_PUNCTUATION_RE = re.compile(r"[^\w\s]")
+# A mark that belongs to a number stays: "1.5" is not "15", "-5" is not "5", "5%" is not "5".
+_PUNCTUATION_RE = re.compile(
+    r"(?!(?<!\w)[-+$\u20ac\u00a3]{1,2}\d|(?<=\d)%)(?:(?<!\d)[^\w\s]|[^\w\s](?!\d))")
+_FILLER_WORDS = frozenset({"a", "an", "the", "that", "also"})
+_NEGATIONS = frozenset({
+    "no", "not", "never", "none", "without", "cannot", "cant", "wont", "dont", "doesnt", "didnt",
+    "isnt", "arent", "wasnt", "werent", "hasnt", "havent", "shouldnt", "mustnt",
+})
+# Only endings with one possible singular: "caches" loses its "s", not its "es".
+_PLURALS = (
+    (re.compile(r"^([a-z]+[b-df-hj-np-tv-z])ies$"), r"\1y"),
+    (re.compile(r"^([a-z]+(?:x|sh|ss|tch|nch))es$"), r"\1"),
+    (re.compile(r"^([a-z]{2,}[a-rt-z])s$"), r"\1"),
+)
 _WHITESPACE_RE = re.compile(r"\s+")
 
 
@@ -105,6 +119,42 @@ def _jaccard(a: set[str], b: set[str]) -> float:
     if not union:
         return 0.0
     return len(a & b) / len(union)
+
+
+def _singular(word: str) -> str:
+    for pattern, singular in _PLURALS:
+        if pattern.match(word):
+            return pattern.sub(singular, word)
+    return word
+
+
+def _compared_words(memory: ScoredMemory) -> list[tuple[str, str]]:
+    """Each word that carries meaning, as (form to compare, form as written)."""
+    # The first word is capitalised whether or not it is a name. "host" and "hosts" are the
+    # same word here; a capitalised name keeps its ending.
+    words = [
+        word if index else word.lower()
+        for index, word in enumerate(_PUNCTUATION_RE.sub("", memory.content or memory.name).split())]
+    return [(_singular(word).lower(), word) for word in words if word.lower() not in _FILLER_WORDS]
+
+
+def _states_different_value(a: list[tuple[str, str]], b: list[tuple[str, str]]) -> bool:
+    """True when two similar texts differ by more than wording (#1905).
+
+    Words replaced or moved ("Tuesday" for "Thursday") count, and so does a number, negation or
+    capitalised name that only one text has. Other words only one text has are extra detail.
+    """
+    shared = {key for key, _ in a} & {key for key, _ in b}
+    only_a, only_b = ([word for key, word in side if key not in shared] for side in (a, b))
+    if only_a and only_b:
+        return True
+    if any(
+        word[0].isupper() or word.lower() in _NEGATIONS or any(char.isdigit() for char in word)
+        for word in only_a + only_b
+    ):
+        return True
+    # The same words in another order can swap two values: "from Austin to Denver".
+    return [key for key, _ in a if key in shared] != [key for key, _ in b if key in shared]
 
 
 def _dedup_annotations(memory: ScoredMemory) -> tuple[object, ...]:
@@ -135,7 +185,7 @@ def _with_labels_of(kept: ScoredMemory, dropped: ScoredMemory) -> ScoredMemory:
 
 
 def _deduplicate(memories: list[ScoredMemory]) -> list[ScoredMemory]:
-    """Remove near-duplicates with equal annotations, keeping the highest scorer."""
+    """Remove near-duplicates with equal annotations and values, keeping the highest scorer."""
     # Track by row rather than UUID: repeated UUIDs can carry different evidence.
     unique: list[tuple[ScoredMemory, set[str], tuple[object, ...]]] = []
     exact: dict[str, list[int]] = {}
@@ -158,17 +208,25 @@ def _deduplicate(memories: list[ScoredMemory]) -> list[ScoredMemory]:
             unique.append(entry)
 
     kept: list[tuple[ScoredMemory, set[str], tuple[object, ...]]] = []
+    kept_values: list[list[tuple[str, str]]] = []  # parallel to `kept`
     for entry in unique:
         memory, words, annotations = entry
+        values = _compared_words(memory)
         for position, (winner, prior_words, prior_annotations) in enumerate(kept):
-            if words and annotations == prior_annotations and _jaccard(words, prior_words) > 0.8:
+            if (
+                words and annotations == prior_annotations and _jaccard(words, prior_words) > 0.8
+                and not _states_different_value(values, kept_values[position])
+            ):
                 better, other, its_words = (
                     (memory, winner, words) if memory.final_score > winner.final_score
                     else (winner, memory, prior_words))
                 kept[position] = (_with_labels_of(better, other), its_words, annotations)
+                if better is memory:
+                    kept_values[position] = values
                 break
         else:
             kept.append(entry)
+            kept_values.append(values)
     return [entry[0] for entry in kept]
 
 @dataclass(frozen=True)

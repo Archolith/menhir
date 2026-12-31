@@ -307,6 +307,17 @@ async def test_context_without_tuning_preserves_existing_call_shape() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.fixture
+def special_token_encoding(monkeypatch: pytest.MonkeyPatch):
+    """A one-token-per-byte tiktoken encoding, so no vocabulary download is needed."""
+    tiktoken = pytest.importorskip("tiktoken")
+    encoding = tiktoken.Encoding(
+        "bytes", pat_str=r"(?s:.)", mergeable_ranks={bytes([i]): i for i in range(256)},
+        special_tokens={"<|endoftext|>": 256})
+    monkeypatch.setattr("menhir.services.context_builder._tiktoken_enc", encoding)
+    monkeypatch.setattr("menhir.services.context_builder._tiktoken_available", True)
+
+
 class TestTokenEstimation:
     def test_tiktoken_mode_when_available(self):
         """estimate_tokens uses tiktoken when the library is importable."""
@@ -319,7 +330,20 @@ class TestTokenEstimation:
             count, mode = estimate_tokens("hello world")
             assert mode == "tokenizer"
             assert count == 5
-            mock_enc.encode.assert_called_once_with("hello world")
+            mock_enc.encode.assert_called_once_with("hello world", disallowed_special=())
+
+    def test_special_token_text_is_counted_as_ordinary_text(self, special_token_encoding):
+        """Memory text may quote a tokenizer marker; tiktoken raises on it by default."""
+        text = "note: <|endoftext|> marks the end"
+        assert estimate_tokens(text) == (len(text), "tokenizer")
+
+    def test_hook_lists_render_a_pinned_memory_with_a_special_token(self, special_token_encoding):
+        from menhir.cli.output import format_hook_output
+
+        pinned = [{"uuid": "p1", "name": "marker", "content": "ends with <|endoftext|> here"}]
+        output = format_hook_output(
+            pinned, None, None, None, None, todos=[], temporal_memories=[], max_tokens=2000)
+        assert "<|endoftext|>" in output
 
     def test_heuristic_fallback_when_tiktoken_unavailable(self):
         """estimate_tokens falls back to len/3 heuristic when tiktoken is absent."""
@@ -388,6 +412,46 @@ class TestDeduplication:
     def test_empty_list(self):
         """Deduplication on an empty list returns empty."""
         assert _deduplicate([]) == []
+
+    @pytest.mark.parametrize("first, second", [
+        ("The deploy window for the billing service is Tuesday at 3pm Eastern",
+         "The deploy window for the billing service is Thursday at 3pm Eastern"),
+        ("the main store for the new billing service is postgres today",
+         "the main store for the new billing service is mysql today"),
+        ("The request timeout for the billing service in seconds is 1.5",
+         "The request timeout for the billing service in seconds is 15"),
+        ("The clock offset in hours for the new billing service is -5", "The clock offset in hours for the new billing service is 5"),
+        ("The late payment fee for the new billing service is 5%", "The late payment fee for the new billing service is $5"),
+        ("The billing service for our team must never silently drop a note", "The billing service for our team must never silently drop a not"),
+        ("The billing service retries each failed call 3 times", "The billing service retries each failed call times"),
+        ("The billing service is ready for the public launch", "The billing service is not ready for the public launch"),
+        ("The person who owns the billing service is Dana", "The person who owns the billing service is Dana Kim"),
+        ("The billing team moved from Austin to Denver last spring",
+         "The billing team moved from Denver to Austin last spring"),
+    ])
+    def test_near_duplicates_with_different_values_are_both_kept(self, first, second):
+        """The higher scorer must not hide a memory that says something else (#1905)."""
+        result = _deduplicate([_mem("a", "fact", first, 0.9), _mem("b", "fact", second, 0.8)])
+        assert [m.uuid for m in result] == ["a", "b"]
+
+    @pytest.mark.parametrize("second", [
+        "the deploy window for the billing service is Tuesday at 3pm Eastern.",
+        "Deploy window for the billing service is Tuesday at 3pm Eastern",
+        "The deploy windows for the billing service is Tuesday at 3pm Eastern",
+        "The deploy window for the billing service is usually Tuesday at 3pm Eastern",
+    ])
+    def test_copies_that_differ_in_wording_are_still_combined(self, second):
+        first = "The deploy window for the billing service is Tuesday at 3pm Eastern"
+        result = _deduplicate([_mem("a", "fact", first, 0.9), _mem("b", "fact", second, 0.8)])
+        assert [m.uuid for m in result] == ["a"]
+
+    @pytest.mark.parametrize("one, many", [
+        ("host", "hosts"), ("box", "boxes"), ("policy", "policies"), ("branch", "branches"), ("cache", "caches")])
+    def test_copies_that_differ_in_a_plural_are_still_combined(self, one, many):
+        text = "The billing service team always checks the {} by hand before every single release"
+        result = _deduplicate([
+            _mem("a", "fact", text.format(one), 0.9), _mem("b", "fact", text.format(many), 0.8)])
+        assert [m.uuid for m in result] == ["a"]
 
     def test_never_dedup_across_claim_shapes(self):
         """Claim shapes (view_kind values) prevent dedup — a View never collapses against

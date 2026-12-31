@@ -1170,6 +1170,25 @@ def test_rest_timeline_response_shape_and_note_omission() -> None:
     assert empty.note == "nothing"
 
 
+def test_rest_timeline_labels_retired_memories() -> None:
+    from unittest.mock import patch
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from menhir.api.routes_recall import router
+
+    entry = {"recorded_at": "2026-01-01T00:00:00Z", "headline": "h"}
+    backend = _TimelineBackend({"thread": "namespace", "entries": [
+        {**entry, "uuid": "gone", "retired": True}, {**entry, "uuid": "live", "retired": False}]})
+    app = FastAPI()
+    app.include_router(router)
+    with patch("menhir.api.routes_recall._get_backend", return_value=backend):
+        resp = TestClient(app).post("/api/recall/timeline", json={})
+    assert resp.status_code == 200
+    assert {e["uuid"]: e["retired"] for e in resp.json()["entries"]} == {"gone": True, "live": False}
+
+
 class _TimelineBackend:
     def __init__(self, result: dict[str, Any]) -> None:
         self._result = result
