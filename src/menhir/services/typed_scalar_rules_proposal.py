@@ -382,7 +382,28 @@ def _measurement_unit_from_source(stated_span: str) -> str | None:
     return units[0] if units and len(set(units)) == 1 else None
 
 
-def _clock_time_from_source(stated_span: str) -> str | None:
+_CLOCK_PERIOD_RE = re.compile(
+    r"^\s+(?:(?:in\s+the|every)\s+(morning|afternoon|evening|night)|at\s+(night))\b",
+    re.IGNORECASE,
+)
+
+
+def _resolve_clock_hour(hour: int, minute: int, tail: str, model_value: object) -> int:
+    """Resolve an unsuffixed clock without changing its quoted hour modulo twelve."""
+    if not 1 <= hour <= 12:
+        return hour
+    period = _CLOCK_PERIOD_RE.match(tail)
+    if period:
+        word = (period.group(1) or period.group(2)).lower()
+        morning = word == "morning" or (word == "night" and (hour == 12 or hour < 6))
+        return hour % 12 if morning else hour % 12 + 12
+    alternate = (hour + 12) % 24
+    if isinstance(model_value, str) and model_value == f"{alternate:02d}:{minute:02d}":
+        return alternate
+    return hour
+
+
+def _clock_time_from_source(stated_span: str, model_value: object = None) -> str | None:
     """Parse exactly one source clock and canonicalize it to 24-hour HH:MM."""
     matches = list(_CLOCK_SOURCE_RE.finditer(stated_span or ""))
     if len(matches) != 1:
@@ -407,6 +428,8 @@ def _clock_time_from_source(stated_span: str) -> str | None:
             hour = 0
     elif not 0 <= hour <= 23:
         return None
+    else:
+        hour = _resolve_clock_hour(hour, minute, tail, model_value)
     return f"{hour:02d}:{minute:02d}"
 
 
