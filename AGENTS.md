@@ -34,6 +34,8 @@ These instructions apply to the entire repository.
 - Use `.agent/workflows/feature_planning.md` before a semi-large or cross-cutting change.
 - Before writing a migration or keeping support for an older library or database, follow
   `.agent/workflows/dependency_migrations.md`: check first whether a release ever shipped the old version.
+- When a change adds, finds or leaves behind a feature that no supported setting turns on, list it under
+  "Unwired features" in `.agent/default-off-features.md` in the same pull request.
 - Use `.agent/workflows/code_conventions.md` for code style and `.agent/maintenance.md` for changelog and
   closeout requirements.
 - Before changing an MCP tool, agent-facing text, setup or connection flow, a default, or user docs, read

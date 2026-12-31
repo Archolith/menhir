@@ -8,6 +8,10 @@ Project maintenance rules for `menhir`.
 - New module or script entrypoint -> update `architecture.md`
 - New memory/edge fields, Graphiti constraints, or storage defaults -> update `data_models.md`
 - New MCP tool or resource added -> update `endpoints.md`
+- New default-off feature, or a feature that no supported setting turns on (added, found or left behind) ->
+  list it in `default-off-features.md` in the same pull request; the second kind goes under "Unwired features"
+- Audited code changed while a section audit is under way -> recheck the units it makes stale in the same
+  pull request, following "Pull requests during an active audit" in `audit/README.md`
 - Creating, copying, moving, archiving, or restoring a tracked artifact (plan, review,
   handoff, implementation report, reference) -> follow `workflows/artifact_authoring.md`,
   update the destination's routing index, and run `menhir artifacts validate .` before

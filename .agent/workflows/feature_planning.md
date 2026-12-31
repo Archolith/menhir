@@ -78,6 +78,7 @@ Copy this template and fill it in before implementation:
 - architecture.md
 - data_models.md
 - endpoints.md
+- default-off-features.md (if the feature ships off, or is not wired in)
 - roadmap/backlog docs
 - changelog.d/ fragment (not CHANGELOG.md itself)
 ```

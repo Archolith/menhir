@@ -66,6 +66,8 @@ as they are; they are the proof that behaviour did not change.
   fragments in verbatim.
 - If the change touches anything a user or an agent sees (an MCP tool, its output, agent
   instructions, setup, defaults or docs), check it against [docs/usability/](docs/usability/README.md).
+- If the change adds, finds or leaves behind a feature that no supported setting turns on, list it under
+  "Unwired features" in [.agent/default-off-features.md](.agent/default-off-features.md).
 - While a section audit is under way, recheck the audited code your change touches in the same pull
   request: [how](.agent/audit/README.md#pull-requests-during-an-active-audit). If you can't, say so in
   the description and a maintainer will do it.
