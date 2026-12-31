@@ -1,0 +1,171 @@
+{
+  "schema": 1,
+  "review_uuid": "4ed19a0c-c5e7-4977-bac3-b3bf3398ad7e",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T01:33:06Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "3a6b7ed5b53c9a8bee8995dc186089f4fdcecc70",
+  "unit": "S1.5.2",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A09"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Offline S1 reachability and wiring review. Traces from 0d6591bee reconciled with the current unit, source changes and caller inventory at 3a6b7ed5b. No credit for unrelated checks or live behavior.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "pass",
+      "notes": "Manifest and digest helpers are consumed by bundling and receipt validation. Observation records have a separate representation."
+    },
+    {
+      "audit": "A09",
+      "verdict": "pass",
+      "notes": "Tree order is normalized and content, size and executable-bit changes affect the fingerprint."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/cli/sync.py",
+        "blob": "6fb9b23a531931fa1001612570626b0e3432b80f"
+      },
+      {
+        "path": "src/menhir/infrastructure/project_scanner_selection.py",
+        "blob": "89615e435f3a4c11fbac7fc4d422ad4840b8d824"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/observation_staging.py",
+        "blob": "29ce69347e0010f069372ed3ec7e043e897b3cf9"
+      },
+      {
+        "path": "src/menhir/services/observation_apply.py",
+        "blob": "071cdf5ecc9d7eb07813eb57942dd34c38081f86"
+      },
+      {
+        "path": "src/menhir/snapshot/archive_plan.py",
+        "blob": "80c210bb26c853bf8ff5236c09e0f161e061ba94"
+      },
+      {
+        "path": "src/menhir/snapshot/bundler.py",
+        "blob": "fe68ee111cfba32c8d4311518c75c091044e7dfd"
+      },
+      {
+        "path": "src/menhir/snapshot/extract_worker.py",
+        "blob": "6d6a460d6a5b46c661a12c0edbf34ea86bab09bb"
+      },
+      {
+        "path": "src/menhir/snapshot/extraction_writer.py",
+        "blob": "78df163ef8be981990cced321e048e124920cd6c"
+      },
+      {
+        "path": "src/menhir/snapshot/observation.py",
+        "blob": "18613735574cb85716a99e4da5bd37b7f9c453df"
+      },
+      {
+        "path": "src/menhir/snapshot/observation_scan.py",
+        "blob": "4460fda4ca09d7d73d5649ddb7e3a4141191b120"
+      },
+      {
+        "path": "src/menhir/snapshot/policy.py",
+        "blob": "b9a3397d7ae3c631b17689e177ee48d09edd55ea"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol.py",
+        "blob": "a5bc84d0c04210a033d4158bbf9e378ef8679064"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol_digest.py",
+        "blob": "4a9ac352be80b9fd5a959f4f3497d110bf2c7717"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol_records.py",
+        "blob": "61293ceb48c7c6390dd5609e392f962c150f5e86"
+      },
+      {
+        "path": "src/menhir/snapshot/receive.py",
+        "blob": "7a40cf0143805b880281f677fb1ec52c44b27778"
+      },
+      {
+        "path": "src/menhir/snapshot/upload_client.py",
+        "blob": "504bdd1e85f581d2fb3f4247b1afb145f12188d1"
+      },
+      {
+        "path": "tests/snapshot/test_hostile_corpus.py",
+        "blob": "d74cc6be09a71df9bdd03ae61ae14d9c2012b9a5"
+      },
+      {
+        "path": "tests/snapshot/test_hostile_manifest.py",
+        "blob": "ca53fefb400491dd7bd79d366996fcafd7bc954c"
+      },
+      {
+        "path": "tests/snapshot/test_limit_boundaries.py",
+        "blob": "a5bccefd52468a8ff8314d790f291b601bd330d8"
+      },
+      {
+        "path": "tests/snapshot/test_secret_filter_814.py",
+        "blob": "0c190aa150cb6edce7458004e6faab32a4d3aaf7"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_bundler.py",
+        "blob": "31011602f9b845b48e0a4145f671ebd8bbf981b0"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_protocol.py",
+        "blob": "1c075d2ce0c35fad7a270a7a043350c2428a9602"
+      },
+      {
+        "path": "tests/snapshot/test_sync_cli.py",
+        "blob": "53d842654828796ec5a65142494dc6c21422ca83"
+      }
+    ],
+    "unit_definition_digest": "c30cd7ce68c919582881749f34d60178a2c03ef3317981df0cd630b3574a90e3",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/cli/sync.py",
+      "src/menhir/infrastructure/project_scanner_selection.py",
+      "src/menhir/mcp/tools/ingest/observation_staging.py",
+      "src/menhir/services/observation_apply.py",
+      "src/menhir/snapshot/archive_plan.py",
+      "src/menhir/snapshot/bundler.py",
+      "src/menhir/snapshot/extract_worker.py",
+      "src/menhir/snapshot/extraction_writer.py",
+      "src/menhir/snapshot/observation_scan.py",
+      "src/menhir/snapshot/policy.py",
+      "src/menhir/snapshot/receive.py",
+      "src/menhir/snapshot/upload_client.py"
+    ],
+    "configurations": [
+      "Offline source and registration checks on Windows, Python 3.12. No live graph.",
+      "Listed modules are the relevant subset of the combined 82-file run. Overall 1821 passed, 68 deselected, one startup warning."
+    ],
+    "contracts_checked": [
+      "Manifest and digest helpers are consumed by bundling and receipt validation. Observation records have a separate representation.",
+      "Tree order is normalized and content, size and executable-bit changes affect the fingerprint."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/snapshot/test_snapshot_protocol.py tests/snapshot/test_sync_cli.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend effects and deployed configuration were not verified."
+  ],
+  "linked_review_path": null,
+  "unwired_code": [
+    {
+      "symbol": "src/menhir/snapshot/protocol.py#SnapshotManifest.from_mapping",
+      "reachability": "TEST_ONLY",
+      "evidence": "The pinned source scan found from_mapping referenced by tests but no independent production reference.",
+      "reason": "Keep pending confirmation of indirect or external use.",
+      "disposition": "keep"
+    }
+  ]
+}

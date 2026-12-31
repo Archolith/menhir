@@ -1,0 +1,180 @@
+{
+  "schema": 1,
+  "review_uuid": "11658456-b60c-4556-9af1-0823cead6ae5",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T01:33:06Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "3a6b7ed5b53c9a8bee8995dc186089f4fdcecc70",
+  "unit": "S1.1.10",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A09"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Offline S1 reachability and wiring review. Traces from 0d6591bee reconciled with the current unit, source changes and caller inventory at 3a6b7ed5b. No credit for unrelated checks or live behavior.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "pass",
+      "notes": "Intake creates pending episodes and schedules the main and optional companion UUIDs. The graph adapter selects temporal storage on both engines."
+    },
+    {
+      "audit": "A09",
+      "verdict": "pass",
+      "notes": "When the scheduler lease is absent, the persisted item returns a recovery receipt instead of starting a local consumer."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/cli/__init__.py",
+        "blob": "303becc365aafd2fd04e16e1b9e7d69e71b5fac7"
+      },
+      {
+        "path": "src/menhir/core/backend_client_ops_queue.py",
+        "blob": "989a6912950cba9316c553e46fc6d6e1c07be3dd"
+      },
+      {
+        "path": "src/menhir/core/backend_protocol_ingest.py",
+        "blob": "6d75facc61876b575778c07cc08dcc8109ab196f"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops.py",
+        "blob": "204a0f001039da38fd961709bebf319380921d82"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_ingest.py",
+        "blob": "5c983abfa7f44155b57465eb91174dc97261a0af"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_queue.py",
+        "blob": "9000409f71070ca3c3a6d068a623c0da4d655043"
+      },
+      {
+        "path": "src/menhir/domain/erased_keys.py",
+        "blob": "d0341a1cc58e970f6326c4c5f3c0388fb401c8f5"
+      },
+      {
+        "path": "src/menhir/domain/erased_write.py",
+        "blob": "2bba242b8fcfe83b410998e7a0d4a2ef28ec7e73"
+      },
+      {
+        "path": "src/menhir/domain/ingest.py",
+        "blob": "3d941422bea645120547d00de2874f5ce4d3cbec"
+      },
+      {
+        "path": "src/menhir/domain/models.py",
+        "blob": "04afc65f7cf58ee22854e77256947a3f908386e7"
+      },
+      {
+        "path": "src/menhir/domain/secret_scrub.py",
+        "blob": "fe6625e314d713765a5654846e105b61e01f03e9"
+      },
+      {
+        "path": "src/menhir/domain/session.py",
+        "blob": "03a22ac1cab2188169d5c95784b4fd1255d0ef63"
+      },
+      {
+        "path": "src/menhir/domain/truth/admission_gate.py",
+        "blob": "952bdf814019bea3b826b375828d3399709ee6d5"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle.py",
+        "blob": "295be93966e529cf0b3207b6a4bffea8bfd4c164"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_pending.py",
+        "blob": "12749de5d29c138eabdef5f3a6fcea9b2742c7f3"
+      },
+      {
+        "path": "src/menhir/infrastructure/erase_refusal.py",
+        "blob": "c04115770381af0a773abd6b5323e0b0f5fd6c22"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence_attempts.py",
+        "blob": "2c3c569bb9430383e9acba5002a80d73fcc37aa8"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+        "blob": "01a28154ac023d80937c28049570d958e7051f59"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_backend.py",
+        "blob": "98db464d89911661ef064fdc9be4d488616851bc"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
+        "blob": "a854d234313ee2fea52f0bb5810f10fbf31ea88d"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+        "blob": "8dddceffb0eb7ec46fa9a9d69f0454db8a760859"
+      },
+      {
+        "path": "src/menhir/infrastructure/temporal_repository.py",
+        "blob": "c3927cee31dd6d522c357026f2cd8c54f5274771"
+      },
+      {
+        "path": "src/menhir/mcp/tools/__init__.py",
+        "blob": "d09a141714d9e853075f21fe4a14a651d5a88cd5"
+      },
+      {
+        "path": "src/menhir/services/reingest_after_erase.py",
+        "blob": "3b609e898fa244d3b50c466266dbc210d454f035"
+      },
+      {
+        "path": "tests/test_ingest_document_idempotency.py",
+        "blob": "9cb8ae69d28af7eee96b7cc3a71b9f81efdc9e76"
+      },
+      {
+        "path": "tests/test_ingest_live.py",
+        "blob": "098f8745a62bf8582c7d8808f9c7534f2f61da80"
+      },
+      {
+        "path": "tests/test_services_pipeline.py",
+        "blob": "a65b6a3351cc6c01ea6bde4173c0285c32e3d9b6"
+      },
+      {
+        "path": "tests/test_store_only_ingest.py",
+        "blob": "b6b3557e7ec5eada0a9b618069501dd02af14a20"
+      },
+      {
+        "path": "tests/test_store_only_ingest_live.py",
+        "blob": "43942728513cb1914aac9e95759a2398146b6ae9"
+      }
+    ],
+    "unit_definition_digest": "a5ccef319fd7a0179aa2dd6c00962adf5da89e081cf36ed8e12cc62b9b669bbb",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/core/backend_runtime_data_ops.py",
+      "src/menhir/infrastructure/episode_lifecycle.py",
+      "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py"
+    ],
+    "configurations": [
+      "Offline source and registration checks on Windows, Python 3.12. No live graph.",
+      "Listed modules are the relevant subset of the combined 82-file run. Overall 1821 passed, 68 deselected, one startup warning."
+    ],
+    "contracts_checked": [
+      "Intake creates pending episodes and schedules the main and optional companion UUIDs. The graph adapter selects temporal storage on both engines.",
+      "When the scheduler lease is absent, the persisted item returns a recovery receipt instead of starting a local consumer."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_services_pipeline.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend effects and deployed configuration were not verified."
+  ],
+  "linked_review_path": null,
+  "unwired_code": []
+}

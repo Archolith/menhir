@@ -1,0 +1,291 @@
+{
+  "schema": 1,
+  "review_uuid": "647d3423-4a12-4583-9d5b-b0c95021540e",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T01:33:06Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "3a6b7ed5b53c9a8bee8995dc186089f4fdcecc70",
+  "unit": "S1.8.2",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A09"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Offline S1 reachability and wiring review. Traces from 0d6591bee reconciled with the current unit, source changes and caller inventory at 3a6b7ed5b. No credit for unrelated checks or live behavior.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "pass",
+      "notes": "Coordinator and retry paths consume claims, locks and durable receipts. Compensation handles incomplete twin outcomes."
+    },
+    {
+      "audit": "A09",
+      "verdict": "pass",
+      "notes": "The owner token controls replay. Unconfirmed outcomes retain the queue row and confirmed erasure clears it."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/domain/candidate_write.py",
+        "blob": "d98967befb8585bb461abe00c7e98d9e7eea5f11"
+      },
+      {
+        "path": "src/menhir/domain/episode_nodes.py",
+        "blob": "64c10295d9d108d8735314ebe1790cc9ae7c30a6"
+      },
+      {
+        "path": "src/menhir/infrastructure/candidate_write_repository.py",
+        "blob": "438df122bcb273bc237beaba80c25a7408bc6ad8"
+      },
+      {
+        "path": "src/menhir/infrastructure/claim_reread_block.py",
+        "blob": "1bbc04c55b58d4ac87224bf9da8f9919e03d4bba"
+      },
+      {
+        "path": "src/menhir/infrastructure/departed_subjects.py",
+        "blob": "788333a799bd60f03c0ccbfc33afc7cabcee3033"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_failure_text.py",
+        "blob": "4603249e35a8c2226761eb959b2a89f68e797daf"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle.py",
+        "blob": "295be93966e529cf0b3207b6a4bffea8bfd4c164"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_twins.py",
+        "blob": "62354305cd94ad2071f67a7b4253f5a44634b9d6"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_attempt_guard.py",
+        "blob": "ffbd0d7757fc065ec41bc0e586386e79eef72ae8"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence.py",
+        "blob": "3a9bcc2e05010d3361b2e697befe8a048abfb923"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence_attempts.py",
+        "blob": "2c3c569bb9430383e9acba5002a80d73fcc37aa8"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_late_locks.py",
+        "blob": "b54bda3cb854b421f94c7c3cc343e943137011ba"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_old_copies.py",
+        "blob": "e467268b4db046af4f65105e853173fe60f771e6"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_receipts.py",
+        "blob": "f9e189501cd79e118cace34ed6e4c8961bb9d670"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_subjects.py",
+        "blob": "be431c089a14b718f033c5a42c6bff5c5f3090a1"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_counting.py",
+        "blob": "3f444576dda6838530e277d5fb0db29495c19a12"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py",
+        "blob": "ceb7ab10ba61ef085d3b5b5c58bb7037c212a438"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_purge.py",
+        "blob": "e8034604a6702836c262374fc8c71c25fb674ebf"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/clock.py",
+        "blob": "b40e55c6b95332df91af59842195d8080cbe8934"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+        "blob": "023028e752cebb382ab687d0f71091421352a632"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+        "blob": "9ba66dbb5e53e9c9323ab0bdb6dbfd0c6ac8d136"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_erasure_result.py",
+        "blob": "887e2bb088c91e134afcb7e5ff0007fa038e5b7f"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_graph_step.py",
+        "blob": "e4a1e03fe2e17f4137c4416a885f49e0edc05091"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
+        "blob": "a854d234313ee2fea52f0bb5810f10fbf31ea88d"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_derived.py",
+        "blob": "d720671f0b9dc0f9dca8d26377bbdf77f02a0712"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_erasure.py",
+        "blob": "c09e57328177dd91bf69cc0cd992ad9dc8df4118"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_namespace_erase.py",
+        "blob": "6bb3d5efb34a6f9c17019c7b3985800b29840b23"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_rederive.py",
+        "blob": "515ff9bac32234d8c3dedb2ca9ead1152f57c215"
+      },
+      {
+        "path": "src/menhir/infrastructure/namespace_erase_members.py",
+        "blob": "222767c9e8fb396b669299ef610818bccc0f71c7"
+      },
+      {
+        "path": "src/menhir/infrastructure/owed_counts_carry.py",
+        "blob": "ec1133836ddede08ddbf98aaca0824caf1df5d73"
+      },
+      {
+        "path": "src/menhir/infrastructure/reversion_repository.py",
+        "blob": "baf15a3458631c4246caab27284d7c327aef3177"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository_core.py",
+        "blob": "4c95c82277fc5e6fa789e5b7d0e5aeaa60b46f18"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository_occurrences.py",
+        "blob": "3c738923cf55b1d0f4ac56b54b102db9aa2ac4ee"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository_purge.py",
+        "blob": "440077bad91fc2f505c066b9eac53aecfcc61618"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository_record.py",
+        "blob": "d749f6b3e8d27d4aecb4fa9d2bde98e130470e0b"
+      },
+      {
+        "path": "src/menhir/infrastructure/typed_assertion_models.py",
+        "blob": "90a2a4fffa8871f880252b4a5643ac85ce06947f"
+      },
+      {
+        "path": "src/menhir/services/erasure_coordinator.py",
+        "blob": "c980fe75be60852e1bc3d4fcd6ad4550c0b23976"
+      },
+      {
+        "path": "src/menhir/services/erasure_departed.py",
+        "blob": "24d87395d63e22233e85c281a5edd2beb24fa73e"
+      },
+      {
+        "path": "src/menhir/services/erasure_ended_mark.py",
+        "blob": "c10cb45761baa9e53c324f614f02bac804b234f1"
+      },
+      {
+        "path": "src/menhir/services/erasure_late_entities.py",
+        "blob": "3ebf85f994914b743e5547e5c31fc47ec060783d"
+      },
+      {
+        "path": "tests/test_claim_reread_block_online.py",
+        "blob": "d4d9fa351d914902f342e0fde2ffd044420c7489"
+      },
+      {
+        "path": "tests/test_claim_reread_block_reply.py",
+        "blob": "16e7ce2e1c1798eee71e3792dbcb9be7cb8eddfb"
+      },
+      {
+        "path": "tests/test_claim_reread_block_retirement.py",
+        "blob": "d3895067280f582545e97a357c5f41beacdfa836"
+      },
+      {
+        "path": "tests/test_claim_reread_block_scan.py",
+        "blob": "7b66864d622a4d65769da5646444e8bffba0fc40"
+      },
+      {
+        "path": "tests/test_counting_after_erase_online.py",
+        "blob": "579c52c62ea0acdc907d8ed12bbdf86879b30108"
+      },
+      {
+        "path": "tests/test_erase_keeps_owed_counts_online.py",
+        "blob": "9f5820d62a76d5eea8677474f83382c8d3533917"
+      },
+      {
+        "path": "tests/test_erasure_entity_timing.py",
+        "blob": "a27f2734cc9bdc4a89cbfc44ddd52b6702fc1dce"
+      },
+      {
+        "path": "tests/test_erasure_entity_timing_online.py",
+        "blob": "d03a1352c07f70130fc70a69a65ca21e8062d517"
+      },
+      {
+        "path": "tests/test_erasure_inflight_race.py",
+        "blob": "ed2cdab6db83a5a439ca9d55431b4e8c5023c078"
+      },
+      {
+        "path": "tests/test_erasure_inflight_tombstone.py",
+        "blob": "4e5098107a24f8ffe0525d44c33ce4aff977dc38"
+      },
+      {
+        "path": "tests/test_erasure_late_locks.py",
+        "blob": "ffd05bd1d5f571735e6e2570c1ced28f2755abbb"
+      },
+      {
+        "path": "tests/test_erasure_old_copies_online.py",
+        "blob": "f497bb8e4ff9fcee8829c8279df8c18587cd2de7"
+      },
+      {
+        "path": "tests/test_erasure_p4_lifecycle_gates.py",
+        "blob": "b32c8c83952e38ea0cc712a0963aae4024195e58"
+      }
+    ],
+    "unit_definition_digest": "45b7b28a85bcc846151a8970e1de317a527cdade52dcf069ae54195d77b49249",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/infrastructure/episode_failure_text.py",
+      "src/menhir/infrastructure/episode_lifecycle.py",
+      "src/menhir/infrastructure/erasure_fence.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_counting.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_purge.py",
+      "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+      "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+      "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
+      "src/menhir/infrastructure/memory_queries_derived.py",
+      "src/menhir/infrastructure/memory_queries_erasure.py",
+      "src/menhir/infrastructure/memory_queries_namespace_erase.py",
+      "src/menhir/infrastructure/memory_queries_rederive.py",
+      "src/menhir/infrastructure/reversion_repository.py",
+      "src/menhir/infrastructure/turn_evidence_repository_core.py",
+      "src/menhir/infrastructure/turn_evidence_repository_occurrences.py",
+      "src/menhir/infrastructure/turn_evidence_repository_purge.py",
+      "src/menhir/infrastructure/turn_evidence_repository_record.py",
+      "src/menhir/infrastructure/typed_assertion_models.py",
+      "src/menhir/services/erasure_coordinator.py"
+    ],
+    "configurations": [
+      "Offline source and registration checks on Windows, Python 3.12. No live graph.",
+      "Listed modules are the relevant subset of the combined 82-file run. Overall 1821 passed, 68 deselected, one startup warning."
+    ],
+    "contracts_checked": [
+      "Coordinator and retry paths consume claims, locks and durable receipts. Compensation handles incomplete twin outcomes.",
+      "The owner token controls replay. Unconfirmed outcomes retain the queue row and confirmed erasure clears it."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_claim_reread_block_reply.py tests/test_claim_reread_block_retirement.py tests/test_claim_reread_block_scan.py tests/test_erasure_entity_timing.py tests/test_erasure_inflight_race.py tests/test_erasure_inflight_tombstone.py tests/test_erasure_late_locks.py tests/test_erasure_p4_lifecycle_gates.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend effects and deployed configuration were not verified."
+  ],
+  "linked_review_path": null,
+  "unwired_code": []
+}

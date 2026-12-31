@@ -1,0 +1,315 @@
+{
+  "schema": 1,
+  "review_uuid": "57b0cc85-7efd-4b59-bf4c-987386954000",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T01:33:06Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "3a6b7ed5b53c9a8bee8995dc186089f4fdcecc70",
+  "unit": "S1.3.6",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A09"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Offline S1 reachability and wiring review. Traces from 0d6591bee reconciled with the current unit, source changes and caller inventory at 3a6b7ed5b. No credit for unrelated checks or live behavior.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "pass",
+      "notes": "Delete and admin operations use resend guards. Scheduled erasure retry invokes coordinator replay with ownership. Damaged inventory reaches recovery."
+    },
+    {
+      "audit": "A09",
+      "verdict": "pass",
+      "notes": "The scheduler passes a stop callback and resends are constrained by request mode and scope. A missing scoped authorization cannot authorize replay."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/api/routes_mutations.py",
+        "blob": "a225dc54e58537b395e92a16305a43478e8f0188"
+      },
+      {
+        "path": "src/menhir/api/server_support.py",
+        "blob": "01d95df3f2339f1cbef0cde44443d664bac9d037"
+      },
+      {
+        "path": "src/menhir/core/backend_client.py",
+        "blob": "3f812a09fdc1743b97b80f46ee5419c6be2b7e24"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_admin.py",
+        "blob": "76c0892476a7e36b048d078ade1bdceb7ded412a"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_delete.py",
+        "blob": "3a3f4b9c09648b53cf71f14d2b40014895f1a54c"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_records.py",
+        "blob": "edbfd50cb42b8b96d56d3e54f0c7391363e0ce25"
+      },
+      {
+        "path": "src/menhir/infrastructure/departed_subjects_backfill.py",
+        "blob": "39dcb2afb892a507d54327bbb9511c92ff797e14"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_subjects.py",
+        "blob": "be431c089a14b718f033c5a42c6bff5c5f3090a1"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations.py",
+        "blob": "6ad21b0ea13df71b30e36de9a9a6df1c13eba241"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_erasure_result.py",
+        "blob": "887e2bb088c91e134afcb7e5ff0007fa038e5b7f"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_graph_step.py",
+        "blob": "e4a1e03fe2e17f4137c4416a885f49e0edc05091"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_model.py",
+        "blob": "9f3c3578fea628f864f87edf8816fee200eee01f"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_namespace_block.py",
+        "blob": "5578d7fa7f79913370927f38ca7b0786bce70dcb"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_ownership.py",
+        "blob": "e0662d6ce7fddb8d5d2b4cdedb32f641c383580f"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_participants.py",
+        "blob": "486346be3b1c2747fb718558f5ce9e9c7960ff9f"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_prepare.py",
+        "blob": "1bc8058e6c16e9d8f0e0e54220b509b6dbaded60"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_reads.py",
+        "blob": "6104e0b8079039fe44f6fb5c9a87b0711c3ec314"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_transitions.py",
+        "blob": "b6dabaf685036f505aa7a4f0559ff372b55e84c8"
+      },
+      {
+        "path": "src/menhir/infrastructure/operation_owner.py",
+        "blob": "58e4644e834134e4ce7b094026170aeb2189f293"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/erasure_purge.py",
+        "blob": "1840050bb9d5b2cc7327496c441099d3c87ef324"
+      },
+      {
+        "path": "src/menhir/infrastructure/unmatched_history.py",
+        "blob": "a9becb61bd6c682d8edffaf2e966225941368f2f"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ops/delete_namespace.py",
+        "blob": "7ecc0fbbb1394758e0f1bb3dcf87407ec557d624"
+      },
+      {
+        "path": "src/menhir/services/erasure_coordinator.py",
+        "blob": "c980fe75be60852e1bc3d4fcd6ad4550c0b23976"
+      },
+      {
+        "path": "src/menhir/services/erasure_ended_mark.py",
+        "blob": "c10cb45761baa9e53c324f614f02bac804b234f1"
+      },
+      {
+        "path": "src/menhir/services/erasure_lost_inventory.py",
+        "blob": "11baf0c2cf3b08a33f886901d1324846bf43f97d"
+      },
+      {
+        "path": "src/menhir/services/erasure_request.py",
+        "blob": "134a1bd2f04a74834f53dc4bfb8a0d19b617902b"
+      },
+      {
+        "path": "src/menhir/services/erasure_resend.py",
+        "blob": "6c927aa5f7792e27e02b9498b7e68d004402149d"
+      },
+      {
+        "path": "src/menhir/services/erasure_retry.py",
+        "blob": "000f33391e31eba2805e3db36f0281c5b513259f"
+      },
+      {
+        "path": "src/menhir/services/erasure_status.py",
+        "blob": "06c4337e22b5c4c1b7f77373982e6cf252641e92"
+      },
+      {
+        "path": "src/menhir/services/maintenance_scheduler_jobs.py",
+        "blob": "a36b22cff7255a7aec040e9cd5ca396ecf79bef5"
+      },
+      {
+        "path": "src/menhir/services/saga_operator.py",
+        "blob": "0ede117ddf43c6f31b67de505b539427094979f7"
+      },
+      {
+        "path": "src/menhir/services/saga_reconcile_dispatcher.py",
+        "blob": "21994adf8ea21f5f4148a21eefb7f1e969c15188"
+      },
+      {
+        "path": "src/menhir/services/saga_reconcile_outcomes.py",
+        "blob": "a058cfcfaf7e5dd1914d84ea94a705ed0809d37b"
+      },
+      {
+        "path": "src/menhir/services/saga_writer_heartbeat.py",
+        "blob": "d21f587708ab62b65cf394d1caadb62a80b20c0a"
+      },
+      {
+        "path": "src/menhir/services/scheduler_protocols.py",
+        "blob": "64ed2369df7b64c675e581b3d2db7045745cf8bc"
+      },
+      {
+        "path": "src/menhir/services/scheduler_tasks_telemetry.py",
+        "blob": "86b84f10a383746bd84d2887c499cb5726b330d1"
+      },
+      {
+        "path": "src/menhir/services/unattributed_undo.py",
+        "blob": "f30b04af13d50973b569b5fdc61916825892cc6b"
+      },
+      {
+        "path": "tests/test_api_routes.py",
+        "blob": "92e9f6336f230922e9624963c1cc3a376c7c0066"
+      },
+      {
+        "path": "tests/test_erased_key_records.py",
+        "blob": "32d8afd5e760dc69179738e8dc7a44a575bc7b67"
+      },
+      {
+        "path": "tests/test_erasure_damaged_replay.py",
+        "blob": "b0adb91474d437d37580c59ca430639393bc7ada"
+      },
+      {
+        "path": "tests/test_erasure_damaged_requests_online.py",
+        "blob": "474b425068e854f10275cbbcd4dea3ad854cc56d"
+      },
+      {
+        "path": "tests/test_erasure_damaged_scope.py",
+        "blob": "488f14ecbcf63c42bf975db10a2297cd8e56a457"
+      },
+      {
+        "path": "tests/test_erasure_ended_mark.py",
+        "blob": "c3b1f54dc4ff9ddadb45a3e3b45970eb0b1c1b3f"
+      },
+      {
+        "path": "tests/test_erasure_explicit_scope.py",
+        "blob": "265b1ff1ee4e201227e6c9ef00e24cba7a7d772d"
+      },
+      {
+        "path": "tests/test_erasure_gaps_survive_crash.py",
+        "blob": "928ef3db4f3c71e35a933418f9915bc36c759526"
+      },
+      {
+        "path": "tests/test_erasure_graph_step_record.py",
+        "blob": "682ed1a4694cddcb06ab8dc2a95d4d4040836ef1"
+      },
+      {
+        "path": "tests/test_erasure_lost_inventory.py",
+        "blob": "3fb3f2597235ed9c1ae0428f0a17d0db0ec1a82d"
+      },
+      {
+        "path": "tests/test_erasure_named_finish.py",
+        "blob": "bd22fd33b24c6dc054a442e006e2a7ad808f646c"
+      },
+      {
+        "path": "tests/test_erasure_namespace_block.py",
+        "blob": "d2cedcc50ad1a48407353fa479ba0fcfde105bc5"
+      },
+      {
+        "path": "tests/test_erasure_operator_finish.py",
+        "blob": "c2a5906acccf0754f0ac15cb130110fd852bfc45"
+      },
+      {
+        "path": "tests/test_erasure_reporting.py",
+        "blob": "9819c13db625ac194d0c8d3913074a0c8e5d632c"
+      },
+      {
+        "path": "tests/test_erasure_request.py",
+        "blob": "2a34eca8f26a78e5085258ba897958d6080c7b44"
+      },
+      {
+        "path": "tests/test_erasure_resend.py",
+        "blob": "e4d8834fd958fe90e0d0b2f57e737fcc6af6ce00"
+      },
+      {
+        "path": "tests/test_erasure_resend_online.py",
+        "blob": "bff97278e436f1ef17ad08c6ec468ba10023709a"
+      },
+      {
+        "path": "tests/test_erasure_reset_mode.py",
+        "blob": "d0639bc177bb9df1fc1a4cfb1ab572f0e244ee97"
+      },
+      {
+        "path": "tests/test_erasure_retry_job.py",
+        "blob": "31b575fd9f4f0b9f480d05709643dd5631a1f4f7"
+      },
+      {
+        "path": "tests/test_erasure_retry_job_online.py",
+        "blob": "6175df7ee77ebdc12b5c8c5c9d919981a6c1d405"
+      },
+      {
+        "path": "tests/test_erasure_undecodable_request.py",
+        "blob": "c0f9beb275d628a487d9c77b61c00ac312cfaf6e"
+      },
+      {
+        "path": "tests/test_graph_step_record_utf8.py",
+        "blob": "322f8d252670f5217393273a21a399c6cf160961"
+      },
+      {
+        "path": "tests/test_saga_complete_erasure_named.py",
+        "blob": "3099e8d97baced91038750e576a321a3969e1e39"
+      }
+    ],
+    "unit_definition_digest": "2fac8dc0ba95143279d533312c4782eed5ccf49caa5ecea45e7bd2c7abfad68b",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/api/routes_mutations.py",
+      "src/menhir/api/server_support.py",
+      "src/menhir/core/backend_client.py",
+      "src/menhir/core/backend_runtime_data_ops_admin.py",
+      "src/menhir/core/backend_runtime_data_ops_delete.py",
+      "src/menhir/core/backend_runtime_data_ops_records.py",
+      "src/menhir/infrastructure/departed_subjects_backfill.py",
+      "src/menhir/infrastructure/graph_operations_erasure_result.py",
+      "src/menhir/infrastructure/graph_operations_ownership.py",
+      "src/menhir/infrastructure/graph_operations_participants.py",
+      "src/menhir/infrastructure/graph_operations_prepare.py",
+      "src/menhir/infrastructure/graph_operations_reads.py",
+      "src/menhir/infrastructure/graph_operations_transitions.py",
+      "src/menhir/infrastructure/unmatched_history.py",
+      "src/menhir/mcp/tools/ops/delete_namespace.py",
+      "src/menhir/services/erasure_coordinator.py",
+      "src/menhir/services/erasure_status.py",
+      "src/menhir/services/saga_operator.py",
+      "src/menhir/services/saga_reconcile_dispatcher.py",
+      "src/menhir/services/scheduler_tasks_telemetry.py",
+      "src/menhir/services/unattributed_undo.py"
+    ],
+    "configurations": [
+      "Offline source and registration checks on Windows, Python 3.12. No live graph."
+    ],
+    "contracts_checked": [
+      "Delete and admin operations use resend guards. Scheduled erasure retry invokes coordinator replay with ownership. Damaged inventory reaches recovery.",
+      "The scheduler passes a stop callback and resends are constrained by request mode and scope. A missing scoped authorization cannot authorize replay."
+    ],
+    "test_results": []
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend effects and deployed configuration were not verified.",
+    "Source trace only for this refresh. No matching test file in the combined run."
+  ],
+  "linked_review_path": null,
+  "unwired_code": []
+}

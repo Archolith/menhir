@@ -1,0 +1,143 @@
+{
+  "schema": 1,
+  "review_uuid": "2375a5e4-9b0c-4280-a363-71c4f2875874",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T01:33:06Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "3a6b7ed5b53c9a8bee8995dc186089f4fdcecc70",
+  "unit": "S1.2.10",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A09"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Offline S1 reachability and wiring review. Traces from 0d6591bee reconciled with the current unit, source changes and caller inventory at 3a6b7ed5b. No credit for unrelated checks or live behavior.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "pass",
+      "notes": "The extraction step installs the relationless repair loader and the client consumes it. The receipt feeds publish callbacks."
+    },
+    {
+      "audit": "A09",
+      "verdict": "pass",
+      "notes": "The loader bounds retained text and the fence reads repair turn IDs only after extraction populates the receipt."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/infrastructure/graphiti_client_add_episode.py",
+        "blob": "72a0cdd99893a5f047e5b6446857753d6bd789b3"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy.py",
+        "blob": "5d126105345ebba05ff1dbcca278482d63a1048d"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_anchored_time.py",
+        "blob": "a5c898011db44f304992a2615a5ed61812cdeedc"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_clients.py",
+        "blob": "540fc4bfb7395e9ebc96db9f95e030c7b1121524"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_core.py",
+        "blob": "1500d6336dcd93ae7b8967a8ecc6de738b457fd0"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_endpoints.py",
+        "blob": "2971a986d349eb89d19d1fd4abdfde171437e931"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_instructions.py",
+        "blob": "4db4cce3dd012903c32f2f52ad83936c792ec7c1"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_payload.py",
+        "blob": "3c645d585eb42eaa74fb42d8f3d99ae055afa4a0"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py",
+        "blob": "ae0f832b3272e4761d49f9b23eddc270cd68ba86"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_repair_context.py",
+        "blob": "344ca072f4c9c777dd5ad989c00e51531fab3faa"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_self_binding.py",
+        "blob": "03659be2f5a94f1d92d6037ff98cdf32032ce71b"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_helpers.py",
+        "blob": "16315ec32d6a86b8330b158e2bc633ca1f72a41d"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_resolution_policy.py",
+        "blob": "3bbbadc2ec9ac1515c7896fa56f4d16ebb1fbe8f"
+      },
+      {
+        "path": "src/menhir/infrastructure/model_profiles.py",
+        "blob": "9cea6ecc86dad40ebd8283c1dfb58c0fc235a4bc"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_extraction.py",
+        "blob": "066c973ada28d8016ed47ee79d9c16019d801456"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_failure.py",
+        "blob": "3de45e2ddbfc0767dac02d0eb70f40f787626609"
+      },
+      {
+        "path": "src/menhir/services/ingest_worker.py",
+        "blob": "bfee6382184d3e384098a5cb266ce043a7b351ca"
+      },
+      {
+        "path": "tests/test_combined_extraction_shape_483.py",
+        "blob": "e3f6ed3ef17e656bf4ed559df54b74d9e77c017f"
+      },
+      {
+        "path": "tests/test_graphiti_combined_extraction_closure.py",
+        "blob": "b358ea69a4fdb534e4a675140f1c905f71ad1755"
+      },
+      {
+        "path": "tests/test_graphiti_combined_extraction_patch.py",
+        "blob": "6b075329f116e3d73d8ad0475dd4e26a796a4135"
+      }
+    ],
+    "unit_definition_digest": "01df0ebff05be96b6a19e9ed7a0a37014d5628ec32a7249aed466d8b7b470212",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/infrastructure/graphiti_extraction_policy.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_anchored_time.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_clients.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_self_binding.py"
+    ],
+    "configurations": [
+      "Offline source and registration checks on Windows, Python 3.12. No live graph.",
+      "Listed modules are the relevant subset of the combined 82-file run. Overall 1821 passed, 68 deselected, one startup warning."
+    ],
+    "contracts_checked": [
+      "The extraction step installs the relationless repair loader and the client consumes it. The receipt feeds publish callbacks.",
+      "The loader bounds retained text and the fence reads repair turn IDs only after extraction populates the receipt."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_combined_extraction_shape_483.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend effects and deployed configuration were not verified."
+  ],
+  "linked_review_path": null,
+  "unwired_code": []
+}

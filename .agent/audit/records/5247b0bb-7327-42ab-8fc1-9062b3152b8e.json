@@ -1,0 +1,249 @@
+{
+  "schema": 1,
+  "review_uuid": "5247b0bb-7327-42ab-8fc1-9062b3152b8e",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T01:33:06Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "3a6b7ed5b53c9a8bee8995dc186089f4fdcecc70",
+  "unit": "S1.7.2",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A09"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Offline S1 reachability and wiring review. Traces from 0d6591bee reconciled with the current unit, source changes and caller inventory at 3a6b7ed5b. No credit for unrelated checks or live behavior.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "pass",
+      "notes": "The decay job reaches compression and recall reaches rehydration. Automatic deletion is deliberately stopped before its switch."
+    },
+    {
+      "audit": "A09",
+      "verdict": "pass",
+      "notes": "should_delete returns false for every mode. Off, propose and on previously produced no automatic deletion. Preserve the stop pending #656."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/domain/memory_types.py",
+        "blob": "b05f91a11f773e371f673ecc9e9e6ab41c5ae921"
+      },
+      {
+        "path": "src/menhir/domain/models.py",
+        "blob": "04afc65f7cf58ee22854e77256947a3f908386e7"
+      },
+      {
+        "path": "src/menhir/domain/recall_visibility.py",
+        "blob": "3e40bd897bacca0b74995a220ecd7b3e9983bd9f"
+      },
+      {
+        "path": "src/menhir/domain/utils.py",
+        "blob": "3ff139919542d16c642fac248d51ca41ba9f486e"
+      },
+      {
+        "path": "src/menhir/infrastructure/consolidation_queries.py",
+        "blob": "dcca5958884bde40b7de65ad7ab4e36a28107afc"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/clock.py",
+        "blob": "b40e55c6b95332df91af59842195d8080cbe8934"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_consolidation.py",
+        "blob": "b1443eb635913ee2fe8b448d2a973d9f304a073e"
+      },
+      {
+        "path": "src/menhir/infrastructure/pending_actions.py",
+        "blob": "40475bb4dfccdbf5d36b15a4ccdb740e6e0dac36"
+      },
+      {
+        "path": "src/menhir/infrastructure/saga_timeout.py",
+        "blob": "4e106a4ea397481be0b1f3961c6d2c56f335190f"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/recall_store.py",
+        "blob": "db653bb9c23953e044140bd37fe3f4f1c3049705"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/recall_store_archive.py",
+        "blob": "48258e9acd27fad6c5ad5980d412cf5a6f98017b"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/__init__.py",
+        "blob": "bf1e1b15ffaa10fad4b22557b20bf66bbeb48f24"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/close_memory.py",
+        "blob": "416b16a0f3dd59eb6e447de8db8727b63f5941bf"
+      },
+      {
+        "path": "src/menhir/services/auto_mutation_policy.py",
+        "blob": "78bab1644c0a2e1cdb1e7b43cb4ef3872b70c78e"
+      },
+      {
+        "path": "src/menhir/services/candidate_service.py",
+        "blob": "24a95d1b8582114ffc465c4efa26f02e657c0f7f"
+      },
+      {
+        "path": "src/menhir/services/correlation_service.py",
+        "blob": "b187465425eee068344df5477d047a3b04aa1738"
+      },
+      {
+        "path": "src/menhir/services/delete_coordinator.py",
+        "blob": "c950f4ae464b21fab51b974c69f791aca508c238"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_stamp.py",
+        "blob": "b399ec487525f9dc94fd07bf17e67c453c0267fe"
+      },
+      {
+        "path": "src/menhir/services/lifecycle_conflicts.py",
+        "blob": "66aa99f804f249e5f79020ebe99876a8bca3ce21"
+      },
+      {
+        "path": "src/menhir/services/lifecycle_consolidation.py",
+        "blob": "7e8ad2b1b712d40a7288aead1c3e9506f98f17f0"
+      },
+      {
+        "path": "src/menhir/services/lifecycle_decay.py",
+        "blob": "a6955f8b4fa6d04d89397eaf5f70c743a00a38e6"
+      },
+      {
+        "path": "src/menhir/services/lifecycle_models.py",
+        "blob": "9a7ebed7a47170d652d49209bfc5aa4ad8e5d26e"
+      },
+      {
+        "path": "src/menhir/services/lifecycle_service.py",
+        "blob": "d9577bcb4f715846e706a66ab1a4ec299b557dcd"
+      },
+      {
+        "path": "src/menhir/services/maintenance_scheduler.py",
+        "blob": "87678b43f6f121a7df5157dfda49ef68a4940690"
+      },
+      {
+        "path": "src/menhir/services/maintenance_scheduler_jobs.py",
+        "blob": "a36b22cff7255a7aec040e9cd5ca396ecf79bef5"
+      },
+      {
+        "path": "src/menhir/services/maintenance_scheduler_runloop.py",
+        "blob": "e59d2f57b87eb7330479678eb914bf498444b6c6"
+      },
+      {
+        "path": "src/menhir/services/merge_coordinator.py",
+        "blob": "92ec62e25644d5ee4bdd16edf4a46dfc03a79d53"
+      },
+      {
+        "path": "src/menhir/services/merge_proposal_service.py",
+        "blob": "36852d1d3b01e8bcf809bdeec9c3b55726c48120"
+      },
+      {
+        "path": "src/menhir/services/recall_support_rehydration.py",
+        "blob": "2084e2b8483ceb6f4c131c4003afc7ac23519219"
+      },
+      {
+        "path": "src/menhir/services/scheduler_protocols.py",
+        "blob": "64ed2369df7b64c675e581b3d2db7045745cf8bc"
+      },
+      {
+        "path": "src/menhir/services/unmatched_history_clear.py",
+        "blob": "f90e34528dad6a7957925c118e370f44d54d95aa"
+      },
+      {
+        "path": "tests/services/test_lifecycle_skip_guard.py",
+        "blob": "295f4543b68ff59ede6a3bf12af8ceb87c371fb8"
+      },
+      {
+        "path": "tests/test_decay_delete_bridges_live.py",
+        "blob": "0975ad6b9c90070ac3ae8f4c8f93fa8de0a7024a"
+      },
+      {
+        "path": "tests/test_decay_delete_census.py",
+        "blob": "c9d22de6b676b7fcb76db1eb34b62d6b9ca39ac4"
+      },
+      {
+        "path": "tests/test_decay_delete_saga.py",
+        "blob": "f725e76bbb0c9a1349261cd00dab37273e525808"
+      },
+      {
+        "path": "tests/test_decay_logic.py",
+        "blob": "f5b380966106985f9f683f176e5ee40d3ac53d70"
+      },
+      {
+        "path": "tests/test_decay_rehydrate_base.py",
+        "blob": "ead54c56eb6a78e42e203ab8c5306b20aef8a027"
+      },
+      {
+        "path": "tests/test_decay_rehydrate_online.py",
+        "blob": "b0d809333a2c868c381ca4d8d187d7f01f3b4272"
+      },
+      {
+        "path": "tests/test_erasure_r2_lifecycle_online.py",
+        "blob": "b5161330d3694018f1dc5ed684e60025170fab9e"
+      },
+      {
+        "path": "tests/test_lifecycle_service.py",
+        "blob": "4c34dcd4cdaff81eaa5e53d9298fadeee0d23472"
+      },
+      {
+        "path": "tests/test_llm_compression.py",
+        "blob": "6475d665c870cb7a7d21e5525dcbd1aa8de1b0b7"
+      }
+    ],
+    "unit_definition_digest": "de873082e63e59a994e0eb5488087aa84abbeba7b8476b68dd03671fd891793e",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/infrastructure/telemetry/recall_store.py",
+      "src/menhir/mcp/tools/ingest/__init__.py",
+      "src/menhir/services/candidate_service.py",
+      "src/menhir/services/correlation_service.py",
+      "src/menhir/services/delete_coordinator.py",
+      "src/menhir/services/lifecycle_conflicts.py",
+      "src/menhir/services/lifecycle_consolidation.py",
+      "src/menhir/services/merge_coordinator.py",
+      "src/menhir/services/merge_proposal_service.py",
+      "src/menhir/services/scheduler_protocols.py",
+      "src/menhir/services/unmatched_history_clear.py"
+    ],
+    "configurations": [
+      "Offline source and registration checks on Windows, Python 3.12. No live graph.",
+      "Listed modules are the relevant subset of the combined 82-file run. Overall 1821 passed, 68 deselected, one startup warning."
+    ],
+    "contracts_checked": [
+      "The decay job reaches compression and recall reaches rehydration. Automatic deletion is deliberately stopped before its switch.",
+      "should_delete returns false for every mode. Off, propose and on previously produced no automatic deletion. Preserve the stop pending #656."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_decay_logic.py tests/test_decay_rehydrate_base.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend effects and deployed configuration were not verified."
+  ],
+  "linked_review_path": null,
+  "unwired_code": [
+    {
+      "symbol": "src/menhir/services/lifecycle_decay.py#LifecycleDecayMixin._compress_content",
+      "reachability": "TEST_ONLY",
+      "evidence": "The pinned source scan found _compress_content referenced by tests but no independent production reference.",
+      "reason": "Keep pending confirmation of indirect or external use.",
+      "disposition": "keep"
+    },
+    {
+      "symbol": "src/menhir/services/lifecycle_decay.py#LifecycleDecayMixin.should_delete",
+      "reachability": "INERT",
+      "evidence": "The decay job reaches compression and recall reaches rehydration. Automatic deletion is deliberately stopped before its switch. should_delete returns false for every mode. Off, propose and on previously produced no automatic deletion. Preserve the stop pending #656.",
+      "reason": "Keep the deletion stop pending #656.",
+      "disposition": "keep"
+    }
+  ]
+}

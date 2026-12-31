@@ -1,0 +1,206 @@
+{
+  "schema": 1,
+  "review_uuid": "d631b4a8-a80d-4377-bab2-82f90ef52c70",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T01:33:06Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "3a6b7ed5b53c9a8bee8995dc186089f4fdcecc70",
+  "unit": "S1.2.3",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A09"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "d9a4f973-136e-4eac-a7fd-8ea66f33d28b",
+  "supersedes_review_uuid": "d9a4f973-136e-4eac-a7fd-8ea66f33d28b",
+  "scope_notes": "Offline S1 reachability and wiring review. Traces from 0d6591bee reconciled with the current unit, source changes and caller inventory at 3a6b7ed5b. No credit for unrelated checks or live behavior.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "pass",
+      "notes": "The scheduler run loop dispatches failed retries and conflict resolution. Ingest worker classifies failures. The existing queue-health undercount is separate."
+    },
+    {
+      "audit": "A09",
+      "verdict": "fail",
+      "notes": "The job factories still use bare asserts for lifecycle and embedding dependencies. Optimized Python removes these checks. Preserve the earlier failed assessment of dependency guards."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/api/routes_ingest.py",
+        "blob": "123a078449535fe72f89a04e2a121db2540aade3"
+      },
+      {
+        "path": "src/menhir/infrastructure/consolidation_queries_resolve.py",
+        "blob": "62737cb2880b49410746637385f1f556c19ef4f9"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_failure_text.py",
+        "blob": "4603249e35a8c2226761eb959b2a89f68e797daf"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_evidence.py",
+        "blob": "0f787c6f701dd8a17cdb67b95436a844ed417c83"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_processing.py",
+        "blob": "6ed9f762016f12e95e5261942fcf4591ef950d0c"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py",
+        "blob": "fedcae20fe10294d6d8524c9861773d8e2dba642"
+      },
+      {
+        "path": "src/menhir/infrastructure/fence_reasons.py",
+        "blob": "e7a797a4bfefb6f029bf538ed28ba4a7317f7b16"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries.py",
+        "blob": "a13b945a2b9c89bc3f2dd9086631b2549d2877b0"
+      },
+      {
+        "path": "src/menhir/infrastructure/openai_rate_limit.py",
+        "blob": "34477dfab9ff4afe2918a311a8982da0ea59967e"
+      },
+      {
+        "path": "src/menhir/mcp/tools/conflict/resolve_conflict.py",
+        "blob": "94c7670dd7189114c74df09b8d6c628fd2d21820"
+      },
+      {
+        "path": "src/menhir/services/enrichment_failures.py",
+        "blob": "d7e931c25bbc15fcc956623ce34716aeffa0b943"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_failure.py",
+        "blob": "3de45e2ddbfc0767dac02d0eb70f40f787626609"
+      },
+      {
+        "path": "src/menhir/services/failure_text.py",
+        "blob": "76c012f83bb92b87f89a42d1a47eddcb5939ce4e"
+      },
+      {
+        "path": "src/menhir/services/ingest_worker.py",
+        "blob": "bfee6382184d3e384098a5cb266ce043a7b351ca"
+      },
+      {
+        "path": "src/menhir/services/lifecycle_conflicts.py",
+        "blob": "66aa99f804f249e5f79020ebe99876a8bca3ce21"
+      },
+      {
+        "path": "src/menhir/services/maintenance_scheduler_jobs.py",
+        "blob": "a36b22cff7255a7aec040e9cd5ca396ecf79bef5"
+      },
+      {
+        "path": "src/menhir/services/maintenance_scheduler_runloop.py",
+        "blob": "e59d2f57b87eb7330479678eb914bf498444b6c6"
+      },
+      {
+        "path": "src/menhir/services/scheduler_protocols.py",
+        "blob": "64ed2369df7b64c675e581b3d2db7045745cf8bc"
+      },
+      {
+        "path": "src/menhir/services/scheduler_tasks.py",
+        "blob": "64b3e877dcbc39d09445c88027d6959aa01dff84"
+      },
+      {
+        "path": "src/menhir/services/scheduler_tasks_conflicts.py",
+        "blob": "2b3dd6da0f3bfcffb5ea0c1105c2d11860451e25"
+      },
+      {
+        "path": "src/menhir/services/scheduler_tasks_consolidate.py",
+        "blob": "ceab6657f5e3a65400fe317d149a5b9452f299c6"
+      },
+      {
+        "path": "src/menhir/services/scheduler_tasks_core.py",
+        "blob": "b0a8c89cfdd5b9994f5c4d2f2c982f3bbb1043a4"
+      },
+      {
+        "path": "src/menhir/services/scheduler_tasks_queue.py",
+        "blob": "69f8cfb6dde2c47c7cd9ed7007ed95c998858f97"
+      },
+      {
+        "path": "src/menhir/services/scheduler_tasks_structure.py",
+        "blob": "3be0f85338872741b845f52274821e2ae6e92b48"
+      },
+      {
+        "path": "src/menhir/services/scheduler_tasks_telemetry.py",
+        "blob": "86b84f10a383746bd84d2887c499cb5726b330d1"
+      },
+      {
+        "path": "tests/infrastructure/test_provider_402_billing.py",
+        "blob": "46415b62e7c7cd22a362d61962dcbfcdc6fdbb49"
+      },
+      {
+        "path": "tests/infrastructure/test_provider_402_transient.py",
+        "blob": "0d15569f84bcbc019d934d525154ae3c3f0b340f"
+      },
+      {
+        "path": "tests/infrastructure/test_provider_quota_exhaustion.py",
+        "blob": "51178ca32d2cd57aec95d4cf59ab0c7a0594f9af"
+      },
+      {
+        "path": "tests/test_1007_retry_parking_recheck.py",
+        "blob": "226450dcf6ae51477384c23cfb41257a906c4c1a"
+      },
+      {
+        "path": "tests/test_925_failed_retry_parking.py",
+        "blob": "6c2511cee1630934f87077f40091971b685f281a"
+      },
+      {
+        "path": "tests/test_budget_refusal_disposition.py",
+        "blob": "76d98378448900ae4c42aec62525a5cdcbd72c07"
+      },
+      {
+        "path": "tests/test_cf251_session_budget_refusal_is_retryable.py",
+        "blob": "87d715c37a1ebf0d0652ada58a04d61a2778ed36"
+      },
+      {
+        "path": "tests/test_cf307_wrapped_rate_limit_retryable.py",
+        "blob": "13b19453b07237634c6f708fa8235f3a396b3016"
+      },
+      {
+        "path": "tests/test_enrichment_failures.py",
+        "blob": "f8d0e39dbd8e613aa723c5b1c708ec19b2c59421"
+      },
+      {
+        "path": "tests/test_queue_health_surfacing.py",
+        "blob": "074607141b26e2cc9a949a71c038a6bbdfbbc474"
+      }
+    ],
+    "unit_definition_digest": "b951c98433730163061cfdb2b384b21f89c975e2fa169ca92995ce69ac13de56",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/api/routes_ingest.py",
+      "src/menhir/infrastructure/consolidation_queries_resolve.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py",
+      "src/menhir/mcp/tools/conflict/resolve_conflict.py",
+      "src/menhir/services/enrichment_steps_failure.py",
+      "src/menhir/services/failure_text.py",
+      "src/menhir/services/ingest_worker.py",
+      "src/menhir/services/lifecycle_conflicts.py",
+      "src/menhir/services/scheduler_tasks.py",
+      "src/menhir/services/scheduler_tasks_consolidate.py",
+      "src/menhir/services/scheduler_tasks_structure.py",
+      "src/menhir/services/scheduler_tasks_telemetry.py"
+    ],
+    "configurations": [
+      "Offline source and registration checks on Windows, Python 3.12. No live graph."
+    ],
+    "contracts_checked": [
+      "The scheduler run loop dispatches failed retries and conflict resolution. Ingest worker classifies failures. The existing queue-health undercount is separate.",
+      "The job factories still use bare asserts for lifecycle and embedding dependencies. Optimized Python removes these checks. Preserve the earlier failed assessment of dependency guards."
+    ],
+    "test_results": []
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend effects and deployed configuration were not verified.",
+    "Source trace only for this refresh. No matching test file in the combined run."
+  ],
+  "linked_review_path": null,
+  "unwired_code": []
+}

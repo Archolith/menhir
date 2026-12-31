@@ -1,0 +1,201 @@
+{
+  "schema": 1,
+  "review_uuid": "d6438a06-179d-4f33-b5c5-673875c459ba",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T01:33:06Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "3a6b7ed5b53c9a8bee8995dc186089f4fdcecc70",
+  "unit": "S1.1.8",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A09"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Offline S1 reachability and wiring review. Traces from 0d6591bee reconciled with the current unit, source changes and caller inventory at 3a6b7ed5b. No credit for unrelated checks or live behavior.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "pass",
+      "notes": "The MCP registry contains add_memory, add_memory_and_track and ingest_document. The CLI registers ingest-wiki."
+    },
+    {
+      "audit": "A09",
+      "verdict": "pass",
+      "notes": "The API memory route is mounted outside production startup scope. Temporal requests branch to guarded creation and tracked requests poll the queue."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/api/routes.py",
+        "blob": "0d3f9fd6451ee981b8dc5424e743fd7371e654ba"
+      },
+      {
+        "path": "src/menhir/api/routes_core.py",
+        "blob": "5c7b61cdadd8694356525c05aa3c84cff8a49ba2"
+      },
+      {
+        "path": "src/menhir/api/routes_ingest.py",
+        "blob": "123a078449535fe72f89a04e2a121db2540aade3"
+      },
+      {
+        "path": "src/menhir/api/routes_support_context.py",
+        "blob": "569938f53803e5aa5e9924c7cc3646898418710a"
+      },
+      {
+        "path": "src/menhir/api/server_support.py",
+        "blob": "01d95df3f2339f1cbef0cde44443d664bac9d037"
+      },
+      {
+        "path": "src/menhir/cli/__init__.py",
+        "blob": "303becc365aafd2fd04e16e1b9e7d69e71b5fac7"
+      },
+      {
+        "path": "src/menhir/cli/wiki_ingest.py",
+        "blob": "f2b07c5167433e0e9acddf496d330ccbb54bc597"
+      },
+      {
+        "path": "src/menhir/core/backend_client_ops_queue.py",
+        "blob": "989a6912950cba9316c553e46fc6d6e1c07be3dd"
+      },
+      {
+        "path": "src/menhir/core/backend_protocol_ingest.py",
+        "blob": "6d75facc61876b575778c07cc08dcc8109ab196f"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_ingest.py",
+        "blob": "5c983abfa7f44155b57465eb91174dc97261a0af"
+      },
+      {
+        "path": "src/menhir/core/ingest_guard.py",
+        "blob": "ce22baed89ee2624079fc502fd58ab50ae7485a9"
+      },
+      {
+        "path": "src/menhir/domain/erased_write.py",
+        "blob": "2bba242b8fcfe83b410998e7a0d4a2ef28ec7e73"
+      },
+      {
+        "path": "src/menhir/domain/ingest.py",
+        "blob": "3d941422bea645120547d00de2874f5ce4d3cbec"
+      },
+      {
+        "path": "src/menhir/domain/session.py",
+        "blob": "03a22ac1cab2188169d5c95784b4fd1255d0ef63"
+      },
+      {
+        "path": "src/menhir/domain/turn_role.py",
+        "blob": "8286f3e01fd650a3001704c8974cf6f0e3bd068b"
+      },
+      {
+        "path": "src/menhir/infrastructure/erase_refusal.py",
+        "blob": "c04115770381af0a773abd6b5323e0b0f5fd6c22"
+      },
+      {
+        "path": "src/menhir/infrastructure/logging_config.py",
+        "blob": "544bc817d678f478476e4c00ad5353ccf78fa88a"
+      },
+      {
+        "path": "src/menhir/mcp/formatters.py",
+        "blob": "ed04f380568815871f920107eb359ff341b86f22"
+      },
+      {
+        "path": "src/menhir/mcp/service_access.py",
+        "blob": "87ca7b5d6be9522baebc2dc5930e592573acc4d6"
+      },
+      {
+        "path": "src/menhir/mcp/telemetry/tracker.py",
+        "blob": "f042e871b8791dfd15e2ed0f5bd14524a4c78e9f"
+      },
+      {
+        "path": "src/menhir/mcp/tools/__init__.py",
+        "blob": "d09a141714d9e853075f21fe4a14a651d5a88cd5"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/__init__.py",
+        "blob": "bf1e1b15ffaa10fad4b22557b20bf66bbeb48f24"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/add_candidate.py",
+        "blob": "92187232193650ea8d8fe0a2a9b68faa05ad366b"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/add_memory.py",
+        "blob": "c390b0b3856836b9b2c70935f1174ceeb8019480"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/add_memory_and_track.py",
+        "blob": "6739f52da1ab5d7602ac2909214706513c87c824"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/add_preference.py",
+        "blob": "e4cdf97ab3e95a9cec1e1a5cd66361150496a86a"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/ingest_document.py",
+        "blob": "2547e48e62857864868251c0e10603364c7364f3"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ops/add_todo.py",
+        "blob": "7cee476d1ec105d748fb4a68f5dc73c86a479ba4"
+      },
+      {
+        "path": "src/menhir/services/ingest_models.py",
+        "blob": "7ebdc929292a96e4bc6d21d892710397cbb05715"
+      },
+      {
+        "path": "src/menhir/services/reingest_after_erase.py",
+        "blob": "3b609e898fa244d3b50c466266dbc210d454f035"
+      },
+      {
+        "path": "tests/test_ingest_document_idempotency.py",
+        "blob": "9cb8ae69d28af7eee96b7cc3a71b9f81efdc9e76"
+      },
+      {
+        "path": "tests/test_ingest_document_tool.py",
+        "blob": "f18ce14a346966c5eb4a7bf9aac76ba99406ef40"
+      },
+      {
+        "path": "tests/test_ingest_live.py",
+        "blob": "098f8745a62bf8582c7d8808f9c7534f2f61da80"
+      },
+      {
+        "path": "tests/test_services_pipeline.py",
+        "blob": "a65b6a3351cc6c01ea6bde4173c0285c32e3d9b6"
+      }
+    ],
+    "unit_definition_digest": "979ffc49f1271ac301698d8f6bb926c6336abfa5b6e281af9bdd2924d7af0553",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/api/routes.py",
+      "src/menhir/cli/__init__.py",
+      "src/menhir/mcp/tools/ingest/__init__.py",
+      "src/menhir/mcp/tools/ingest/add_candidate.py",
+      "src/menhir/mcp/tools/ingest/add_preference.py",
+      "src/menhir/mcp/tools/ops/add_todo.py"
+    ],
+    "configurations": [
+      "Offline source and registration checks on Windows, Python 3.12. No live graph.",
+      "Listed modules are the relevant subset of the combined 82-file run. Overall 1821 passed, 68 deselected, one startup warning."
+    ],
+    "contracts_checked": [
+      "The MCP registry contains add_memory, add_memory_and_track and ingest_document. The CLI registers ingest-wiki.",
+      "The API memory route is mounted outside production startup scope. Temporal requests branch to guarded creation and tracked requests poll the queue."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_ingest_document_tool.py tests/test_services_pipeline.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend effects and deployed configuration were not verified."
+  ],
+  "linked_review_path": null,
+  "unwired_code": []
+}

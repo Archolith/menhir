@@ -1,0 +1,183 @@
+{
+  "schema": 1,
+  "review_uuid": "b4f37e2d-6046-429f-a8d5-9e41c9eb247f",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T01:33:06Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "3a6b7ed5b53c9a8bee8995dc186089f4fdcecc70",
+  "unit": "S1.6.6",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A09"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Offline S1 reachability and wiring review. Traces from 0d6591bee reconciled with the current unit, source changes and caller inventory at 3a6b7ed5b. No credit for unrelated checks or live behavior.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "pass",
+      "notes": "Receipt handling is active. Publication intent constructors exist on both engines but no production worker injects that dependency."
+    },
+    {
+      "audit": "A09",
+      "verdict": "pass",
+      "notes": "The context defaults to None. Only injected tests exercise begin and finalize. The activation guard is intentional."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/domain/graphiti_observation.py",
+        "blob": "92f9d2a013db1aceb21e6dcf26444ac4476ac3f8"
+      },
+      {
+        "path": "src/menhir/domain/ingest_contract_versions.py",
+        "blob": "b155022d6760e48826cfee5173f182030345d8e5"
+      },
+      {
+        "path": "src/menhir/infrastructure/evidence_publication_intents.py",
+        "blob": "e5073ddd751f865c17d98fd392e1e5f728ce2eb9"
+      },
+      {
+        "path": "src/menhir/infrastructure/evidence_publication_intents_cypher.py",
+        "blob": "4a1ce6dd391af4cb61043b5e34469ac5874ddb9a"
+      },
+      {
+        "path": "src/menhir/infrastructure/evidence_publication_intents_models.py",
+        "blob": "1173b2f5e3d8015508ecfa247834831156e8d5a7"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
+        "blob": "50e1bb85482a92e8dcc342dc406e167d1655a8e5"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_repository_contracts.py",
+        "blob": "c0831ebc3bf9ebb3c296ac931da1fe945bc26a76"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_candidate_capture.py",
+        "blob": "61e0ce6d637425733a26d82267171c349d21f4cb"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py",
+        "blob": "ae0f832b3272e4761d49f9b23eddc270cd68ba86"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_observation_store.py",
+        "blob": "2df93e3c16c801a587b98646ea511df70c52e90c"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_receipt_fields.py",
+        "blob": "138432aa7f129f01819b81ec13a2d9c39cd5fb49"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_request_log.py",
+        "blob": "85fba0b9a4e36d6e66701562f8f10941df531f48"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/factories.py",
+        "blob": "6cf491583f32603a67bc2e35ce1cc69821cb56d0"
+      },
+      {
+        "path": "src/menhir/infrastructure/publish_fence.py",
+        "blob": "302e2a0f4cceb5983f87f9ea3eb16e9c980ab353"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_context.py",
+        "blob": "aa59eb41e0f648f0c8bed09f111d937ef23951ce"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_extraction.py",
+        "blob": "066c973ada28d8016ed47ee79d9c16019d801456"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_finalize.py",
+        "blob": "d606dc811ed4506e7f6742f3b44092b39afed0f8"
+      },
+      {
+        "path": "src/menhir/services/graphiti_replay.py",
+        "blob": "d0331d6a662a8d86c46cfa6a5e37bbad400d71e3"
+      },
+      {
+        "path": "src/menhir/services/ingest_stage_contracts.py",
+        "blob": "c8644a8400b98ce990e9c8701200c3f4b185480e"
+      },
+      {
+        "path": "src/menhir/services/ingest_worker.py",
+        "blob": "bfee6382184d3e384098a5cb266ce043a7b351ca"
+      },
+      {
+        "path": "tests/test_905_906_878_publish_ready.py",
+        "blob": "69bc63e29e47359e241adf0860d4ef9d8e5672f7"
+      },
+      {
+        "path": "tests/test_combined_extraction_shape_483.py",
+        "blob": "e3f6ed3ef17e656bf4ed559df54b74d9e77c017f"
+      },
+      {
+        "path": "tests/test_evidence_publication_intents.py",
+        "blob": "43243d41e6a052dea8261f8be287165e2e906602"
+      },
+      {
+        "path": "tests/test_s1_enrichment_steps_retry_policy.py",
+        "blob": "db2eb2a6e33edca92f3cf2481b290ec45eecd8d4"
+      },
+      {
+        "path": "tests/test_services_pipeline.py",
+        "blob": "a65b6a3351cc6c01ea6bde4173c0285c32e3d9b6"
+      }
+    ],
+    "unit_definition_digest": "34b0be48264d66ad88c1c061f473b6f8ac14d4d26fe4c9013331b2131fee5387",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
+      "src/menhir/infrastructure/graph_repository_contracts.py",
+      "src/menhir/infrastructure/neo4j_backend/factories.py",
+      "src/menhir/infrastructure/publish_fence.py",
+      "src/menhir/services/enrichment_steps_context.py",
+      "src/menhir/services/enrichment_steps_extraction.py",
+      "src/menhir/services/enrichment_steps_finalize.py",
+      "src/menhir/services/graphiti_replay.py",
+      "src/menhir/services/ingest_worker.py"
+    ],
+    "configurations": [
+      "Offline source and registration checks on Windows, Python 3.12. No live graph.",
+      "Listed modules are the relevant subset of the combined 82-file run. Overall 1821 passed, 68 deselected, one startup warning."
+    ],
+    "contracts_checked": [
+      "Receipt handling is active. Publication intent constructors exist on both engines but no production worker injects that dependency.",
+      "The context defaults to None. Only injected tests exercise begin and finalize. The activation guard is intentional."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_905_906_878_publish_ready.py tests/test_combined_extraction_shape_483.py tests/test_evidence_publication_intents.py tests/test_s1_enrichment_steps_retry_policy.py tests/test_services_pipeline.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend effects and deployed configuration were not verified."
+  ],
+  "linked_review_path": null,
+  "unwired_code": [
+    {
+      "symbol": "src/menhir/infrastructure/evidence_publication_intents.py#EvidencePublicationIntentRepository.fetch_episode_artifact",
+      "reachability": "TEST_ONLY",
+      "evidence": "The pinned source scan found fetch_episode_artifact referenced by tests but no independent production reference.",
+      "reason": "Keep pending confirmation of indirect or external use.",
+      "disposition": "keep"
+    },
+    {
+      "symbol": "src/menhir/infrastructure/evidence_publication_intents.py#EvidencePublicationIntentRepository.begin",
+      "reachability": "TEST_ONLY",
+      "evidence": "Receipt handling is active. Publication intent constructors exist on both engines but no production worker injects that dependency. The context defaults to None. Only injected tests exercise begin and finalize. The activation guard is intentional.",
+      "reason": "Production injection is intentionally disabled.",
+      "disposition": "keep"
+    }
+  ]
+}

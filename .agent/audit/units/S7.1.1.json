@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S7.1.1",
   "title": "Graph drivers (Neo4j, FalkorDBLite, Falkor atomic writes)",
-  "responsibility": "Neo4j and FalkorDBLite driver behaviour: Neo4j retry, mutation window and ownership revocation; the embedded Falkor store lock, namespace fence locks and unlinked-twin cleanup; and the Falkor atomic write composer. Owns src/menhir/infrastructure/neo4j.py, falkor.py and falkor_atomic.py. It also owns src/menhir/infrastructure/graph_telemetry.py. It also owns the FalkorDB instant encoding and the shared saga mutation timeout (falkor_instant.py and saga_timeout.py).",
+  "responsibility": "Neo4j and FalkorDBLite driver behaviour: Neo4j retry, mutation window and ownership revocation; the embedded Falkor store lock, namespace fence locks and unlinked-twin cleanup; and the Falkor atomic write composer. Owns src/menhir/infrastructure/neo4j.py, falkor.py and falkor_atomic.py. It also owns src/menhir/infrastructure/graph_telemetry.py. It also owns the FalkorDB instant encoding and the shared saga mutation timeout (falkor_instant.py and saga_timeout.py). Driver responsibilities include embedded Falkor write-log state and the minimum supported Neo4j server version check.",
   "parent": "S7.1",
   "risk": "high",
   "owns": [
@@ -12,7 +12,9 @@
     "src/menhir/infrastructure/graph_write_plan.py",
     "src/menhir/infrastructure/graph_telemetry.py",
     "src/menhir/infrastructure/falkor_instant.py",
-    "src/menhir/infrastructure/saga_timeout.py"
+    "src/menhir/infrastructure/saga_timeout.py",
+    "src/menhir/infrastructure/falkor_write_log.py",
+    "src/menhir/infrastructure/neo4j_version.py"
   ],
   "watches": [
     "src/menhir/infrastructure/erasure_fence.py",
@@ -40,7 +42,11 @@
     "tests/infrastructure/test_graph_write_plan.py",
     "tests/infrastructure/test_falkor_decay_delete_command.py",
     "tests/infrastructure/test_structure_adopt_online.py",
-    "tests/test_candidate_write.py"
+    "tests/test_candidate_write.py",
+    "tests/infrastructure/test_falkor_write_log.py",
+    "tests/infrastructure/test_falkor_write_log_live.py",
+    "tests/infrastructure/test_falkor_write_log_copy_live.py",
+    "tests/infrastructure/test_neo4j_version_refusal.py"
   ],
   "invariants": [
     {

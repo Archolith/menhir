@@ -1,0 +1,303 @@
+{
+  "schema": 1,
+  "review_uuid": "765e7f85-42bd-4810-a0b4-1f0e985a901e",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T01:33:06Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "3a6b7ed5b53c9a8bee8995dc186089f4fdcecc70",
+  "unit": "S1.6.3",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A09"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Offline S1 reachability and wiring review. Traces from 0d6591bee reconciled with the current unit, source changes and caller inventory at 3a6b7ed5b. No credit for unrelated checks or live behavior.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "pass",
+      "notes": "EpisodeRepository composes maintenance and stamping. The adapter forwards pending operations and reset calls."
+    },
+    {
+      "audit": "A09",
+      "verdict": "pass",
+      "notes": "The selected repository now supplies the bounded waiting count. Worker processing still uses the individual processing row. The raw supersession wrapper has no identified caller."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/core/backend_runtime_admin_ops.py",
+        "blob": "02233d7864a4064815052f995f01307fdbb087b2"
+      },
+      {
+        "path": "src/menhir/domain/episode_nodes.py",
+        "blob": "64c10295d9d108d8735314ebe1790cc9ae7c30a6"
+      },
+      {
+        "path": "src/menhir/domain/models.py",
+        "blob": "04afc65f7cf58ee22854e77256947a3f908386e7"
+      },
+      {
+        "path": "src/menhir/domain/structural_memory.py",
+        "blob": "80d5f92a212dfcf8a44df136f403fcd3143b3869"
+      },
+      {
+        "path": "src/menhir/domain/utils.py",
+        "blob": "3ff139919542d16c642fac248d51ca41ba9f486e"
+      },
+      {
+        "path": "src/menhir/domain/verbatim_skip_status.py",
+        "blob": "46eda85df6c2b883683f6f7bf6a5b9e24e3773f2"
+      },
+      {
+        "path": "src/menhir/infrastructure/__init__.py",
+        "blob": "8671dd720b5119772e1cc3c0ed71ac5d99d50b9a"
+      },
+      {
+        "path": "src/menhir/infrastructure/departed_subjects.py",
+        "blob": "788333a799bd60f03c0ccbfc33afc7cabcee3033"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_failure_text.py",
+        "blob": "4603249e35a8c2226761eb959b2a89f68e797daf"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle.py",
+        "blob": "295be93966e529cf0b3207b6a4bffea8bfd4c164"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_core.py",
+        "blob": "4687330eb2ae335acfdb38be377427fe450cf360"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_evidence.py",
+        "blob": "0f787c6f701dd8a17cdb67b95436a844ed417c83"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_pending.py",
+        "blob": "12749de5d29c138eabdef5f3a6fcea9b2742c7f3"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_processing.py",
+        "blob": "6ed9f762016f12e95e5261942fcf4591ef950d0c"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_twins.py",
+        "blob": "62354305cd94ad2071f67a7b4253f5a44634b9d6"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_maintenance.py",
+        "blob": "00bc83e924463d13f610b93dc3f11235fc2f692e"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_repository.py",
+        "blob": "7a7a8314c0ae46d6f12894d3db1e645148b7c629"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_stamping.py",
+        "blob": "1edcf66b70f21101999b0281265aa4daeaacc713"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_old_copies.py",
+        "blob": "e467268b4db046af4f65105e853173fe60f771e6"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor.py",
+        "blob": "f561f5bed04b58c6b01846296eac03e477425607"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
+        "blob": "38bfc266dbae0ee69a2740075d0198b033039928"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+        "blob": "dc2c5ac88a88b875bfbd8f70f2ac5922099435f6"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py",
+        "blob": "cf7467411c3126c9561ff7bdc1ed633821e1762a"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/coverage_structure.py",
+        "blob": "76135fd7a9d245ab26a8bc004bc32228ef86caf3"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+        "blob": "01a28154ac023d80937c28049570d958e7051f59"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+        "blob": "023028e752cebb382ab687d0f71091421352a632"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/queries.py",
+        "blob": "4cc1833120dc90dcc7f3e56116ee707fb1e0a34f"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_backend.py",
+        "blob": "98db464d89911661ef064fdc9be4d488616851bc"
+      },
+      {
+        "path": "src/menhir/infrastructure/ingest_receipt_inventory.py",
+        "blob": "ab44a3a25d85476055a4b36f599ba9c6ad27a53a"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter.py",
+        "blob": "4c6017b7871ae737018928ad0e9a6b0f595d7362"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
+        "blob": "a854d234313ee2fea52f0bb5810f10fbf31ea88d"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_links.py",
+        "blob": "2ef0a1a4cd0d3264c57cc7d527b37981cce49c9b"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_pending.py",
+        "blob": "29005b2b1c37669a83a6f498e095514c3fb51664"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_reset.py",
+        "blob": "4efde4bbe267e5f79d6b63f1d00d4b5d7efc8b9b"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_episode_search.py",
+        "blob": "5d6f3939ed1fe06f1f03d6baef0202b448225436"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_overview.py",
+        "blob": "460307cb24d1e964850b33425f142aa019357a5c"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+        "blob": "8dddceffb0eb7ec46fa9a9d69f0454db8a760859"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/factories.py",
+        "blob": "6cf491583f32603a67bc2e35ce1cc69821cb56d0"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+        "blob": "7b1813aa84e9a879983f3b8bca92a1bfd4bf18e8"
+      },
+      {
+        "path": "src/menhir/infrastructure/publish_fence.py",
+        "blob": "302e2a0f4cceb5983f87f9ea3eb16e9c980ab353"
+      },
+      {
+        "path": "src/menhir/infrastructure/timeline_read_guards.py",
+        "blob": "d9b1deb53d82929030dae9d2919e6ee89ff15e45"
+      },
+      {
+        "path": "src/menhir/services/enrichment_failures.py",
+        "blob": "d7e931c25bbc15fcc956623ce34716aeffa0b943"
+      },
+      {
+        "path": "src/menhir/services/scheduler_tasks.py",
+        "blob": "64b3e877dcbc39d09445c88027d6959aa01dff84"
+      },
+      {
+        "path": "src/menhir/services/scheduler_tasks_conflicts.py",
+        "blob": "2b3dd6da0f3bfcffb5ea0c1105c2d11860451e25"
+      },
+      {
+        "path": "tests/test_905_906_878_publish_ready.py",
+        "blob": "69bc63e29e47359e241adf0860d4ef9d8e5672f7"
+      },
+      {
+        "path": "tests/test_cf261_verbatim_skip_reporters.py",
+        "blob": "54a4e6655e7815e88d1f4bd063e449e32eebe201"
+      },
+      {
+        "path": "tests/test_episode_lifecycle.py",
+        "blob": "d701b84d6987a6557a33e59ee350e8e898d8c9a1"
+      },
+      {
+        "path": "tests/test_heartbeat_lease_renewal.py",
+        "blob": "a6c645e7db65295e37a098e3600d68caf25b9a9f"
+      },
+      {
+        "path": "tests/test_high_wave1_remediation.py",
+        "blob": "a44a7bcd52d026597b430a960a310dbec16d8e34"
+      },
+      {
+        "path": "tests/test_intake_status_880_879.py",
+        "blob": "87d748a7ba42532068438699df2c2d884456e580"
+      },
+      {
+        "path": "tests/test_regression_state_machines.py",
+        "blob": "d74f4dc0810c3dfd09dc0465904a6156b1146034"
+      }
+    ],
+    "unit_definition_digest": "3e7570ce49e16423463d93098952dabe54b99c4309acaec90604cb1ddbdd0fc3",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/infrastructure/episode_lifecycle_core.py",
+      "src/menhir/infrastructure/episode_lifecycle_pending.py",
+      "src/menhir/infrastructure/episode_lifecycle_processing.py",
+      "src/menhir/infrastructure/episode_lifecycle_twins.py",
+      "src/menhir/infrastructure/erasure_old_copies.py",
+      "src/menhir/infrastructure/falkor.py",
+      "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py",
+      "src/menhir/infrastructure/falkor_backend/coverage_structure.py",
+      "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+      "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+      "src/menhir/infrastructure/falkor_backend/queries.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/ingest_receipt_inventory.py",
+      "src/menhir/infrastructure/memory_graph_adapter.py",
+      "src/menhir/infrastructure/memory_graph_adapter_episode_links.py",
+      "src/menhir/infrastructure/memory_queries_episode_search.py",
+      "src/menhir/infrastructure/memory_queries_overview.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/factories.py",
+      "src/menhir/infrastructure/timeline_read_guards.py",
+      "src/menhir/services/enrichment_failures.py",
+      "src/menhir/services/scheduler_tasks.py",
+      "src/menhir/services/scheduler_tasks_conflicts.py"
+    ],
+    "configurations": [
+      "Offline source and registration checks on Windows, Python 3.12. No live graph.",
+      "Listed modules are the relevant subset of the combined 82-file run. Overall 1821 passed, 68 deselected, one startup warning."
+    ],
+    "contracts_checked": [
+      "EpisodeRepository composes maintenance and stamping. The adapter forwards pending operations and reset calls.",
+      "The selected repository now supplies the bounded waiting count. Worker processing still uses the individual processing row. The raw supersession wrapper has no identified caller."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_905_906_878_publish_ready.py tests/test_cf261_verbatim_skip_reporters.py tests/test_episode_lifecycle.py tests/test_heartbeat_lease_renewal.py tests/test_high_wave1_remediation.py tests/test_intake_status_880_879.py tests/test_regression_state_machines.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend effects and deployed configuration were not verified."
+  ],
+  "linked_review_path": null,
+  "unwired_code": [
+    {
+      "symbol": "src/menhir/infrastructure/episode_maintenance.py#EpisodeMaintenanceRepository.fetch_exhausted_pending_episodes",
+      "reachability": "TEST_ONLY",
+      "evidence": "The pinned source scan found fetch_exhausted_pending_episodes referenced by tests but no independent production reference.",
+      "reason": "Keep pending confirmation of indirect or external use.",
+      "disposition": "keep"
+    },
+    {
+      "symbol": "src/menhir/infrastructure/memory_graph_adapter_episode_pending.py#PendingEpisodeMixin.mark_raw_capture_superseded",
+      "reachability": "UNKNOWN",
+      "evidence": "The pinned source and test scan found no additional reference to mark_raw_capture_superseded.",
+      "reason": "An indirect consumer cannot be excluded. Do not infer removal from the scan.",
+      "disposition": "undecided"
+    }
+  ]
+}

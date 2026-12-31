@@ -1,0 +1,377 @@
+{
+  "schema": 1,
+  "review_uuid": "bb4cc49d-b0ea-40f8-8917-e7dda75d756d",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T01:33:06Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "3a6b7ed5b53c9a8bee8995dc186089f4fdcecc70",
+  "unit": "S1.3.7",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A09"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Offline S1 reachability and wiring review. Traces from 0d6591bee reconciled with the current unit, source changes and caller inventory at 3a6b7ed5b. No credit for unrelated checks or live behavior.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "pass",
+      "notes": "Repository writes check erased keys. The document tool and project ingest use the retry-key helper. Merge and undo paths use stored epochs."
+    },
+    {
+      "audit": "A09",
+      "verdict": "pass",
+      "notes": "Retry-key substitution is bounded and depends on the refusal kind. Active erasure and marked sources stop the retry."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/api/routes_handlers.py",
+        "blob": "c9915622f60cf58c21fd7f5c9034553e2567d645"
+      },
+      {
+        "path": "src/menhir/api/server_support.py",
+        "blob": "01d95df3f2339f1cbef0cde44443d664bac9d037"
+      },
+      {
+        "path": "src/menhir/cli/turn_capture.py",
+        "blob": "4be322dd238a11d8913dc100f2489a9f26f0bc82"
+      },
+      {
+        "path": "src/menhir/core/backend_client.py",
+        "blob": "3f812a09fdc1743b97b80f46ee5419c6be2b7e24"
+      },
+      {
+        "path": "src/menhir/domain/erased_keys.py",
+        "blob": "d0341a1cc58e970f6326c4c5f3c0388fb401c8f5"
+      },
+      {
+        "path": "src/menhir/domain/erased_write.py",
+        "blob": "2bba242b8fcfe83b410998e7a0d4a2ef28ec7e73"
+      },
+      {
+        "path": "src/menhir/infrastructure/artifact_repository.py",
+        "blob": "543fe1d80eb91127bf969a0b6fae4eee285ea5e5"
+      },
+      {
+        "path": "src/menhir/infrastructure/base/graph_writes.py",
+        "blob": "ae2b440050d280c984fcd961bd5eb84270b9ffda"
+      },
+      {
+        "path": "src/menhir/infrastructure/base/work_artifact_base_register.py",
+        "blob": "3799aafe5f062483adb3e92bbe337c8feef53c84"
+      },
+      {
+        "path": "src/menhir/infrastructure/base/work_artifact_base_write.py",
+        "blob": "f3c694afcfa4a37c2336318e2453b9d4dd13a081"
+      },
+      {
+        "path": "src/menhir/infrastructure/candidate_repository.py",
+        "blob": "e31e02b3552abdcf2c33ff7f05fec4cc984eadae"
+      },
+      {
+        "path": "src/menhir/infrastructure/claim_reread_block.py",
+        "blob": "1bbc04c55b58d4ac87224bf9da8f9919e03d4bba"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_pending.py",
+        "blob": "12749de5d29c138eabdef5f3a6fcea9b2742c7f3"
+      },
+      {
+        "path": "src/menhir/infrastructure/erase_refusal.py",
+        "blob": "c04115770381af0a773abd6b5323e0b0f5fd6c22"
+      },
+      {
+        "path": "src/menhir/infrastructure/erased_key_records.py",
+        "blob": "1e562665aa19b68a028bb5ca2992bfebe060a52c"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_attempt_guard.py",
+        "blob": "ffbd0d7757fc065ec41bc0e586386e79eef72ae8"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence.py",
+        "blob": "3a9bcc2e05010d3361b2e697befe8a048abfb923"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence_attempts.py",
+        "blob": "2c3c569bb9430383e9acba5002a80d73fcc37aa8"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+        "blob": "023028e752cebb382ab687d0f71091421352a632"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py",
+        "blob": "ea865084748d6234487a63ea3c8c947d369b5d85"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py",
+        "blob": "5e5c57023a6a79a738c0cf96fa560664ac0800dd"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_erasure_watermark.py",
+        "blob": "ed5ccae2f9d4305111ea15deae4348a64087fe9d"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_model.py",
+        "blob": "9f3c3578fea628f864f87edf8816fee200eee01f"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_prepare.py",
+        "blob": "1bc8058e6c16e9d8f0e0e54220b509b6dbaded60"
+      },
+      {
+        "path": "src/menhir/infrastructure/namespace_erase_members.py",
+        "blob": "222767c9e8fb396b669299ef610818bccc0f71c7"
+      },
+      {
+        "path": "src/menhir/infrastructure/namespace_erase_scope.py",
+        "blob": "f0b2e964a37e5beb96e7f20b323a9361ba99d75c"
+      },
+      {
+        "path": "src/menhir/infrastructure/publish_fence.py",
+        "blob": "302e2a0f4cceb5983f87f9ea3eb16e9c980ab353"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/erasure_purge.py",
+        "blob": "1840050bb9d5b2cc7327496c441099d3c87ef324"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/lifecycle_store.py",
+        "blob": "4420341504c1e2be122a994dd6dade73f3368080"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/recorders.py",
+        "blob": "98b2d1b88ca85ab02fdae76f008ad95daaf21ee7"
+      },
+      {
+        "path": "src/menhir/infrastructure/temporal_repository.py",
+        "blob": "c3927cee31dd6d522c357026f2cd8c54f5274771"
+      },
+      {
+        "path": "src/menhir/infrastructure/todo_repository_create.py",
+        "blob": "bb1b29090067f2f189001722b7099eb3a2dd2ccb"
+      },
+      {
+        "path": "src/menhir/infrastructure/tool_event_repository.py",
+        "blob": "1b298d6df3b351ef2dfc8023217e7cc68abc74f1"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/add_candidate.py",
+        "blob": "92187232193650ea8d8fe0a2a9b68faa05ad366b"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/add_memory.py",
+        "blob": "c390b0b3856836b9b2c70935f1174ceeb8019480"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/add_memory_and_track.py",
+        "blob": "6739f52da1ab5d7602ac2909214706513c87c824"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/add_preference.py",
+        "blob": "e4cdf97ab3e95a9cec1e1a5cd66361150496a86a"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/ingest_document.py",
+        "blob": "2547e48e62857864868251c0e10603364c7364f3"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ops/add_todo.py",
+        "blob": "7cee476d1ec105d748fb4a68f5dc73c86a479ba4"
+      },
+      {
+        "path": "src/menhir/services/artifact_reconciliation_service.py",
+        "blob": "3bf10cafd936355eae17daded5a04c2af59dec15"
+      },
+      {
+        "path": "src/menhir/services/ingest_intake.py",
+        "blob": "eaa76716a6d1106ecb99f1d4ec8fbf3f0b0ab42d"
+      },
+      {
+        "path": "src/menhir/services/legacy_unmerge_coordinator.py",
+        "blob": "0a1ecfd1840d2616f8a1e333c587a1e3bf2c6659"
+      },
+      {
+        "path": "src/menhir/services/merge_coordinator.py",
+        "blob": "92ec62e25644d5ee4bdd16edf4a46dfc03a79d53"
+      },
+      {
+        "path": "src/menhir/services/metric_write_coordinator_reconcile.py",
+        "blob": "b6dab6793e4114015e5e28881b38ea81f4e9f2b4"
+      },
+      {
+        "path": "src/menhir/services/project_ingest.py",
+        "blob": "0ccf263c945ad95e5d28ef8631818eba0c2b3aeb"
+      },
+      {
+        "path": "src/menhir/services/reingest_after_erase.py",
+        "blob": "3b609e898fa244d3b50c466266dbc210d454f035"
+      },
+      {
+        "path": "src/menhir/services/saga_erasure_epoch.py",
+        "blob": "b17d5cc574c22c93bdb10c5f30651630fb611cae"
+      },
+      {
+        "path": "src/menhir/services/split_coordinator.py",
+        "blob": "7d903f58c1ea8988dbc64df9be42072cf91e9ee7"
+      },
+      {
+        "path": "src/menhir/services/unmerge_coordinator.py",
+        "blob": "19a669f83dca948c045256ea7dcff874c91ffbf1"
+      },
+      {
+        "path": "tests/infrastructure/test_turn_evidence_write_erasure_fence.py",
+        "blob": "c6800a2dc4d7f77123896e5c0e3a6cf4c1c56748"
+      },
+      {
+        "path": "tests/services/test_ingest_intake_validation.py",
+        "blob": "e227157946e6ab4d64e45c1d33bc425bdd71199b"
+      },
+      {
+        "path": "tests/test_api_routes.py",
+        "blob": "92e9f6336f230922e9624963c1cc3a376c7c0066"
+      },
+      {
+        "path": "tests/test_artifact_source_reconciliation_io.py",
+        "blob": "e365c3de4398c65479415cc8de102db9dca75798"
+      },
+      {
+        "path": "tests/test_erase_leftover_records_online.py",
+        "blob": "e77e8c6f49c807d16fbb5349ebd4468b55b722b4"
+      },
+      {
+        "path": "tests/test_erased_artifact_writes.py",
+        "blob": "cab8ce6b1976179d7d04f09b3a2a13ed285715e7"
+      },
+      {
+        "path": "tests/test_erased_candidate_writes.py",
+        "blob": "cf390ee503e6a9a293f249f8ad1fc12bf80489f2"
+      },
+      {
+        "path": "tests/test_erased_ingest_callers.py",
+        "blob": "4e7c52833b8eb781c650a2a8eecf3e9e23fdb34f"
+      },
+      {
+        "path": "tests/test_erased_key_records.py",
+        "blob": "32d8afd5e760dc69179738e8dc7a44a575bc7b67"
+      },
+      {
+        "path": "tests/test_erased_key_records_online.py",
+        "blob": "5ebdb8de3571794c8e1d19381b55b240464bb939"
+      },
+      {
+        "path": "tests/test_erased_mcp_refusals.py",
+        "blob": "20afb4d06e8bfa7f5e191ebadbd1a815e04fea6b"
+      },
+      {
+        "path": "tests/test_erased_memory_retry.py",
+        "blob": "272b51dde8cafbabe045a460c90fd06ba1ca845c"
+      },
+      {
+        "path": "tests/test_erased_memory_retry_online.py",
+        "blob": "22dd147be0b53709eee5b9ab9d85f6fc8a9f5232"
+      },
+      {
+        "path": "tests/test_erased_todo_writes.py",
+        "blob": "c5dea7d8ff45b673b670a4148f9cbcdb420e07e4"
+      },
+      {
+        "path": "tests/test_erased_turn_retry.py",
+        "blob": "ebee84c3533371b612457e0a6c7bd8a1fc140e5d"
+      },
+      {
+        "path": "tests/test_erased_turn_retry_online.py",
+        "blob": "27d3adf04ceefb9220d5647a89aced3551f63270"
+      },
+      {
+        "path": "tests/test_erased_work_artifact_writes.py",
+        "blob": "4c05c4cf28b0d9cd3e994cd92a1893b54c86e3aa"
+      },
+      {
+        "path": "tests/test_erasure_merge_journal.py",
+        "blob": "5f2a13a6d5541975016f17b342bdaeb175bbbb70"
+      },
+      {
+        "path": "tests/test_erasure_merge_undo.py",
+        "blob": "07950794f96ae7eaa7239feb138827318f47ec76"
+      },
+      {
+        "path": "tests/test_split_unmerge_guard.py",
+        "blob": "0426ad266dbc6f6052e246446778c26fdbea0a9d"
+      },
+      {
+        "path": "tests/test_temporal_repository.py",
+        "blob": "7740b7f6ef65ab1939bfd85c5f63a931b807ea6c"
+      },
+      {
+        "path": "tests/test_write_admission.py",
+        "blob": "f8b046a11edb0b32eba4d56477b243de8c45a5a6"
+      },
+      {
+        "path": "tests/test_write_admission_online.py",
+        "blob": "fe462bc5db28c0708e0981f479a866a5a223a285"
+      }
+    ],
+    "unit_definition_digest": "c1ed6b8690d715aff3d3036d46b84bd23ca384297bf7b74cf9b8fee7f2f89a6f",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/api/routes_handlers.py",
+      "src/menhir/api/server_support.py",
+      "src/menhir/cli/turn_capture.py",
+      "src/menhir/core/backend_client.py",
+      "src/menhir/infrastructure/artifact_repository.py",
+      "src/menhir/infrastructure/base/graph_writes.py",
+      "src/menhir/infrastructure/base/work_artifact_base_register.py",
+      "src/menhir/infrastructure/base/work_artifact_base_write.py",
+      "src/menhir/infrastructure/candidate_repository.py",
+      "src/menhir/infrastructure/episode_lifecycle_pending.py",
+      "src/menhir/infrastructure/erasure_fence.py",
+      "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py",
+      "src/menhir/infrastructure/graph_operations_prepare.py",
+      "src/menhir/infrastructure/publish_fence.py",
+      "src/menhir/infrastructure/telemetry/lifecycle_store.py",
+      "src/menhir/infrastructure/telemetry/recorders.py",
+      "src/menhir/infrastructure/temporal_repository.py",
+      "src/menhir/infrastructure/todo_repository_create.py",
+      "src/menhir/infrastructure/tool_event_repository.py",
+      "src/menhir/mcp/tools/ingest/add_candidate.py",
+      "src/menhir/mcp/tools/ingest/add_memory.py",
+      "src/menhir/mcp/tools/ingest/add_memory_and_track.py",
+      "src/menhir/mcp/tools/ingest/add_preference.py",
+      "src/menhir/mcp/tools/ingest/ingest_document.py",
+      "src/menhir/mcp/tools/ops/add_todo.py",
+      "src/menhir/services/artifact_reconciliation_service.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/legacy_unmerge_coordinator.py",
+      "src/menhir/services/merge_coordinator.py",
+      "src/menhir/services/metric_write_coordinator_reconcile.py",
+      "src/menhir/services/project_ingest.py",
+      "src/menhir/services/split_coordinator.py",
+      "src/menhir/services/unmerge_coordinator.py"
+    ],
+    "configurations": [
+      "Offline source and registration checks on Windows, Python 3.12. No live graph."
+    ],
+    "contracts_checked": [
+      "Repository writes check erased keys. The document tool and project ingest use the retry-key helper. Merge and undo paths use stored epochs.",
+      "Retry-key substitution is bounded and depends on the refusal kind. Active erasure and marked sources stop the retry."
+    ],
+    "test_results": []
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend effects and deployed configuration were not verified.",
+    "Source trace only for this refresh. No matching test file in the combined run."
+  ],
+  "linked_review_path": null,
+  "unwired_code": []
+}

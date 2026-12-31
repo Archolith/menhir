@@ -2,14 +2,15 @@
   "schema": 1,
   "id": "S7.2.3",
   "title": "Graphiti fork pin guards and client construction",
-  "responsibility": "The GraphitiClient facade (dataclass fields, per-kind breakers, rebind close handling), the Graphiti import guard and fork-hook checks (the exact archolith-graphiti-core pin is pyproject.toml:17), and construction of a client from settings. Owns src/menhir/infrastructure/graphiti_client.py, graphiti_client_core.py and graphiti_client_construction.py. pyproject.toml is not a Python source path, so the pin is described here and in I4 and cannot be watched. It also owns src/menhir/infrastructure/graphiti_resolution_policy.py.",
+  "responsibility": "The GraphitiClient facade (dataclass fields, per-kind breakers, rebind close handling), the Graphiti import guard and fork-hook checks (the exact archolith-graphiti-core pin is pyproject.toml:17), and construction of a client from settings. Owns src/menhir/infrastructure/graphiti_client.py, graphiti_client_core.py and graphiti_client_construction.py. pyproject.toml is not a Python source path, so the pin is described here and in I4 and cannot be watched. It also owns src/menhir/infrastructure/graphiti_resolution_policy.py. Client construction includes inert model and reranker clients for degraded startup.",
   "parent": "S7.2",
   "risk": "high",
   "owns": [
     "src/menhir/infrastructure/graphiti_client.py",
     "src/menhir/infrastructure/graphiti_client_core.py",
     "src/menhir/infrastructure/graphiti_client_construction.py",
-    "src/menhir/infrastructure/graphiti_resolution_policy.py"
+    "src/menhir/infrastructure/graphiti_resolution_policy.py",
+    "src/menhir/infrastructure/graphiti_disabled_clients.py"
   ],
   "watches": [
     "src/menhir/infrastructure/providers.py",
@@ -36,7 +37,8 @@
     "tests/test_graphiti_fork_contract.py",
     "tests/test_graphiti_fork_hook_check.py",
     "tests/test_graphiti_client.py",
-    "tests/infrastructure/test_provider_402_billing.py"
+    "tests/infrastructure/test_provider_402_billing.py",
+    "tests/test_graphiti_llm_runtime_wiring.py"
   ],
   "invariants": [
     {

@@ -1,0 +1,273 @@
+{
+  "schema": 1,
+  "review_uuid": "a4fc578a-c60f-4943-8106-29b6292c116a",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T01:33:06Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "3a6b7ed5b53c9a8bee8995dc186089f4fdcecc70",
+  "unit": "S1.4.2",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A09"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Offline S1 reachability and wiring review. Traces from 0d6591bee reconciled with the current unit, source changes and caller inventory at 3a6b7ed5b. No credit for unrelated checks or live behavior.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "pass",
+      "notes": "The adapter forwards record_turn_evidence to the backend factory selection. Both repository writers are present."
+    },
+    {
+      "audit": "A09",
+      "verdict": "pass",
+      "notes": "Neo4j selects the record mixin and Falkor selects its native writer. The prior intercepted writer calls agreed on identity and namespace parameters."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/cli/__init__.py",
+        "blob": "303becc365aafd2fd04e16e1b9e7d69e71b5fac7"
+      },
+      {
+        "path": "src/menhir/domain/erased_keys.py",
+        "blob": "d0341a1cc58e970f6326c4c5f3c0388fb401c8f5"
+      },
+      {
+        "path": "src/menhir/domain/erased_write.py",
+        "blob": "2bba242b8fcfe83b410998e7a0d4a2ef28ec7e73"
+      },
+      {
+        "path": "src/menhir/domain/namespace.py",
+        "blob": "c36158284ff91ac08e85b45d00a8e7a8d240a323"
+      },
+      {
+        "path": "src/menhir/domain/secret_scrub.py",
+        "blob": "fe6625e314d713765a5654846e105b61e01f03e9"
+      },
+      {
+        "path": "src/menhir/domain/truth/admission_gate.py",
+        "blob": "952bdf814019bea3b826b375828d3399709ee6d5"
+      },
+      {
+        "path": "src/menhir/domain/turn_evidence_payload.py",
+        "blob": "bc7de98c2dcc5ca675641a25d816d23eb657ce71"
+      },
+      {
+        "path": "src/menhir/domain/utils.py",
+        "blob": "3ff139919542d16c642fac248d51ca41ba9f486e"
+      },
+      {
+        "path": "src/menhir/infrastructure/base/graph_reads.py",
+        "blob": "1873eda222d097d6021ed6b97aacb22d45eb97a7"
+      },
+      {
+        "path": "src/menhir/infrastructure/base/graph_writes.py",
+        "blob": "ae2b440050d280c984fcd961bd5eb84270b9ffda"
+      },
+      {
+        "path": "src/menhir/infrastructure/candidate_write_repository.py",
+        "blob": "438df122bcb273bc237beaba80c25a7408bc6ad8"
+      },
+      {
+        "path": "src/menhir/infrastructure/claim_reread_block.py",
+        "blob": "1bbc04c55b58d4ac87224bf9da8f9919e03d4bba"
+      },
+      {
+        "path": "src/menhir/infrastructure/consolidation_queries_maintenance.py",
+        "blob": "794e1b8da03bf25075e2f351409d0f9b9d9e79f3"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_attempt_guard.py",
+        "blob": "ffbd0d7757fc065ec41bc0e586386e79eef72ae8"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence_attempts.py",
+        "blob": "2c3c569bb9430383e9acba5002a80d73fcc37aa8"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+        "blob": "dc2c5ac88a88b875bfbd8f70f2ac5922099435f6"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_core.py",
+        "blob": "54fc0abb5ba5599d2bc385befed0160bd5a510bc"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_counting.py",
+        "blob": "3f444576dda6838530e277d5fb0db29495c19a12"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py",
+        "blob": "ceb7ab10ba61ef085d3b5b5c58bb7037c212a438"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py",
+        "blob": "cf7467411c3126c9561ff7bdc1ed633821e1762a"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/consolidation.py",
+        "blob": "44c568b131b1551861c38421b3ff4682415b060f"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/misc.py",
+        "blob": "31d2c555982858db18e76fa54a365977aab48565"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
+        "blob": "50e1bb85482a92e8dcc342dc406e167d1655a8e5"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/timeline_replay.py",
+        "blob": "f10ad356a742c2784fb010676fd29c31d3f1ac72"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+        "blob": "9ba66dbb5e53e9c9323ab0bdb6dbfd0c6ac8d136"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/verbatim_replay.py",
+        "blob": "a6e8731d3c8611bec1e82f917a01b2df671d26bc"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter.py",
+        "blob": "4c6017b7871ae737018928ad0e9a6b0f595d7362"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_turn_evidence.py",
+        "blob": "a73a8c4666c4c38f349b2c0ef5d83cb3ab7dacd6"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/factories.py",
+        "blob": "6cf491583f32603a67bc2e35ce1cc69821cb56d0"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+        "blob": "7b1813aa84e9a879983f3b8bca92a1bfd4bf18e8"
+      },
+      {
+        "path": "src/menhir/infrastructure/personal_memory_queries.py",
+        "blob": "38c76e1746b641f994ccf33f26dbd6cd5fcff46f"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository.py",
+        "blob": "687d611a289177cf967b23929fbe05cdfef29545"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository_claims.py",
+        "blob": "2973d87669b9984fca82568c52470c5c5442c1a9"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository_core.py",
+        "blob": "4c95c82277fc5e6fa789e5b7d0e5aeaa60b46f18"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository_occurrences.py",
+        "blob": "3c738923cf55b1d0f4ac56b54b102db9aa2ac4ee"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository_record.py",
+        "blob": "d749f6b3e8d27d4aecb4fa9d2bde98e130470e0b"
+      },
+      {
+        "path": "src/menhir/mcp/tools/__init__.py",
+        "blob": "d09a141714d9e853075f21fe4a14a651d5a88cd5"
+      },
+      {
+        "path": "src/menhir/services/counting_consolidation_decide.py",
+        "blob": "5607551944b771ae9d8573da6c4e52aa8c9c84e1"
+      },
+      {
+        "path": "src/menhir/services/counting_consolidation_run.py",
+        "blob": "c96a57f3382ce41350236eaa293f34de00f4c8b1"
+      },
+      {
+        "path": "tests/infrastructure/test_falkor_tier3.py",
+        "blob": "64d6684664c0dbf841a54091460ea81fa1de084f"
+      },
+      {
+        "path": "tests/test_agent_quoted_evidence.py",
+        "blob": "7d80cdad340a9e8e76e7b3d97a31a07e6979adc2"
+      },
+      {
+        "path": "tests/test_agent_quoted_repeat_evidence.py",
+        "blob": "92b22bf2516560fa87690d429cd52f2746c5abfc"
+      },
+      {
+        "path": "tests/test_backend_record_turn_evidence.py",
+        "blob": "f6989c6488b43e87e39fbcb3beaeb92ab4c1c493"
+      },
+      {
+        "path": "tests/test_cf165_turn_evidence_direct.py",
+        "blob": "5743f2d05e9729423fc0caebd73cbeecc415c7ef"
+      },
+      {
+        "path": "tests/test_evidence_projection_live.py",
+        "blob": "bc94c9eb7bdf6a0f486173dd69be89d882838fd9"
+      },
+      {
+        "path": "tests/test_turn_evidence.py",
+        "blob": "c07848cee45c2bb2b941091b5cf847d265cdd34d"
+      },
+      {
+        "path": "tests/test_turn_role_lifecycle_live.py",
+        "blob": "d14f928c8663045dc28e31ff509c5e1709bfb46d"
+      }
+    ],
+    "unit_definition_digest": "d78508f20589b004c870484aae19a428ac093ca594a2e7d52097f4207263699c",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/infrastructure/candidate_write_repository.py",
+      "src/menhir/infrastructure/consolidation_queries_maintenance.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_counting.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py",
+      "src/menhir/infrastructure/falkor_backend/consolidation.py",
+      "src/menhir/infrastructure/falkor_backend/misc.py",
+      "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
+      "src/menhir/infrastructure/falkor_backend/timeline_replay.py",
+      "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+      "src/menhir/infrastructure/falkor_backend/verbatim_replay.py",
+      "src/menhir/infrastructure/memory_graph_adapter.py",
+      "src/menhir/infrastructure/neo4j_backend/factories.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/infrastructure/personal_memory_queries.py",
+      "src/menhir/infrastructure/turn_evidence_repository_claims.py",
+      "src/menhir/infrastructure/turn_evidence_repository_occurrences.py",
+      "src/menhir/services/counting_consolidation_decide.py",
+      "src/menhir/services/counting_consolidation_run.py"
+    ],
+    "configurations": [
+      "Offline source and registration checks on Windows, Python 3.12. No live graph.",
+      "Listed modules are the relevant subset of the combined 82-file run. Overall 1821 passed, 68 deselected, one startup warning."
+    ],
+    "contracts_checked": [
+      "The adapter forwards record_turn_evidence to the backend factory selection. Both repository writers are present.",
+      "Neo4j selects the record mixin and Falkor selects its native writer. The prior intercepted writer calls agreed on identity and namespace parameters."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_cf165_turn_evidence_direct.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend effects and deployed configuration were not verified."
+  ],
+  "linked_review_path": null,
+  "unwired_code": [
+    {
+      "symbol": "src/menhir/infrastructure/memory_graph_adapter_turn_evidence.py#TurnEvidenceMixin.turn_evidence_stats",
+      "reachability": "TEST_ONLY",
+      "evidence": "The pinned source scan found turn_evidence_stats referenced by tests but no independent production reference.",
+      "reason": "Keep pending confirmation of indirect or external use.",
+      "disposition": "keep"
+    }
+  ]
+}

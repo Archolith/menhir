@@ -1,0 +1,217 @@
+{
+  "schema": 1,
+  "review_uuid": "e8a8a847-75cd-4624-8ac5-0dada5d9e47d",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T01:33:06Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "3a6b7ed5b53c9a8bee8995dc186089f4fdcecc70",
+  "unit": "S1.7.1",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A09"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Offline S1 reachability and wiring review. Traces from 0d6591bee reconciled with the current unit, source changes and caller inventory at 3a6b7ed5b. No credit for unrelated checks or live behavior.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "pass",
+      "notes": "The scheduler reaches apply_decay, which uses type policy and the engine-specific candidate queries."
+    },
+    {
+      "audit": "A09",
+      "verdict": "pass",
+      "notes": "Type policy controls compression eligibility. The age calculation defect tracked by #1896 is independent of job registration."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/domain/__init__.py",
+        "blob": "40aa80cdf344f3fce6052a27f86aec230839bdf6"
+      },
+      {
+        "path": "src/menhir/domain/memory_types.py",
+        "blob": "b05f91a11f773e371f673ecc9e9e6ab41c5ae921"
+      },
+      {
+        "path": "src/menhir/domain/models.py",
+        "blob": "04afc65f7cf58ee22854e77256947a3f908386e7"
+      },
+      {
+        "path": "src/menhir/domain/recall.py",
+        "blob": "979c6d109b19bf896da2ee5d4ba2defa2d428f57"
+      },
+      {
+        "path": "src/menhir/domain/recall_visibility.py",
+        "blob": "3e40bd897bacca0b74995a220ecd7b3e9983bd9f"
+      },
+      {
+        "path": "src/menhir/domain/utils.py",
+        "blob": "3ff139919542d16c642fac248d51ca41ba9f486e"
+      },
+      {
+        "path": "src/menhir/infrastructure/consolidation_queries.py",
+        "blob": "dcca5958884bde40b7de65ad7ab4e36a28107afc"
+      },
+      {
+        "path": "src/menhir/infrastructure/consolidation_queries_core.py",
+        "blob": "667a63f020d3e94096844c9cc75ef3b96091d183"
+      },
+      {
+        "path": "src/menhir/infrastructure/consolidation_queries_decay.py",
+        "blob": "26b787d72c47b06951ca7b98ca7ce26cacbe8ceb"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py",
+        "blob": "ae340a99af780deb7542b1d0936a7772e49f0b13"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py",
+        "blob": "13bbbe01dc5bbbf73c463fc0365bd0b7d76e2cf7"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_decay.py",
+        "blob": "1b21854d80115d0e175a3985a518282516988a34"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_gates.py",
+        "blob": "5bfc88227225914184a145f0b7910bf621242337"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_helpers.py",
+        "blob": "eee2f24575249d196535ccf1fe9e75e71cfa6117"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py",
+        "blob": "1d11640285f70b17ac2d3a619f2bf56f0f89a6ce"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py",
+        "blob": "fedcae20fe10294d6d8524c9861773d8e2dba642"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_session.py",
+        "blob": "7a0ff5a9623aefcda6d286e0a747afbfe1febaa0"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/clock.py",
+        "blob": "b40e55c6b95332df91af59842195d8080cbe8934"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/consolidation.py",
+        "blob": "44c568b131b1551861c38421b3ff4682415b060f"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_consolidation.py",
+        "blob": "b1443eb635913ee2fe8b448d2a973d9f304a073e"
+      },
+      {
+        "path": "src/menhir/infrastructure/saga_timeout.py",
+        "blob": "4e106a4ea397481be0b1f3961c6d2c56f335190f"
+      },
+      {
+        "path": "src/menhir/services/delete_coordinator.py",
+        "blob": "c950f4ae464b21fab51b974c69f791aca508c238"
+      },
+      {
+        "path": "src/menhir/services/lifecycle_conflicts.py",
+        "blob": "66aa99f804f249e5f79020ebe99876a8bca3ce21"
+      },
+      {
+        "path": "src/menhir/services/lifecycle_consolidation.py",
+        "blob": "7e8ad2b1b712d40a7288aead1c3e9506f98f17f0"
+      },
+      {
+        "path": "src/menhir/services/lifecycle_decay.py",
+        "blob": "a6955f8b4fa6d04d89397eaf5f70c743a00a38e6"
+      },
+      {
+        "path": "src/menhir/services/lifecycle_models.py",
+        "blob": "9a7ebed7a47170d652d49209bfc5aa4ad8e5d26e"
+      },
+      {
+        "path": "src/menhir/services/lifecycle_service.py",
+        "blob": "d9577bcb4f715846e706a66ab1a4ec299b557dcd"
+      },
+      {
+        "path": "src/menhir/services/scoring_service.py",
+        "blob": "fb57672be4c82ef1088a1e2f7f04a4cb91f2f300"
+      },
+      {
+        "path": "tests/services/test_lifecycle_skip_guard.py",
+        "blob": "295f4543b68ff59ede6a3bf12af8ceb87c371fb8"
+      },
+      {
+        "path": "tests/test_decay_delete_bridges_live.py",
+        "blob": "0975ad6b9c90070ac3ae8f4c8f93fa8de0a7024a"
+      },
+      {
+        "path": "tests/test_decay_delete_census.py",
+        "blob": "c9d22de6b676b7fcb76db1eb34b62d6b9ca39ac4"
+      },
+      {
+        "path": "tests/test_decay_logic.py",
+        "blob": "f5b380966106985f9f683f176e5ee40d3ac53d70"
+      },
+      {
+        "path": "tests/test_decay_rehydrate_base.py",
+        "blob": "ead54c56eb6a78e42e203ab8c5306b20aef8a027"
+      },
+      {
+        "path": "tests/test_decay_rehydrate_online.py",
+        "blob": "b0d809333a2c868c381ca4d8d187d7f01f3b4272"
+      },
+      {
+        "path": "tests/test_lifecycle_service.py",
+        "blob": "4c34dcd4cdaff81eaa5e53d9298fadeee0d23472"
+      },
+      {
+        "path": "tests/test_memory_type_policy.py",
+        "blob": "fac81ba36fda71b01d1ad1875627cfb88ab5d664"
+      }
+    ],
+    "unit_definition_digest": "2003c1b4b154f2fb1d15d2d5725b941e477c4a92741802a2c29b409b35bbece1",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/domain/__init__.py",
+      "src/menhir/infrastructure/consolidation_queries.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_session.py",
+      "src/menhir/services/delete_coordinator.py",
+      "src/menhir/services/lifecycle_conflicts.py",
+      "src/menhir/services/lifecycle_consolidation.py",
+      "src/menhir/services/lifecycle_decay.py",
+      "src/menhir/services/lifecycle_models.py",
+      "src/menhir/services/lifecycle_service.py",
+      "src/menhir/services/scoring_service.py"
+    ],
+    "configurations": [
+      "Offline source and registration checks on Windows, Python 3.12. No live graph.",
+      "Listed modules are the relevant subset of the combined 82-file run. Overall 1821 passed, 68 deselected, one startup warning."
+    ],
+    "contracts_checked": [
+      "The scheduler reaches apply_decay, which uses type policy and the engine-specific candidate queries.",
+      "Type policy controls compression eligibility. The age calculation defect tracked by #1896 is independent of job registration."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_decay_logic.py tests/test_decay_rehydrate_base.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend effects and deployed configuration were not verified."
+  ],
+  "linked_review_path": null,
+  "unwired_code": []
+}
