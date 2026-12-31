@@ -106,27 +106,27 @@ def mixed_graph(store: Any) -> Iterator[dict[str, str]]:
     }
     store.execute(
         """
-        CREATE (a:Entity {uuid:$a, name:'Apollo Service', entity_kind:'Service', test_tag:$t,
+        CREATE (a:Entity {uuid:$a, name:'Apollo Service', entity_kind:'service', test_tag:$t,
                           namespace:'default', group_id:'default', freshness:'ACTIVE',
                           scope:'PERSISTENT'})
-        CREATE (b:Entity {uuid:$b, name:'beta thing', entity_kind:'Product', test_tag:$t,
+        CREATE (b:Entity {uuid:$b, name:'beta thing', entity_kind:'product', test_tag:$t,
                           namespace:'default', group_id:'default', freshness:'ACTIVE',
                           scope:'PERSISTENT'})
         CREATE (c:Entity {uuid:$c, name:'Zephyr Peer', test_tag:$t, namespace:'default',
                           group_id:'default', freshness:'ACTIVE', scope:'PERSISTENT'})
-        CREATE (r:Entity {uuid:$retired, name:'Retired Row', entity_kind:'Service', test_tag:$t,
+        CREATE (r:Entity {uuid:$retired, name:'Retired Row', entity_kind:'service', test_tag:$t,
                           namespace:'default', group_id:'default', freshness:'ACTIVE',
                           scope:'PERSISTENT', memory_retired:true})
-        CREATE (cd:Entity {uuid:$candidate, name:'Candidate Row', entity_kind:'Service',
+        CREATE (cd:Entity {uuid:$candidate, name:'Candidate Row', entity_kind:'service',
                            test_tag:$t, namespace:'default', group_id:'default',
                            freshness:'ACTIVE', scope:'CANDIDATE'})
         CREATE (st:Entity {uuid:$structural, name:'Structural Row', test_tag:$t,
                            namespace:'default', group_id:'default', freshness:'ACTIVE',
                            scope:'PERSISTENT', structure_role:'file'})
-        CREATE (g:Entity {uuid:$gone, name:'Gone Row', entity_kind:'Service', test_tag:$t,
+        CREATE (g:Entity {uuid:$gone, name:'Gone Row', entity_kind:'service', test_tag:$t,
                           namespace:'default', group_id:'default', freshness:'GONE',
                           scope:'PERSISTENT'})
-        CREATE (o:Entity {uuid:$other, name:'Apollo Service', entity_kind:'Service', test_tag:$t,
+        CREATE (o:Entity {uuid:$other, name:'Apollo Service', entity_kind:'service', test_tag:$t,
                           namespace:$ns, group_id:$ns, freshness:'ACTIVE', scope:'PERSISTENT'})
         CREATE (p:Entity {uuid:$p, name:'Retired Peer', test_tag:$t, namespace:'default',
                           group_id:'default', freshness:'ACTIVE', scope:'PERSISTENT'})
@@ -178,7 +178,7 @@ def test_kind_filter_selects_one_kind_only(store: Any, mixed_graph: dict[str, st
 
     services = _list(store, kind="Service")
     assert _names(services) == ["Apollo Service"]
-    assert all(row["entity_kind"] == "Service" for row in services)
+    assert all(row["entity_kind"] == "service" for row in services)
     products = _list(store, kind="Product")
     assert _names(products) == ["beta thing"]
 
@@ -248,22 +248,22 @@ def case_and_non_ascii_graph(store: Any) -> Iterator[dict[str, str]]:
     }
     store.execute(
         """
-        CREATE (:Entity {uuid:$zoe_lower, name:'zoe', entity_kind:'Person', test_tag:$t,
+        CREATE (:Entity {uuid:$zoe_lower, name:'zoe', entity_kind:'person', test_tag:$t,
                          namespace:'default', group_id:'default', freshness:'ACTIVE',
                          scope:'PERSISTENT'})
-        CREATE (:Entity {uuid:$zoe_upper, name:'Zoe', entity_kind:'Person', test_tag:$t,
+        CREATE (:Entity {uuid:$zoe_upper, name:'Zoe', entity_kind:'person', test_tag:$t,
                          namespace:'default', group_id:'default', freshness:'ACTIVE',
                          scope:'PERSISTENT'})
-        CREATE (:Entity {uuid:$olaf, name:'Ölaf', entity_kind:'Person', test_tag:$t,
+        CREATE (:Entity {uuid:$olaf, name:'Ölaf', entity_kind:'person', test_tag:$t,
                          namespace:'default', group_id:'default', freshness:'ACTIVE',
                          scope:'PERSISTENT'})
-        CREATE (:Entity {uuid:$angstrom, name:'Ångström', entity_kind:'Person', test_tag:$t,
+        CREATE (:Entity {uuid:$angstrom, name:'Ångström', entity_kind:'person', test_tag:$t,
                          namespace:'default', group_id:'default', freshness:'ACTIVE',
                          scope:'PERSISTENT'})
-        CREATE (:Entity {uuid:$zzz, name:'zzz', entity_kind:'Person', test_tag:$t,
+        CREATE (:Entity {uuid:$zzz, name:'zzz', entity_kind:'person', test_tag:$t,
                          namespace:'default', group_id:'default', freshness:'ACTIVE',
                          scope:'PERSISTENT'})
-        CREATE (:Entity {uuid:$aaa, name:'aaa', entity_kind:'Person', test_tag:$t,
+        CREATE (:Entity {uuid:$aaa, name:'aaa', entity_kind:'person', test_tag:$t,
                          namespace:'default', group_id:'default', freshness:'ACTIVE',
                          scope:'PERSISTENT'})
         """,
