@@ -51,7 +51,12 @@ def paris_reason_not_recorded():
     return replaced("paris", "lives in Paris", None, reason=None, invalid_at=MOVE)
 
 
-@pytest.mark.parametrize("paris", [paris_ending, paris_replaced, paris_reason_not_recorded])
+def paris_undated():
+    """Replaced by Rome, with no start date of its own."""
+    return replaced("paris", "lives in Paris", "rome", valid_at=None, invalid_at=MOVE)
+
+
+@pytest.mark.parametrize("paris", [paris_ending, paris_replaced, paris_reason_not_recorded, paris_undated])
 async def test_only_paris_is_current_before_the_move_and_only_rome_after(paris):
     adapter = FakeAdapter(facts=[rome(), paris()])
 

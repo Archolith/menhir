@@ -223,9 +223,9 @@ def _starts_later(row: Mapping[str, Any], *, now: datetime) -> bool:
 def _holds_until_change(
     row: Mapping[str, Any], *, kind: str, invalid_dt: datetime | None, now: datetime
 ) -> bool:
-    """True for a fact already replaced in the store by one that only starts later.
+    """True for a fact already withdrawn in the store whose stated end is still ahead.
 
-    Recall's date rule. It needs no recorded reason: ``ended_by_*`` is off by default and never
+    Recall's date rule, unless the fact is recorded as ending by itself. It needs no recorded reason: ``ended_by_*`` is off by default and never
     written on FalkorDB. A fact with no readable start also holds when its replacement is proven.
     """
     if holds_until_change(row, RecallTemporalContext.capture(now=now)):
@@ -308,8 +308,8 @@ def classify_facts(
 ) -> tuple[list[Fact], list[Fact], list[PastFact]]:
     """Split fact rows into current, upcoming (soonest first) and past facts (newest first).
 
-    A fact is upcoming when its stated start is after ``now``. A fact replaced by one that
-    starts later stays current until that change.
+    A fact is upcoming when its stated start is after ``now``. A withdrawn fact whose
+    end is still ahead stays current until then (``_holds_until_change``).
 
     ``visible_by_uuid`` maps edge uuid to row for every visible edge (the rows
     read plus replacing edges fetched by uuid). ``tier_of`` decides each row's
