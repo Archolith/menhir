@@ -25,17 +25,17 @@ CANARY = "canary_leak!"
 
 ID_KEYS = (
     "subject_uuid", "episode_uuid", "source_key", "assertion_id", "view_uuid", "uuid",
-    "candidate_uuid", "original_uuid", "new_uuid", "absorbed_uuid", "split_op_id",
+    "original_uuid", "new_uuid", "absorbed_uuid", "split_op_id",
     "merge_op_id", "unmerge_op_id",
 )
 
 ID_LIST_KEYS = (
-    "assertion_ids", "malformed_assertion_ids", "candidate_uuids", "row_candidate_uuids",
-    "suppressed", "rebuilt_uuids", "stale_by",
+    "assertion_ids", "malformed_assertion_ids",
+    "rebuilt_uuids", "stale_by",
 )
 
 INT_KEYS = (
-    "k", "episodes", "kept", "dropped", "candidates", "rows", "row_count",
+    "k", "episodes", "kept", "dropped",
     "rebound", "stranded", "restored", "retired_absorbed", "retired_history",
     "written", "retired", "abstained", "expired", "stale_skipped", "entry_count",
     "payload_entry_count", "omitted_entry_count", "observations_added",
@@ -107,7 +107,6 @@ def _valid_payload() -> dict[str, object]:
         "kind": "as_of",
         "stage": "authority",
         "intent": "comparison",
-        "gate": "uniqueness",
         "reason": "ambiguous_anchor",
         "query_ref": "sha256:0123456789ab len=42",
         "source": "counting-lane_1",
@@ -161,7 +160,6 @@ def test_hostile_values_never_leak_canary():
         "kind": CANARY,
         "stage": CANARY,
         "intent": CANARY,
-        "gate": CANARY,
         "reason": CANARY,
         "query_ref": CANARY,
         "source": CANARY,
@@ -345,18 +343,6 @@ def test_literal_drop_reasons_from_services_are_allowed():
     assert reasons <= DROP_REASONS
 
 
-def test_every_gate_the_suppression_planner_names_is_kept():
-    domain = Path(__file__).resolve().parents[1] / "src" / "menhir" / "domain"
-    pattern = re.compile(
-        r'(?:\b_advisory\(|AuthorityOutcome\.(?:ADVISORY|SUPPRESS),)\s*"([a-z_]+)"')
-    gates: set[str] = set()
-    for name in ("scalar_view_authority.py", "scalar_view_suppression.py"):
-        gates.update(pattern.findall((domain / name).read_text(encoding="utf-8")))
-    assert {"candidate", "pass", "slot"} <= gates
-    for gate in sorted(gates):
-        assert filter_audit_details({"gate": gate}) == {"gate": gate}
-
-
 def test_consolidation_writer_calls_the_filter(monkeypatch, tmp_path: Path):
     store = McpTelemetryStore(tmp_path / "audit.db")
     monkeypatch.setattr(
@@ -395,8 +381,8 @@ def test_recall_writer_calls_the_filter(monkeypatch, tmp_path: Path):
     RECALL.set_enabled(True)
     try:
         RECALL.audit(
-            "gate", "suppress", corr_id="corr-filter",
-            details={"mystery_key": "canaryfree942 text here", "candidate_uuid": "c-1"},
+            "authority_annotation", "leads", corr_id="corr-filter",
+            details={"mystery_key": "canaryfree942 text here", "view_uuid": "v-1"},
         )
     finally:
         RECALL.set_enabled(enabled_before)
@@ -405,6 +391,6 @@ def test_recall_writer_calls_the_filter(monkeypatch, tmp_path: Path):
     rows = RECALL.read("corr-filter", store=store)
     assert rows
     stored = json.dumps(rows)
-    assert "c-1" in stored
+    assert "v-1" in stored
     assert "canaryfree942" not in stored
     assert "mystery_key" not in stored

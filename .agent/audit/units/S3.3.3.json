@@ -13,7 +13,7 @@
     "src/menhir/services/recall_support_frontier.py",
     "src/menhir/services/recall_policies.py",
     "src/menhir/services/recall_pipeline_run.py",
-    "src/menhir/domain/scalar_view_suppression.py",
+    "src/menhir/domain/scalar_view_authority.py",
     "src/menhir/domain/temporal_intent.py",
     "src/menhir/domain/git_staleness.py",
     "src/menhir/domain/structure_temporal.py"

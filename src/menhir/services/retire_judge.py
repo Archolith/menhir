@@ -101,15 +101,15 @@ def _replaced_value_rows(backend: GraphBackend, namespace: str, texts: dict[str,
     """The provenance rows whose memory says nothing but a value that has since been replaced.
 
     A row only shows that the memory and the old value share a source, and one message can mention
-    many things. There is no question here, hence the empty one. This only nominates: "user won 3
-    trophies" stays true when the count is 5, and the judge, who reads the memory, tells that apart.
+    many things. This only nominates: "user won 3 trophies" stays true when the count is 5, and the
+    judge, who reads the memory, tells that apart.
     Every message mentions the user, so the node that stands for them is left out.
     """
     own = {self_uuid_for_namespace(namespace), inferred_self_uuid_for_namespace(namespace)}
     texts = {uuid: text for uuid, text in texts.items() if uuid not in own}
     rows = backend.suppressible_provenance(namespace=namespace, candidate_uuids=list(texts))
     return [
-        row for row in mark_replaced_value_rows("", rows, texts)
+        row for row in mark_replaced_value_rows(rows, texts)
         if row["is_replaced_value_memory"] and _was_replaced(row)
     ]
 

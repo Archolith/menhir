@@ -1,4 +1,4 @@
-"""Facet pass, frontier application/metadata, and authority suppression planning.
+"""Facet pass and frontier application/metadata.
 
 Part of RecallSupportMixin; composed by menhir.services.recall_support.
 """
@@ -430,81 +430,3 @@ class RecallFrontierMixin:
 
         if warden_status is not None and expected - seen:
             warden_status.add_gap("provenance_missing_rows")
-
-    async def _plan_view_authority_suppression(
-        self, query: str, namespace: str, candidate_inputs: list[dict[str, object]]
-    ) -> frozenset[str]:
-        """Provenance-linked current-state View suppression (Step 7). Recall does not call it while
-        `HIDE_REPLACED_MEMORIES` is off.
-
-        Returns the candidate uuids a current scalar_state View is authorised to suppress: empty
-        unless an EXPLICIT current-state query has provenance-linked stale predecessors that pass all
-        six authority gates. The candidate uuids passed here are RECALL candidate `:Entity` semantic-
-        memory nodes; `suppressible_provenance` bridges each to the typed-assertion log via its shared
-        source, the episode that MENTIONS it or the user turn that episode was projected from, and
-        returns suppression in that SAME entity space. A shared source does not show that
-        a candidate is about the slot, so its own text is checked too, and the question's subject is
-        resolved from the question (#568, #1253). Read-only; never mutates the graph."""
-        from menhir.domain.scalar_view_authority import QueryIntent
-        from menhir.domain.scalar_view_suppression import (
-            authority_query_intent,
-            plan_view_suppression,
-        )
-        from menhir.infrastructure.audit_trail import RECALL as _audit
-        from menhir.services.recall_pipeline_core import _inferred_self_on
-        from menhir.services.replaced_value_match import mark_replaced_value_rows, resolve_query_subjects
-
-        # Audit every decision point so a replay can tell WHY suppression did or did not fire:
-        # non-current intent vs no suppressible provenance surfaced (a "nothing to suppress" quirk)
-        # vs a gate that advisory'd on a surfaced row (a real gap). Behavior-neutral, toggle-gated.
-        _audit.begin()
-        uuids = [str(c["uuid"]) for c in candidate_inputs]
-        intent = authority_query_intent(query)
-        _audit.audit("intent", intent.value, namespace=namespace,
-                     details={"query_ref": query_ref(query), "candidates": len(uuids), "candidate_uuids": uuids})
-        if intent is not QueryIntent.CURRENT_STATE:
-            _audit.audit("skip", "not_current_state", namespace=namespace)
-            return frozenset()
-        backend = getattr(self.graph_adapter, "backend", None)
-        if backend is None:
-            _audit.audit("skip", "no_neo4j", namespace=namespace)
-            return frozenset()
-        rows = await asyncio.to_thread(
-            backend.suppressible_provenance,
-            namespace=namespace, candidate_uuids=uuids
-        )
-        _audit.audit("provenance", "fetched", namespace=namespace,
-                     details={"row_count": len(rows),
-                              "row_candidate_uuids": [str(r.get("candidate_uuid")) for r in rows]})
-        if not rows:
-            # No surfaced candidate is the source episode of a superseded predecessor for a current
-            # View -> nothing suppressible was surfaced (the "quirk" branch, not a gate failure).
-            _audit.audit("result", "nothing_suppressible", namespace=namespace,
-                         details={"candidates": len(uuids)})
-            return frozenset()
-        texts = {
-            str(c["uuid"]): " ".join(str(c[key]) for key in ("name", "content") if c.get(key))
-            for c in candidate_inputs
-        }
-        displays = {str(r.get("subject_uuid")): str(r.get("subject_display") or "") for r in rows}
-        rows = await asyncio.to_thread(mark_replaced_value_rows, query, rows, texts)
-        plan = plan_view_suppression(
-            query, rows, uuids,
-            query_subjects=resolve_query_subjects(
-                query, namespace, displays, inferred_self=_inferred_self_on(self)),
-        )
-        # Per-row gate verdict: an advisory here on a surfaced row is where a real gap would show.
-        for d in plan.decisions:
-            _audit.audit("gate", d.outcome, namespace=namespace,
-                         details={"candidate_uuid": d.candidate_uuid, "gate": d.gate})
-        _audit.audit("result", "suppressed" if plan.any_suppressed else "no_suppression",
-                     namespace=namespace,
-                     details={"suppressed": sorted(plan.suppressed_uuids), "rows": len(rows)})
-        if plan.any_suppressed:
-            logger.info(
-                "View authority suppressed %d candidate(s) for current-state query=%s: %s",
-                len(plan.suppressed_uuids),
-                query_ref(query),
-                sorted(plan.suppressed_uuids),
-            )
-        return plan.suppressed_uuids

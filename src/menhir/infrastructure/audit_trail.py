@@ -138,7 +138,6 @@ class AuditChannel:
 # -- channel registry -------------------------------------------------------------------------
 # One singleton per auditable domain. Add channels here as more of the system becomes auditable.
 
-#: Recall-side decisions: the authority verdicts added to a result, and the Step 7 suppression decisions
-#: when HIDE_REPLACED_MEMORIES is on (off now). Toggle: MENHIR_PERSONAL_MEMORY_RECALL_AUDIT_ENABLED.
+#: Recall-side decisions: the authority verdicts added to a result. Toggle: MENHIR_PERSONAL_MEMORY_RECALL_AUDIT_ENABLED.
 RECALL = AuditChannel("recall_audit", "MENHIR_PERSONAL_MEMORY_RECALL_AUDIT_ENABLED", corr_prefix="rq")
 

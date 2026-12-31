@@ -1,12 +1,11 @@
-"""Live proof that Step-7 View suppression joins the RECALL-CANDIDATE uuid space.
+"""Live proof that the replaced-value provenance lookup joins the RECALL-CANDIDATE uuid space.
 
 Regression for the Step 7c uuid-space defect (plan menhir-scalar-view-enablement-sequence.md).
-`_plan_view_authority_suppression` passes RECALL candidate uuids -- `:Entity` semantic-memory nodes
-recall surfaced -- into `suppressible_provenance`. The original query matched them against
-`TypedAssertion.episode_uuid` (an `:Episodic` uuid): a DISJOINT space, so `... IN $uuids` returned
-zero rows on every current-state query and the six-gate authority decision never ran. The fix bridges
-the candidate `:Entity` to the typed-assertion log through the shared source episode
-`(:Episodic)-[:MENTIONS]->(:Entity)` and returns the ENTITY uuid, so suppression stays in recall's
+`suppressible_provenance` takes RECALL candidate uuids -- `:Entity` semantic-memory nodes recall
+surfaced. The original query matched them against `TypedAssertion.episode_uuid` (an `:Episodic`
+uuid): a DISJOINT space, so `... IN $uuids` returned zero rows. The fix bridges the candidate
+`:Entity` to the typed-assertion log through the shared source episode
+`(:Episodic)-[:MENTIONS]->(:Entity)` and returns the ENTITY uuid, so the rows stay in recall's
 candidate space.
 
 The offline suite cannot catch this: its FakeNeo4j routes cypher by substring and never interprets
@@ -24,8 +23,6 @@ import uuid as uuidlib
 
 import pytest
 
-from menhir.domain.scalar_view_authority import QueryIntent
-from menhir.domain.scalar_view_suppression import plan_view_suppression
 from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
 from menhir.services.replaced_value_match import mark_replaced_value_rows
 
@@ -58,9 +55,11 @@ CREATE (v:Entity {view_kind:'scalar_state', view_subject_uuid:$subj, group_id:$n
 """
 
 
-def _plan(query, rows, ids):
+def _marked(rows, ids):
+    """The candidates whose own text says nothing but the replaced value."""
     texts = {ids["stale_mem"]: "user owns 20 rare coins", ids["curr_mem"]: "user owns 37 rare coins"}
-    return plan_view_suppression(query, mark_replaced_value_rows(query, rows, texts), set(texts))
+    return {row["candidate_uuid"] for row in mark_replaced_value_rows(rows, texts)
+            if row["is_replaced_value_memory"]}
 
 
 @pytest.fixture
@@ -109,28 +108,14 @@ def test_episode_uuid_space_no_longer_matches(seeded):
 
 
 @pytest.mark.online
-def test_end_to_end_current_state_query_suppresses_stale_candidate(seeded):
-    # Full path repo -> planner: a current-state query suppresses the STALE candidate entity and
-    # leaves the current one (same-value / not-strictly-older -> gate drops it), proving the six-gate
-    # decision now actually RUNS (it never fired under the disjoint-uuid defect).
+def test_end_to_end_stale_candidate_is_marked_and_current_one_is_not(seeded):
+    # Full path repo -> marking: the STALE candidate entity is marked as the memory of the replaced
+    # value and the current one is not.
     repo, ids = seeded
     rows = TypedAssertionRepository(repo).suppressible_provenance(
         namespace=ids["ns"], candidate_uuids=[ids["stale_mem"], ids["curr_mem"]]
     )
-    plan = _plan("How many rare coins do I own right now?", rows, ids)
-    assert plan.intent is QueryIntent.CURRENT_STATE
-    assert plan.suppressed_uuids == frozenset({ids["stale_mem"]}), plan.decisions
-
-
-@pytest.mark.online
-def test_historical_query_suppresses_nothing(seeded):
-    # The authority gate stays advisory for a non-current query even with the same provenance rows.
-    repo, ids = seeded
-    rows = TypedAssertionRepository(repo).suppressible_provenance(
-        namespace=ids["ns"], candidate_uuids=[ids["stale_mem"], ids["curr_mem"]]
-    )
-    plan = _plan("How many rare coins did I used to own?", rows, ids)
-    assert plan.intent is QueryIntent.PREVIOUS_VALUE and not plan.any_suppressed
+    assert _marked(rows, ids) == {ids["stale_mem"]}
 
 
 @pytest.mark.parametrize("namespace", ["default", "", "team"])
@@ -160,6 +145,5 @@ def test_mixed_default_spellings_suppress_only_stale_memory(test_neo4j_repo, leg
     repo = TypedAssertionRepository(test_neo4j_repo)
     for namespace in ("default", ""):
         rows = repo.suppressible_provenance(namespace=namespace, candidate_uuids=candidates)
-        plan = _plan("How many rare coins do I own right now?", rows, ids)
-        assert plan.suppressed_uuids == {ids["stale_mem"]}
+        assert _marked(rows, ids) == {ids["stale_mem"]}
     assert repo.suppressible_provenance(namespace="other", candidate_uuids=candidates) == []

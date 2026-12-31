@@ -11,7 +11,7 @@ from menhir.domain.recall import ScoredMemory
 from menhir.domain.retrieval_tuning import RetrievalScoreKind, RetrievalTuningConfig
 from menhir.domain.retrieval_trace_models import RelevanceBreakdown
 from menhir.domain.scalar_view_authority import QueryIntent
-from menhir.domain.scalar_view_suppression import authority_query_intent
+from menhir.domain.scalar_view_authority import authority_query_intent
 from menhir.domain.temporal import TemporalQuery
 from menhir.domain.temporal_intent import classify_temporal_intent
 from menhir.services.oracle_executor import OracleExecutor

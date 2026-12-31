@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from menhir.domain.scalar_view_authority import QueryIntent
-from menhir.domain.scalar_view_suppression import authority_query_intent
+from menhir.domain.scalar_view_authority import authority_query_intent
 from tests.test_recall_service import (
     _build_recall_service,
     _one_observation_hit,

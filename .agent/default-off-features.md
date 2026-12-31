@@ -41,7 +41,6 @@ than experiments and are not listed.
 | Verifier sync | `verifier_sync_enabled` / `MENHIR_VERIFIER_SYNC_ENABLED` | opt-in; see "Warden profiles" below | — |
 | Consolidation audit | `personal_memory_consolidation_audit_enabled` / `MENHIR_PERSONAL_MEMORY_CONSOLIDATION_AUDIT_ENABLED` | opt-in diagnostics | — |
 | Recall audit | `personal_memory_recall_audit_enabled` / `MENHIR_PERSONAL_MEMORY_RECALL_AUDIT_ENABLED` | opt-in diagnostics | — |
-| Hiding a memory whose value was replaced, on a "now" question | `HIDE_REPLACED_MEMORIES` in `src/menhir/domain/scalar_view_suppression.py` (a constant, no env) | off since 2026-12-24 by owner decision, which reverses the default kept in #568; kept until a reader test decides whether to delete it | #1672 |
 | Automatic deletion (TTL sweep, decay, orphan episodes) | `auto_delete_mode` / `MENHIR_AUTO_DELETE_MODE` | `off`; `propose` records `delete_proposal` rows; `on` deletes | — |
 
 ## Unwired features
@@ -246,7 +245,7 @@ Not yet measured (non-blocking, #345): AMA stale-before-current and answer-level
 
 ### Graduated to default-on 2026-10-23: scalar View authority (inert until the scalar lane is on)
 
-Hiding an older fact, the part described below as "may suppress", was turned off on 2026-12-24 (#1672). A View still leads or advises.
+Hiding an older fact, the part described below as "may suppress", was turned off on 2026-12-24 and deleted on 2026-12-31 (#1672, ADR 0025). A View still leads or advises.
 
 | Feature | Flag / env | Gate location | Evidence | Source plan |
 |---|---|---|---|---|
