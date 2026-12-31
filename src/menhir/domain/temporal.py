@@ -24,7 +24,7 @@ Pure functions over ISO-8601 timestamps; no graph access.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timezone
 from enum import Enum
 from typing import Any
@@ -189,6 +189,25 @@ def temporal_fact_metadata(metadata: Mapping[str, Any]) -> FactTemporal:
     return FactTemporal(_read("valid_at"), _read("invalid_at"), _read("created_at"), expired)
 
 
+def holds_until_change(row: Mapping[str, Any], context: RecallTemporalContext) -> bool:
+    """True for a fact edge withdrawn only because a replacement that starts later is known.
+
+    Graphiti sets ``expired_at`` when it learns of a replacement, even one dated ahead, and ends
+    the old fact at that date, so the old fact is still true until its ``invalid_at``. For fact
+    edges only: a node's ``expired_at`` is a real withdrawal.
+    """
+    if not row.get("expired_at") or row.get("ended_by_reason") == "own_end":
+        return False
+    start, end = _parse(row.get("valid_at")), _parse(row.get("invalid_at"))
+    return start is not None and end is not None and start < end and end > max(context.pivot, context.now)
+
+
+def fact_edge_temporal(row: Mapping[str, Any], context: RecallTemporalContext) -> FactTemporal:
+    """The stamps of a fact edge, without the withdrawal while the fact still holds."""
+    stamps = temporal_fact_metadata(row)
+    return replace(stamps, expired_at=None) if holds_until_change(row, context) else stamps
+
+
 def _bound(value: str | None) -> datetime | None:
     if value is None or isinstance(value, str) and not value.strip():
         return None
@@ -331,8 +350,20 @@ def format_temporal_provenance(
     return f"{label} [{role.value}]"
 
 
+def _edges_held_until_change(
+    fact_temporal: Mapping[str, Any], context: RecallTemporalContext | None,
+) -> list[Mapping[str, Any]]:
+    """The expired edges in ``ends_later`` that are still true. The query only narrows by day."""
+    ctx = context or RecallTemporalContext.capture()
+    return [
+        edge for edge in fact_temporal.get("ends_later") or ()
+        if holds_until_change({**edge, "expired_at": True}, ctx)
+    ]
+
+
 def derive_edge_temporal_projection(
     fact_temporal: Mapping[str, Any] | None, *, include_replaced: bool = False,
+    context: RecallTemporalContext | None = None,
 ) -> dict[str, Any]:
     """Conservatively project tenant-scoped RELATES_TO edge temporal state onto an :Entity (#579).
 
@@ -346,6 +377,7 @@ def derive_edge_temporal_projection(
         so ``QueryContext.as_of_time`` never falsely rejects an entity with an open-bounded edge.
       - ``include_replaced`` (a past world-time date): when active and replaced edges are mixed, the
         same rule reads every edge, because a replaced fact may be the one that held on that date.
+      - An edge replaced by one that starts later (``ends_later``) is active until that change.
     """
     if not fact_temporal:
         return {}
@@ -357,6 +389,8 @@ def derive_edge_temporal_projection(
         return {}  # malformed counts: fall back to node timestamps (S3.3.3/F07)
     if total <= 0:
         return {}
+    held = _edges_held_until_change(fact_temporal, context)
+    active, expired = active + len(held), expired - len(held)
     if active == 0 and expired > 0:
         return {"all_facts_expired": True}
     if active <= 0:
@@ -364,8 +398,10 @@ def derive_edge_temporal_projection(
 
     all_edges = include_replaced and expired > 0
     prefix, needed = ("all_", total) if all_edges else ("", active)
+    extra = [] if all_edges else held
     projected: dict[str, Any] = {}
     valid_raws = [str(v) for v in (fact_temporal.get(f"{prefix}valid_ats") or ()) if v]
+    valid_raws += [str(edge["valid_at"]) for edge in extra]
     if len(valid_raws) == needed:
         parsed_valid: list[tuple[datetime, str]] = []
         for raw in valid_raws:
@@ -378,6 +414,7 @@ def derive_edge_temporal_projection(
             projected["valid_at"] = min(parsed_valid, key=lambda pair: (pair[0], pair[1]))[1]
 
     invalid_raws = [str(v) for v in (fact_temporal.get(f"{prefix}invalid_ats") or ()) if v]
+    invalid_raws += [str(edge["invalid_at"]) for edge in extra]
     if len(invalid_raws) == needed:
         parsed_invalid: list[tuple[datetime, str]] = []
         for raw in invalid_raws:

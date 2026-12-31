@@ -476,6 +476,8 @@ FACT_TEMPORAL_FIELDS = (
     "toString(r.invalid_at) AS invalid_at",
     "toString(r.created_at) AS created_at",
     "toString(r.expired_at) AS expired_at",
+    # Why the fact was ended; absent on older facts and on FalkorDB.
+    "r['ended_by_reason'] AS ended_by_reason",
     # Statement time (the episode's reference time); read by the fact-said-time knob.
     "toString(r.reference_time) AS said_at",
     # The episodes that stated the fact; recall labels a value they gave that has changed since.

@@ -1656,6 +1656,7 @@ async def _run_recall(
             provenance_ids, metadata_by_uuid, warden_status=guard_status, namespace=namespace,
             include_current_edge_projection=temporal.world_only or temporal.cutoff is None or temporal.cutoff >= temporal.now,
             include_replaced_edges=temporal.world_only and temporal.cutoff is not None and temporal.cutoff < temporal.now,
+            temporal=temporal,
         )
         _t_phases["frontier_metadata"] = int((perf_counter() - _t) * 1000)
         # Propagate :WorkArtifact-projected lifecycle fields (#579) onto CandidateData so

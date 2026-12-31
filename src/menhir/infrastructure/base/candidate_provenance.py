@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 from menhir.domain.namespace import (
     TenancyScheme,
     same_memory_scope_cypher,
@@ -11,6 +13,15 @@ from menhir.domain.retirement_marker import stored_memory_retired_cypher
 from menhir.infrastructure.base.graph_reads import entity_not_withheld_cypher, entity_read_fence_cypher
 from menhir.infrastructure.cypher_dialect import CypherDialect
 from menhir.infrastructure.erasure_fence_cypher import ERASURE_MARKER_LABEL
+
+
+def ends_later_from_day() -> str:
+    """The earliest day a fact that still holds can end on, as ``YYYY-MM-DD``.
+
+    A coarse filter for the query. One day early, so a stored UTC offset cannot hide a fact;
+    ``holds_until_change`` makes the exact comparison.
+    """
+    return (datetime.now(timezone.utc) - timedelta(days=1)).date().isoformat()
 
 
 def _episode_contributor_cypher(var: str) -> str:
