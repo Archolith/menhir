@@ -83,6 +83,9 @@ namespace delete and unmerge do not depend on either switch.
   operator before it finished (some text may remain), never started, or unknown.
   A memory still PENDING or ENRICHING is kept as FAILED with its content removed. It
   accepts memory, entity, TurnEvidence and typed-assertion ids.
+  Approving a structured suggestion (a candidate that states a value) stores copies of its words as
+  evidence. Erasing the suggestion or any of those copies removes the suggestion and all of them,
+  and the erased suggestion cannot be approved again.
   Entities and facts derived from the memory are handled by provenance (#423): one only the erased
   memory supports is deleted; one other memories also support keeps them, but its summary and fact
   text are blanked and it is flagged for re-derivation from the remaining sources. An entity that

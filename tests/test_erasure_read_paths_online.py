@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 
 from menhir.core.runtime import start_runtime, stop_runtime
+from menhir.mcp.tools.ingest.delete_memory import DeleteMemoryTool
 from tests._erasure_read_paths import (
     A_CANARIES,
     A_WAKE,
@@ -19,6 +20,8 @@ from tests._erasure_read_paths import (
     CANARY_A_RAW,
     CANARY_A_TYPED,
     CANARY_B,
+    CANARY_SUGGESTED,
+    SUGGESTED_VALUE,
     WAKE_ATTRIBUTE,
     RuntimeHarness,
     build_script,
@@ -28,8 +31,13 @@ from tests._erasure_read_paths import (
     namespace_facts,
     settle_recall,
 )
-from tests._erasure_read_paths_erase import run_erase_test
+from tests._erasure_read_paths_erase import Leak, _scan, run_erase_test
 from tests._erasure_read_paths_readers import flag_holder
+from tests._erasure_read_paths_suggestion import (
+    SUGGESTION_READERS,
+    approve_suggestion,
+    review_reply,
+)
 from tests._erasure_read_paths_tables import NOT_APPLICABLE, READER_TABLES, error_lines
 from tests._erasure_read_paths_writers import (
     WriteIds,
@@ -246,3 +254,49 @@ async def test_erase_removes_memory_from_every_read_path(
         f"{stage} | {reader} | {canary} | {context}"
         for stage, reader, canary, context in leaks
     )
+
+
+def _returning(replies: dict[str, str], text: str) -> set[str]:
+    return {key for key, reply in replies.items() if text in reply.lower()}
+
+
+@pytest.mark.timeout(180)
+@pytest.mark.parametrize("form", ["entity", "mention"])
+async def test_erase_removes_an_approved_suggestion_from_every_read_path(
+    erasure_runtime: RuntimeHarness, tmp_path: Path, form: str
+) -> None:
+    """Erasing the evidence of an approved suggestion leaves nothing of it to read (#1974)."""
+    harness = replace(erasure_runtime, holder_conflict=False)
+    repo = harness.ctx.built.neo4j
+    marks = (CANARY_SUGGESTED, str(SUGGESTED_VALUE))
+    ids = await write_all(harness)
+    suggestion = await approve_suggestion(harness, ids, form)
+    views = [str(row["view"]) for row in scalar_state_views(harness.ctx, ids.holder_uuid)]
+    assert views, "the approval built no View"
+    ids = replace(ids, view_uuids=(*ids.view_uuids, *views))
+
+    before = await sweep(harness, ids, "before")
+    for mark in marks:
+        assert SUGGESTION_READERS[form] <= _returning(before, mark), (
+            mark, sorted(_returning(before, mark))
+        )
+    stored: list[Leak] = []
+    _scan("before", repo, tmp_path, stored, marks)
+    assert any(".candidate_structured" in reader for _s, reader, _c, _x in stored), stored
+
+    reply = await DeleteMemoryTool().endpoint(
+        node_uuid=suggestion.evidence, namespace=harness.namespace
+    )
+
+    leaks: list[Leak] = []
+    _scan("scan", repo, tmp_path, leaks, marks)
+    after = await sweep(harness, ids, "after")
+    after["delete_memory"] = reply
+    after["review_candidate"] = await review_reply(harness, suggestion.candidate)
+    for mark in marks:
+        leaks += [("after", key, mark, after[key][:300]) for key in sorted(_returning(after, mark))]
+    _scan("scan_after_reads", repo, tmp_path, leaks, marks)
+    assert not leaks, "\n".join(" | ".join(leak) for leak in leaks)
+    # The other memories of the same entity are still there.
+    for canary in (CANARY_A_RAW, CANARY_B):
+        assert canary in after["mcp:recall_memories"].lower()

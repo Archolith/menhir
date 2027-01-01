@@ -26,6 +26,7 @@ from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.conflict.list_conflicts import ListConflictsTool
 from menhir.mcp.tools.ingest.delete_memories import DeleteMemoriesTool
 from menhir.mcp.tools.ingest.flag_memory import FlagMemoryTool
+from menhir.mcp.tools.ingest.list_candidates import ListCandidatesTool
 from menhir.mcp.tools.ops.erase_status import EraseStatusTool
 from menhir.mcp.tools.ops.get_enrichment_status import GetEnrichmentStatusTool
 from menhir.mcp.tools.ops.get_episode_trace import GetEpisodeTraceTool
@@ -253,6 +254,10 @@ async def _list_artifact_questions(harness: RuntimeHarness, ids: WriteIds) -> st
     )
 
 
+async def _list_candidates(harness: RuntimeHarness, ids: WriteIds) -> str:
+    return await ListCandidatesTool().endpoint(namespace=harness.namespace, limit=100)
+
+
 async def _delete_memories_preview(harness: RuntimeHarness, ids: WriteIds) -> str:
     return await DeleteMemoriesTool().endpoint(
         node_uuids=[ids.episode_a, ids.twin_a, ids.episode_b, ids.holder_uuid],
@@ -297,6 +302,7 @@ MCP_READERS: dict[str, Reader] = {
     "list_todos": _list_todos,
     "list_artifacts": _list_artifacts,
     "list_artifact_questions": _list_artifact_questions,
+    "list_candidates": _list_candidates,
     "delete_memories": _delete_memories_preview,
     "erase_status": _erase_status,
 }
@@ -319,6 +325,10 @@ NOT_APPLICABLE: dict[str, str] = {
     "list_todos": "Lists todos; this setup writes none.",
     "list_artifacts": "Lists work artifacts; this setup writes none.",
     "list_artifact_questions": "Lists questions of work artifacts; this setup writes none.",
+    "list_candidates": (
+        "Lists suggestions awaiting review; this setup leaves none. The approved-suggestion "
+        "case reads it while one is waiting."
+    ),
     "delete_memories": "The preview names ids and namespaces, never memory text.",
     "erase_status": "Reports an erase by id, state and counts; there is none before the erase.",
 }
