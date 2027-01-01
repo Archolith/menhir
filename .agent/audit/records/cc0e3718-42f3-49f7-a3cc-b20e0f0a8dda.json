@@ -1,0 +1,296 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "e128b26abe53e88f229f473ac199c3ec67600ace",
+        "path": "src/menhir/api/routes_recall.py"
+      },
+      {
+        "blob": "96ebf26ebab691616420f418cc31c0cf100f1c0b",
+        "path": "src/menhir/config/settings_model.py"
+      },
+      {
+        "blob": "5a785cd9a24584af440da59642b406ce705eadf8",
+        "path": "src/menhir/domain/query_privacy.py"
+      },
+      {
+        "blob": "fe6625e314d713765a5654846e105b61e01f03e9",
+        "path": "src/menhir/domain/secret_scrub.py"
+      },
+      {
+        "blob": "4747713e1e785c88ae6079f94ea6ad32b1235f04",
+        "path": "src/menhir/infrastructure/telemetry/async_writer.py"
+      },
+      {
+        "blob": "564ab1927a5f44fe5b2dc2b7e3925b386becc3c3",
+        "path": "src/menhir/infrastructure/telemetry/erasure_inventory.py"
+      },
+      {
+        "blob": "06048953141a2f4d9b61cd88749288189a7d4400",
+        "path": "src/menhir/infrastructure/telemetry/erasure_purge.py"
+      },
+      {
+        "blob": "c8d6842a475b029b5aa5bcaced9f180ca2104053",
+        "path": "src/menhir/infrastructure/telemetry/lifecycle_store_stats.py"
+      },
+      {
+        "blob": "db653bb9c23953e044140bd37fe3f4f1c3049705",
+        "path": "src/menhir/infrastructure/telemetry/recall_store.py"
+      },
+      {
+        "blob": "f6dc0c45e76273463ab281f56e631b91207cc416",
+        "path": "src/menhir/infrastructure/telemetry/recall_store_query_log.py"
+      },
+      {
+        "blob": "364a13fc630d47eccd5ad781a271b705fd656758",
+        "path": "src/menhir/infrastructure/telemetry/schema_migrations.py"
+      },
+      {
+        "blob": "e32a622640f579a70fdc00d1b036cb7c8e09094c",
+        "path": "src/menhir/infrastructure/telemetry/store.py"
+      },
+      {
+        "blob": "a9becb61bd6c682d8edffaf2e966225941368f2f",
+        "path": "src/menhir/infrastructure/unmatched_history.py"
+      },
+      {
+        "blob": "88e3861449f29558d6373ca3ac16f6162c3844b8",
+        "path": "src/menhir/mcp/contracts_tool.py"
+      },
+      {
+        "blob": "44e0096c6d199dd0eb92ddb09fe22b07bae16e16",
+        "path": "src/menhir/mcp/recall_query_log.py"
+      },
+      {
+        "blob": "87ca7b5d6be9522baebc2dc5930e592573acc4d6",
+        "path": "src/menhir/mcp/service_access.py"
+      },
+      {
+        "blob": "55767179c09ee59667f9fb1571f39275a7b79af9",
+        "path": "src/menhir/mcp/telemetry/__init__.py"
+      },
+      {
+        "blob": "02238ecf4027f1acd0629dadc550c2683fc8199f",
+        "path": "src/menhir/mcp/tools/recall/build_context.py"
+      },
+      {
+        "blob": "e2b7ca4af68b0ec7803933d05dc358034906c77f",
+        "path": "src/menhir/services/erasure_coordinator.py"
+      },
+      {
+        "blob": "87678b43f6f121a7df5157dfda49ef68a4940690",
+        "path": "src/menhir/services/maintenance_scheduler.py"
+      },
+      {
+        "blob": "aab57d609e383e80d59c4838062d2fd7bb502167",
+        "path": "tests/test_context_builder.py"
+      },
+      {
+        "blob": "56760695f37f2f170cce1fee2c4efc3e0921bb98",
+        "path": "tests/test_recall_query_log.py"
+      },
+      {
+        "blob": "3df84bbb06ca7b3014ff390ec338b201bde98543",
+        "path": "tests/test_recall_query_log_ownership.py"
+      },
+      {
+        "blob": "8e03e6203395b852a50c9d5cdedce5a554f0104d",
+        "path": "tests/test_recall_rating_removed.py"
+      },
+      {
+        "blob": "ff9ca413ce23df15d7bb4949375dba628d9d6931",
+        "path": "tests/test_sidecar_inventory_coverage.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/telemetry/recall_store.py",
+      "src/menhir/infrastructure/telemetry/store.py",
+      "src/menhir/mcp/contracts_tool.py",
+      "src/menhir/mcp/tools/recall/build_context.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_context_builder.py tests/test_recall_query_log.py tests/test_recall_query_log_ownership.py tests/test_recall_rating_removed.py tests/test_sidecar_inventory_coverage.py [134 passed]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "5d5496cb77238e7da357864bfac2cf5eb59dc45cc201893e68706be733efb7e8"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A13",
+      "finding_id": "09d139f0-73bb-4a50-9c3e-820532108b8e/F11",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The privacy guide does not say what MENHIR_SECRET_POLICY=refuse does to the query log. The recall still runs and the logged query is redacted."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "09d139f0-73bb-4a50-9c3e-820532108b8e/F12",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A failed query-log write is invisible at the normal log level. Both writers log the failure at debug level, so a full or read-only file goes unnoticed."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "09d139f0-73bb-4a50-9c3e-820532108b8e/F13",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Logged build_context rows have no limit or preset. The tool passes only the namespace."
+    },
+    {
+      "audit": "A12",
+      "finding_id": "09d139f0-73bb-4a50-9c3e-820532108b8e/F14",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The logging rules exist in two copies. The MCP and REST helpers repeat the settings check, session lookup and redaction choice."
+    },
+    {
+      "audit": "X01",
+      "finding_id": "09d139f0-73bb-4a50-9c3e-820532108b8e/F15",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A recall running while its namespace is erased can leave its query text behind. The purge boundary is fixed when the namespace is sealed and recall does not check for an erase in progress. Only with query logging on and MENHIR_PRIVACY_REDACT off; the 90-day clean-up still removes the row."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "09d139f0-73bb-4a50-9c3e-820532108b8e/F16",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Settings are read again on every recall before the opt-in check. This lets the switch take effect without a restart, but costs work even when logging is off."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-recheck-erase-counts-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": "2783bee2-e3a4-469e-812b-9a360669ff1f",
+  "repository": "Archolith/menhir",
+  "review_uuid": "cc0e3718-42f3-49f7-a3cc-b20e0f0a8dda",
+  "reviewed_at": "2027-01-01T03:11:15Z",
+  "reviewed_commit": "06533ee5d28c228234a12fcd0e2cb5db74f3c07d",
+  "reviewer": "Claude Code (orchestrator)",
+  "schema": 1,
+  "scope_notes": "Recheck of 2783bee2-e3a4-469e-812b-9a360669ff1f after the erase count fix, not a second full review. The diff since bfd9bdefa in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "2783bee2-e3a4-469e-812b-9a360669ff1f",
+  "unit": "S3.5.9",
+  "unknowns": [
+    "When the telemetry queue is full the row is written on the event loop; the delay was not measured."
+  ],
+  "unwired_code": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}
