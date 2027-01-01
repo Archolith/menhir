@@ -61,7 +61,7 @@ MATCH (n:Entity) WHERE n.uuid IN $uuids
 {entity_read_fence_cypher("n")}
 RETURN n.uuid AS uuid, n.name AS name, toString(n.valid_at) AS valid_at,
     (coalesce(n.freshness, 'ACTIVE') <> 'GONE'
-     AND (NOT coalesce(n.is_view, false) OR (
+     AND (({non_derived_view_cypher("n")}) OR (
          coalesce(n.view_current, n.qs_current, false) AND NOT coalesce(n.retired, false)))
      AND NOT {memory_retired_cypher("n", native=dialect.native)}) AS live
 """

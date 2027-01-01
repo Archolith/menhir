@@ -1714,9 +1714,9 @@ def test_similar_count_leaves_out_memories_no_longer_in_use(
     tag = f"similar-live-{uuid4().hex}"
     expected = {
         "plain": True, "one-live-source": True, "flagged": True, "view-current": True,
-        "retention-source": True, "view-legacy-current": True,
+        "retention-source": True, "view-legacy-current": True, "counter-current": True,
         "gone": False, "retired": False, "sources-retired": False,
-        "view-replaced": False, "view-retired": False,
+        "view-replaced": False, "view-retired": False, "counter-replaced": False,
     }
     dialect = dialect_for(matrix_store)
     try:
@@ -1734,6 +1734,10 @@ def test_similar_count_leaves_out_memories_no_longer_in_use(
                              view_current: false, test_tag: $tag})
             CREATE (:Entity {uuid: $tag + '-view-legacy-current', namespace: $tag, is_view: true,
                              qs_current: true, test_tag: $tag})
+            CREATE (:Entity {uuid: $tag + '-counter-current', namespace: $tag, is_view: false,
+                             is_quantstate: true, qs_current: true, test_tag: $tag})
+            CREATE (:Entity {uuid: $tag + '-counter-replaced', namespace: $tag, is_view: false,
+                             is_quantstate: true, qs_current: false, test_tag: $tag})
             CREATE (d:Entity {uuid: $tag + '-retention-source', namespace: $tag, test_tag: $tag})
             CREATE (kept:Episodic {uuid: $tag + '-kept', namespace: $tag, user_flagged: true, test_tag: $tag})
             CREATE (:Entity {uuid: $tag + '-view-retired', namespace: $tag, is_view: true,
@@ -1767,7 +1771,7 @@ def test_similar_count_leaves_out_memories_no_longer_in_use(
         ))
         assert asyncio.run(client.count_similar_by_cosine(
             "hit", exclude_uuid=f"{tag}-plain", min_cosine=0.8, group_ids=[tag],
-        )) == 5
+        )) == 6
     finally:
         matrix_store.execute("MATCH (n {test_tag: $tag}) DETACH DELETE n", {"tag": tag})
 
