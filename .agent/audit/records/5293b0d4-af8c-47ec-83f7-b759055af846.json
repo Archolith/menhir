@@ -1,0 +1,307 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "Neo4j 2026.11.0 community, throwaway container",
+      "embedded FalkorDB, private store per process",
+      "stub embedding and model server"
+    ],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "b5c6ffc722191bd1de1342ba8da83b1a821e4725",
+        "path": "scripts/hooks/README.md"
+      },
+      {
+        "blob": "0b092c2c587222e713d61fde3259f29c1326c3ec",
+        "path": "src/menhir/domain/admission.py"
+      },
+      {
+        "blob": "86c6e12400703ec39dca8419741eab87271431a2",
+        "path": "src/menhir/domain/self_identity.py"
+      },
+      {
+        "blob": "952bdf814019bea3b826b375828d3399709ee6d5",
+        "path": "src/menhir/domain/truth/admission_gate.py"
+      },
+      {
+        "blob": "8d4f5313eca95284f328a60962bfc469f75a7fc2",
+        "path": "src/menhir/domain/truth/assertion_spans.py"
+      },
+      {
+        "blob": "8286f3e01fd650a3001704c8974cf6f0e3bd068b",
+        "path": "src/menhir/domain/turn_role.py"
+      },
+      {
+        "blob": "3ff139919542d16c642fac248d51ca41ba9f486e",
+        "path": "src/menhir/domain/utils.py"
+      },
+      {
+        "blob": "3612e6e7ce37eed9ceb1bd427b087e16a8a91c36",
+        "path": "src/menhir/infrastructure/admission_source.py"
+      },
+      {
+        "blob": "c3927cee31dd6d522c357026f2cd8c54f5274771",
+        "path": "src/menhir/infrastructure/temporal_repository.py"
+      },
+      {
+        "blob": "eaa76716a6d1106ecb99f1d4ec8fbf3f0b0ab42d",
+        "path": "src/menhir/services/ingest_intake.py"
+      },
+      {
+        "blob": "6b8adc4222faedf854754251f0c3474065f25ff6",
+        "path": "tests/domain/test_admission_gate.py"
+      },
+      {
+        "blob": "87b559a6197ab651a80f286ce85dc7a7faca4148",
+        "path": "tests/domain/test_assertion_spans.py"
+      },
+      {
+        "blob": "76c4f8a04717881786ddd68c715c8f9183c2570b",
+        "path": "tests/test_admission_contract.py"
+      },
+      {
+        "blob": "f09b0836579b7590f9b9d1630929e299014e3511",
+        "path": "tests/test_admission_semantics_ownership.py"
+      },
+      {
+        "blob": "7d80cdad340a9e8e76e7b3d97a31a07e6979adc2",
+        "path": "tests/test_agent_quoted_evidence.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/temporal_repository.py",
+      "src/menhir/services/ingest_intake.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest, this unit's 5 registered files, in the 435-test offline run",
+        "result": "pass"
+      },
+      {
+        "command": "python mutate.py (scratch copy in wt) [25 mutations over S4.1.3, S4.1.4, S4.1.7; results in the A11 notes]",
+        "result": "pass"
+      },
+      {
+        "command": "pytest -q -p no:cacheprovider --basetemp=pt the five registered files [part of 195 passed]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "fb0f88aae9343cc7307ac0b4a878602a43b7e45ac1e793fae40b1d2150586bc0"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A06",
+      "finding_id": "4dde9ec6-99a3-4abe-9e1d-9e3b2c7d821d/F01",
+      "status": "open",
+      "summary": "missing source_kind is not agent-quoted, so it grants (src/menhir/domain/truth/admission_gate.py:136; src/menhir/domain/turn_role.py:28-30) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "4dde9ec6-99a3-4abe-9e1d-9e3b2c7d821d/F06",
+      "status": "open",
+      "summary": "missing one-sided namespace/session tests (tests/domain/test_admission_gate.py:159-176; tests/test_agent_quoted_evidence.py:65-73) [P3]; related #1273"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "5293b0d4-af8c-47ec-83f7-b759055af846/F08",
+      "status": "open",
+      "summary": "The user-tier gate accepts a sentence the user only quoted, because each sentence is judged without the one before it [P2]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "5293b0d4-af8c-47ec-83f7-b759055af846/F09",
+      "status": "open",
+      "summary": "Text in the diff argument is stored and extracted at the user tier without being checked [P2]"
+    },
+    {
+      "audit": "X01",
+      "finding_id": "5293b0d4-af8c-47ec-83f7-b759055af846/F10",
+      "status": "open",
+      "summary": "add_memory accepts a citation of an erased turn, while reminders and todos refuse it [P2]"
+    },
+    {
+      "audit": "A01",
+      "finding_id": "5293b0d4-af8c-47ec-83f7-b759055af846/F11",
+      "status": "open",
+      "summary": "Turns captured by the shipped hook cannot ground a user claim made over MCP [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "5293b0d4-af8c-47ec-83f7-b759055af846/F12",
+      "status": "open",
+      "summary": "A user-tier memory whose evidence link failed is never linked again [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "5293b0d4-af8c-47ec-83f7-b759055af846/F13",
+      "status": "open",
+      "summary": "A line ending in \"3.\" and a next line starting with a digit are joined into a number the user never wrote [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "5293b0d4-af8c-47ec-83f7-b759055af846/F14",
+      "status": "open",
+      "summary": "Reminder audits are written into the user namespace, and grants are recorded too [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "5293b0d4-af8c-47ec-83f7-b759055af846/F15",
+      "status": "open",
+      "summary": "A denied user claim is answered \"Queued.\" with no word about the downgrade [P3]"
+    },
+    {
+      "audit": "X03",
+      "finding_id": "5293b0d4-af8c-47ec-83f7-b759055af846/F16",
+      "status": "open",
+      "summary": "A turn from years ago grounds a user memory dated today [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S4-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": "4dde9ec6-99a3-4abe-9e1d-9e3b2c7d821d",
+  "repository": "Archolith/menhir",
+  "review_uuid": "5293b0d4-af8c-47ec-83f7-b759055af846",
+  "reviewed_at": "2026-12-31T18:23:59Z",
+  "reviewed_commit": "f8801301c5b2e7c9752e99e03753fdfc7c920175",
+  "reviewer": "claude-code",
+  "schema": 1,
+  "scope_notes": "Full review of the unit at this commit, with wiring traced from every entry point to Neo4j and FalkorDB. See the linked review.",
+  "supersedes_review_uuid": "4dde9ec6-99a3-4abe-9e1d-9e3b2c7d821d",
+  "unit": "S4.1.4",
+  "unknowns": [
+    "An agent key can itself post a role=user turn through /api/turn-evidence and then cite it. That is how the capture hook works and was not examined further.",
+    "Neo4j on port 7690 stopped accepting commits at 17:53 after c1.py wrote 60,000 nodes in one transaction (512 MB heap). Runs before that are valid. Runs after it are FalkorDB only: c1.py cost part, c2.py, t6.py, t7.py, e1.py.",
+    "Watched file not fully read: src/menhir/domain/self_identity.py (first 120 lines only)"
+  ],
+  "unwired_code": [
+    {
+      "disposition": "undecided",
+      "evidence": "grep of src and scripts finds only the definition; tests/test_admission_contract.py and tests/test_admission_semantics_ownership.py use it.",
+      "reachability": "TEST_ONLY",
+      "reason": "The unit definition already calls these contracts unwired; the owner has to say if they are still planned.",
+      "symbol": "src/menhir/domain/admission.py#decide_admission"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Only the definition in src; tests/test_admission_contract.py uses it.",
+      "reachability": "TEST_ONLY",
+      "reason": "Goes with decide_admission.",
+      "symbol": "src/menhir/infrastructure/admission_source.py#load_turn_evidence_admission_source"
+    }
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "P2: text that was never compared with the evidence (the diff) is stored at the user tier. Equality itself holds in the runs.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "Six parallel add_memory calls with one key gave one episode and one evidence link on both engines (t3.py). A marker landing between gate and write is covered under X01.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "P3: a granted memory whose evidence link failed stays unlinked, also after a retry with the same key. A failing evidence read downgrades to 0.5 on both engines.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "P3: the digit join invents a sentence.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "Evidence from another namespace downgrades the claim: ran for add_memory and TEMPORAL.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "Same stored source, confidence, refusals and links on both engines in t1.py to t4.py.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "Verdict changes stored source and confidence (1.0 or 0.5) on both engines.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "One evidence read per claim; 1 MB of turn text is split and compared in 0.14 s, linear (u1.py).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "Namespace, session, quoted, declarant, containment, colon and opener mutations are caught, also in both callers. Removing the digit join is not caught, and no test covers the diff.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Known #840 (gate workflow copied in two writers); the copies already differ, see the audit silo P3.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "Known #1279: the module docstring still cites the removed _stated_value_grounded.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "P3: the caller is not told that the user claim was downgraded.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "P2: add_memory accepts a citation of an erased turn. Writes are refused while the namespace erase is open, on both engines.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See A07.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "P3: an old turn is stored as said today.",
+      "verdict": "fail"
+    }
+  ]
+}

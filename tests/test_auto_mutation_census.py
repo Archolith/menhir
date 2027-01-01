@@ -182,6 +182,9 @@ CLASSIFIED = {
         ("derived", "code index rebuild"),
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_role_entities":
         ("derived", "code index rebuild"),
+    _I + "structure_proof_bulk.py::_REPLACE": ("derived", "local theorem proof edges rebuilt from source and compiler evidence"),
+    _I + "structure_proofs.py::publish_compiled_proofs.publish": ("derived", "local theorem proof edges rebuilt from source and compiler evidence"),
+    _I + "structure_proofs.py::reconcile_sources": ("derived", "local theorem proof edges rebuilt from source and compiler evidence"),
     _I + "structure_queries_folders.py::FolderSaveMixin.delete_directories":
         ("derived", "code index rebuild"),
     _I + "structure_queries_folders.py::FolderSaveMixin.delete_symbols_not_in":
@@ -374,6 +377,9 @@ EXEMPT: dict[str, str] = {
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_project_call_edges": _CODE_INDEX,
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_directories": _CODE_INDEX,
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_role_entities": _CODE_INDEX,
+    _I + "structure_proof_bulk.py::_REPLACE": _CODE_INDEX,
+    _I + "structure_proofs.py::publish_compiled_proofs.publish": _CODE_INDEX,
+    _I + "structure_proofs.py::reconcile_sources": _CODE_INDEX,
     _I + "structure_queries_folders.py::FolderSaveMixin.delete_directories": _CODE_INDEX,
     _I + "structure_queries_folders.py::FolderSaveMixin.delete_symbols_not_in": _CODE_INDEX,
     _I + "structure_queries_retire.py::RetireMixin._retire_rows": _CODE_INDEX,

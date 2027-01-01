@@ -88,6 +88,12 @@ class ProjectWriteMixin:
             # file's symbols in or push them out. Rewrite it, or they stay missing with no mark.
             changed_paths |= (stored_cut ^ set(scan.truncated_symbol_files)) & set(scan_mtime_map)
             # A file that could not be read keeps its stored symbols until the next scan (step 11d).
+            # A changed Lean body with a restored mtime can have an identical outline.
+            # Single-step projects are bounded by the publication cost limit.
+            if project_id and any(path.endswith(".lean") for path in scan_mtime_map):
+                from menhir.infrastructure.structure_proofs import changed_sources
+
+                changed_paths.update(changed_sources(self.neo4j, scan))
             changed_paths -= unread
             deleted_paths = set(stored_mtimes.keys()) - set(scan_mtime_map.keys())
             logger.debug(
@@ -534,6 +540,7 @@ class ProjectWriteMixin:
             MATCH (p:Entity {structure_project: $name, structure_role: 'project'})
             WHERE p.structure_project_id = $project_id
             SET p.scan_fingerprint = $fingerprint,
+                p.proof_scan_generation = $proof_generation,
                 p.scan_narrative_marker = coalesce($narrative_marker, p.scan_narrative_marker),
                 p.scanner_schema = $scanner_schema,
                 p.files_discovered = $discovered,
@@ -552,6 +559,7 @@ class ProjectWriteMixin:
             """,
             {"name": scan.name, "project_id": scan.project_id,
              "fingerprint": scan.scan_fingerprint,
+             "proof_generation": None if scan.import_sources_unread or scan.truncated_symbol_files else scan.scan_generation,
              "narrative_marker": getattr(scan, "narrative_marker", None),
              "scanner_schema": SCANNER_SCHEMA_VERSION,
              "discovered": scan.files_discovered, "eligible": scan.files_eligible,

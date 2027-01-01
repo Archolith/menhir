@@ -48,7 +48,8 @@ than experiments and are not listed.
 Code that is built and tested, but that no setting, MCP tool, REST request or CLI command can turn on.
 Being listed here is not a plan to remove it. Before removing or wiring in any of these, ask the owner.
 
-This list comes from the section 3 (recall) audit, finished 2026-12-30. Other sections are added as their
+This list comes from the audits of section 3 (recall), finished 2026-12-30, and section 4 (candidates,
+conflicts, todos, work artifacts, merge and split), finished 2026-12-31. Other sections are added as their
 audits confirm entries. Small unused helpers are not listed here: they are in the `unwired_code` field of
 each unit's audit record, and `python -m scripts.section_audit report --format markdown` lists them all.
 Paths are under `src/menhir/`.
@@ -62,6 +63,11 @@ Paths are under `src/menhir/`.
 | Date filters for facts | `matches_query`, `is_valid_at`, `was_known_at` in `domain/temporal.py` | Keeps only facts true, or known, at a given date | Recall uses its own date rules instead | Undecided |
 | World-time ordering and labels | `order_by_world_time`, `world_time_key`, `format_temporal_provenance` in `domain/temporal.py` | Orders facts by when they happened and shows happened and learned dates separately | No caller; depends on the timeline plan | Undecided |
 | Fact-level candidate lookup | `fetch_candidate_fact_edges` in `infrastructure/memory_queries_provenance.py` | Returns each fact's own id, so context could pick single facts rather than whole entities | The context composition plan it belongs to is archived | Undecided |
+| Belief scorer | `BeliefScorer`, `currentness_bucket`, `build_intent_aware_packet` and `QueryIntent.CONFLICT` in `domain/belief.py` | Scores how far a memory can be believed and sorts memories by how current they are for the question | No caller in `src`; the module says it waits for a benchmark result | Undecided (#1292) |
+| Truth attestations | `TruthAttestation`, `review_state_from_confidence` in `domain/truth/attestation.py` | Records who confirmed a claim and how strongly | No caller in `src` | Undecided (#1292) |
+| Shared admission decision | `decide_admission` in `domain/admission.py`, `load_turn_evidence_admission_source` in `infrastructure/admission_source.py` | One shared rule for whether evidence lets a claim in | The write paths use their own gate instead | Undecided |
+| Artifact questions, declarations and shape checks | `add_open_questions`, `answer_question` and `defer_question` in `infrastructure/base/work_artifact_base_questions.py`; `declare_from_frontmatter`, `record_shape` and `nonconforming_artifacts` in `infrastructure/base/work_artifact_base_declarations.py`; `validate_shape` in `domain/artifact_shape.py` | Stores a document's open questions, its declared links and whether it has the required sections | Nothing in `src` writes them, so the `list_artifact_questions` tool and the inbox section have nothing to show | Undecided (#677) |
+| Institutional (L4) artifacts | `services/artifact_service.py`, `infrastructure/memory_graph_adapter_l4_artifacts.py` | Creates, promotes, supersedes and finds trusted artifacts such as decisions | No tool, route, command or job calls the service | Undecided (#677) |
 
 ## Decisions from the #168 campaign (#169 to #173)
 
