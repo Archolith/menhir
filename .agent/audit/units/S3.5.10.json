@@ -59,7 +59,7 @@
     },
     {
       "id": "I7",
-      "text": "The MCP tool and the REST ContextRequest both limit max_tokens to 100..10000; the MCP tool refuses a value outside that range. The backend build_context default is 4000 (watched core/backend_runtime_data_ops_recall.py) against 2000 in the service and the tool. The MCP tool adds its temporal header, warning lines and footer outside the budget."
+      "text": "The MCP tool and the REST ContextRequest both limit max_tokens to 100..10000; the MCP tool refuses a value outside that range. Both also take an optional limit (1..50) and counted_verdict_limit (0..50), refuse values outside those ranges, and forward each only when it is set; the service passes limit to recall with limit_is_explicit=True, so the rerank default cap does not apply to it. The internal backend route does not check the ranges. The backend build_context default is 4000 (watched core/backend_runtime_data_ops_recall.py) against 2000 in the service and the tool. The MCP tool adds its temporal header, warning lines and footer outside the budget."
     },
     {
       "id": "I8",

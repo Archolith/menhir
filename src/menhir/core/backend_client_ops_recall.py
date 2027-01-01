@@ -220,11 +220,19 @@ class BackendRecallMixin:
         include_warden_status: bool = False,
         exclude_todo_uuids: list[str] | set[str] | None = None,
         update_access: bool = True,
+        limit: int | None = None,
+        counted_verdict_limit: int | None = None,
     ) -> dict[str, Any]:
         return await self._request(
             "build_context",
             {
                 **({"update_access": False} if update_access is False else {}),
+                **({"limit": limit} if limit is not None else {}),
+                **(
+                    {"counted_verdict_limit": counted_verdict_limit}
+                    if counted_verdict_limit is not None
+                    else {}
+                ),
                 "query": query,
                 "max_tokens": max_tokens,
                 "preset": preset,

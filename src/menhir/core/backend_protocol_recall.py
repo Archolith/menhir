@@ -139,6 +139,8 @@ class RecallBackend(Protocol):
         include_warden_status: bool = False,
         exclude_todo_uuids: list[str] | set[str] | None = None,
         update_access: bool = True,
+        limit: int | None = None,
+        counted_verdict_limit: int | None = None,
     ) -> dict[str, Any]:
         """Build a context pack; hooks pass update_access=False to avoid reinforcing results."""
         ...

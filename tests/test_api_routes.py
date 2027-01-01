@@ -1388,6 +1388,34 @@ def test_context_forwards_optional_warden_status(client, fake_backend, show):
     assert fake_backend.build_context.call_args.kwargs.get("include_warden_status", False) is show
 
 
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        ({}, {}),
+        ({"limit": 1}, {"limit": 1}),
+        ({"counted_verdict_limit": 0}, {"counted_verdict_limit": 0}),
+        ({"limit": 50, "counted_verdict_limit": 50}, {"limit": 50, "counted_verdict_limit": 50}),
+    ],
+)
+def test_context_forwards_recall_limits_only_when_set(client, fake_backend, given, expected):
+    response = client.post("/api/context", json={"query": "config", **given})
+    assert response.status_code == 200
+    kwargs = fake_backend.build_context.call_args.kwargs
+    assert {k: v for k, v in kwargs.items() if k in {"limit", "counted_verdict_limit"}} == expected
+    assert "limit_is_explicit" not in kwargs
+
+
+@pytest.mark.parametrize(
+    "given",
+    [{"limit": 0}, {"limit": 51}, {"counted_verdict_limit": -1}, {"counted_verdict_limit": 51}],
+)
+def test_context_rejects_out_of_range_limits(client, fake_backend, given):
+    fake_backend.build_context.reset_mock()
+    response = client.post("/api/context", json={"query": "config", **given})
+    assert response.status_code == 422
+    fake_backend.build_context.assert_not_called()
+
+
 def test_invalid_cutoff_returns_validation_error_and_future_annotation_is_serialized(client, fake_backend):
     from menhir.domain.temporal import InvalidTemporalCutoff
 
