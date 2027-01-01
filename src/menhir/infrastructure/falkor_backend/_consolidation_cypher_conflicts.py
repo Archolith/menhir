@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+from menhir.domain.recall_visibility import memory_removed_cypher
 from menhir.domain.retention import same_tenant_cypher
 from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.falkor_backend.clock import falkor_now
@@ -306,22 +307,27 @@ def remove_conflict_member_falkor(
 def auto_resolve_settled_conflict_group_falkor(repo: Any, group_id: str) -> list[str]:
     """Age out a confirmed group, counting only members in use and unmarked.
 
-    A lone one has no partner left, so it leaves as ``false_positive`` (#1976), as on Neo4j.
+    When every other member was removed by a resolve, the last one leaves as ``false_positive``
+    (#1976), as on Neo4j.
     """
     with repo.fence_locks.hold("conflict:governance"):
         rows = repo.execute(
             f"""
+            MATCH (every:Entity)
+            WHERE every.conflict_group_id = $group_id
+              AND NOT {memory_removed_cypher("every")}
+            WITH count(every) AS not_removed
             MATCH (m:Entity)
             WHERE m.conflict_group_id = $group_id
-            WITH m, ({_conflict_member_in_use_scalar("m")}) AS _m_active
+            WITH m, not_removed, ({_conflict_member_in_use_scalar("m")}) AS _m_active
             WHERE _m_active
             {_erasure_marker_optional("m")}
-            WITH m, count(_em) AS em_cnt
+            WITH m, not_removed, count(_em) AS em_cnt
             WHERE em_cnt = 0
-            WITH collect(m) AS members
+            WITH not_removed, collect(m) AS members
             WHERE size(members) > 0
               AND all(x IN members WHERE x.conflict_status = 'unresolved')
-            WITH members, CASE WHEN size(members) = 1 THEN 'false_positive'
+            WITH members, CASE WHEN not_removed = 1 THEN 'false_positive'
                                ELSE 'auto-resolved' END AS outcome
             UNWIND members AS m
             WITH m, outcome

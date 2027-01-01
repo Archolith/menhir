@@ -148,13 +148,15 @@ async def test_search_leaves_out_a_memory_a_resolve_removed() -> None:
         {"uuid": "removed", "name": "Removed", "removed": True},
         {"uuid": "live", "name": "Live", "removed": False},
     ])
-    # The fake driver cannot run the lanes again, so the first ranks stand.
-    assert await wrapper.search_scored("fixture", group_ids=["named"]) == [("live", "Live", 0.8)]
+    hits = await wrapper.search_scored("fixture", group_ids=["named"])
+    assert hits == [("live", "Live", 0.8)]
+    assert hits.ranked_removed is True  # the scan asks again for ranks without it
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("failed_lane", [None, "node_fulltext_search", "node_similarity_search"])
 async def test_a_removed_memory_does_not_lower_the_rank_of_a_live_one(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, failed_lane: str | None,
 ) -> None:
     """#1976: 0.67 for the third place is below the conflict band, so the contradiction was missed."""
     from graphiti_core.search import search_utils
@@ -165,14 +167,18 @@ async def test_a_removed_memory_does_not_lower_the_rank_of_a_live_one(
         {"uuid": "removed", "name": "Removed", "removed": True},
         {"uuid": "live", "name": "Live"},
     ])
-    wrapper.client.search_.return_value.node_reranker_scores = [2.0, 1.0, 2 / 3]
-    monkeypatch.setattr(search_utils, "node_fulltext_search", AsyncMock(return_value=nodes))
-    monkeypatch.setattr(search_utils, "node_similarity_search", AsyncMock(return_value=nodes))
+    for lane in ("node_fulltext_search", "node_similarity_search"):
+        effect = RuntimeError("lane down") if lane == failed_lane else None
+        monkeypatch.setattr(search_utils, lane, AsyncMock(return_value=nodes, side_effect=effect))
     monkeypatch.setattr(wrapper, "embed_query", AsyncMock(return_value=[0.1]))
 
-    assert await wrapper.search_scored("fixture", group_ids=["named"]) == [
-        ("self", "Self", 2.0), ("live", "Live", 1.0),
-    ]
+    ranked = await wrapper.search_scored_without_removed(
+        "fixture", num_results=5, group_ids=["named"],
+    )
+
+    # With one lane down the scores of the first, complete search are better than half a fusion.
+    expected = [("self", "Self", 2.0), ("live", "Live", 1.0)] if failed_lane is None else None
+    assert ranked == expected
 
 
 @pytest.mark.parametrize("dialect", [NEO4J, FALKOR])

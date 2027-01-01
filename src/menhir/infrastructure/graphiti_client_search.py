@@ -326,9 +326,37 @@ class _RankedEntityLanes(dict[str, list[tuple[str, str]]]):
 
     def __init__(
         self, lanes: dict[str, list[tuple[str, str]]], *, cosine_unavailable: bool,
+        incomplete: bool = False,
     ) -> None:
         super().__init__(lanes)
         self.cosine_unavailable = cosine_unavailable
+        self.incomplete = incomplete
+
+
+class _HitsBesideRemoved(list[tuple[str, str, float]]):
+    """Live hits of a search that also ranked a removed memory, so their rank scores are too low."""
+
+    ranked_removed = True
+
+
+_SCORED_LANES = ("bm25", "cosine_similarity")
+
+
+def _fuse_lanes(
+    ranked: dict[str, list[tuple[str, str]]], num_results: int,
+) -> list[tuple[str, str, float]]:
+    """Fuse the scored lanes by rank, as Graphiti's own fused search does."""
+    from graphiti_core.search.search_utils import rrf
+
+    names = {uuid: name for method in _SCORED_LANES for uuid, name in ranked.get(method, [])}
+    uuids, scores = rrf([
+        [uuid for uuid, _name in ranked[method]]
+        for method in _SCORED_LANES if ranked.get(method)
+    ])
+    return [
+        (uuid, names[uuid], float(score))
+        for uuid, score in zip(uuids[:num_results], scores[:num_results], strict=True)
+    ]
 
 
 def _fused_step_record(
@@ -547,56 +575,39 @@ class SearchMixin:
                 )
                 return await self._search_scored_isolated(query, num_results, group_ids)
 
-        bounded = await self._rank_live_hits(
-            query, _scored_entity_rows(results), num_results, group_ids
-        )
-        if keyword_only and not isinstance(bounded, KeywordOnlyEntityHits):
-            return KeywordOnlyEntityHits(bounded)
-        return bounded
-
-    async def _rank_live_hits(
-        self, query: str, scored: dict[str, float], num_results: int, group_ids: list[str] | None,
-    ) -> list[tuple[str, str, float]]:
-        """Admitted hits in rank order, ranked again when ``resolve_conflict`` removed one of them.
-
-        The score is a rank. A removed memory above a live one lowers it, enough for the
-        correlation scan to miss a contradiction, and takes one of the ``num_results`` places
-        (#1976). Ranking each lane without the removed ones gives the live ones their own ranks.
-        """
+        scored = _scored_entity_rows(results)
         rows = await self._admitted_entity_rows(ENTITY_SEARCH_ADMISSION_QUERY, scored, group_ids)
-        if any(row.get("removed") for row in rows.values()):
-            try:
-                return await self._search_scored_isolated(query, num_results, group_ids)
-            except Exception as exc:
-                logger.warning(
-                    "Graphiti search_scored could not rank again without removed memories; "
-                    "keeping the first ranks: %s",
-                    exc.__class__.__name__,
-                    exc_info=withheld_exc_info(exc),
-                )
         names = _live_names(rows)
-        return [
-            (uuid, names[uuid], score) for uuid, score in scored.items() if uuid in names
-        ][:num_results]
+        admitted = [(uuid, names[uuid], score) for uuid, score in scored.items() if uuid in names]
+        bounded = admitted[:num_results]
+        if keyword_only:
+            return KeywordOnlyEntityHits(bounded)
+        return _HitsBesideRemoved(bounded) if len(names) < len(rows) else bounded
+
+    async def search_scored_without_removed(
+        self, query: str, *, num_results: int, group_ids: list[str] | None = None,
+    ) -> list[tuple[str, str, float]] | None:
+        """``search_scored`` with removed memories left out before ranking, for the correlation scan.
+
+        A score is a rank, so a removed memory above a live one lowers it below the conflict band
+        and takes one of the ``num_results`` places (#1976). Recall keeps the first ranks, since a
+        second search on every question costs more than a small shift in order. ``None`` when a
+        lane failed: the first ranks are then better.
+        """
+        ranked = await self.search_ranked_by_method(
+            query, methods=list(_SCORED_LANES), num_results=2 * num_results, group_ids=group_ids,
+        )
+        if isinstance(ranked, _RankedEntityLanes) and ranked.incomplete:
+            return None
+        return _fuse_lanes(ranked, num_results)
 
     async def _search_scored_isolated(
         self, query: str, num_results: int, group_ids: list[str] | None,
     ) -> list[tuple[str, str, float]]:
-        from graphiti_core.search.search_utils import rrf
-
-        lane_order = ["bm25", "cosine_similarity"]
         ranked = await self.search_ranked_by_method(
-            query, methods=lane_order, num_results=num_results, group_ids=group_ids,
+            query, methods=list(_SCORED_LANES), num_results=num_results, group_ids=group_ids,
         )
-        names = {uuid: name for method in lane_order for uuid, name in ranked.get(method, [])}
-        uuids, scores = rrf([
-            [uuid for uuid, _name in ranked[method]]
-            for method in lane_order if ranked.get(method)
-        ])
-        rows = [
-            (uuid, names[uuid], float(score))
-            for uuid, score in zip(uuids[:num_results], scores[:num_results], strict=True)
-        ]
+        rows = _fuse_lanes(ranked, num_results)
         if isinstance(ranked, _RankedEntityLanes) and ranked.cosine_unavailable:
             return KeywordOnlyEntityHits(rows)
         return rows
@@ -807,6 +818,7 @@ class SearchMixin:
                 for method in methods
             },
             cosine_unavailable="cosine_similarity" in failures,
+            incomplete=bool(failures),
         )
 
     def circuit_breaker_snapshots(self) -> dict[str, dict[str, Any]]:

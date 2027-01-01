@@ -268,14 +268,22 @@ def test_a_removed_member_does_not_count_in_group_state(case: _Case) -> None:
     assert sorted(case.adapter.auto_resolve_settled_conflict_group(case.gid)) == sorted(live)
 
 
-def test_ageing_out_does_not_flag_a_lone_live_memory(case: _Case) -> None:
-    """``auto-resolved`` is shown in recall for good; its partner was decided on already."""
+@pytest.mark.parametrize(
+    ("partner", "status"),
+    [({"freshness": "GONE"}, "false_positive"), ({"memory_retired": True}, "auto-resolved")],
+    ids=["removed", "retired"],
+)
+def test_ageing_out_does_not_flag_a_memory_whose_partner_was_removed(
+    case: _Case, partner: dict[str, Any], status: str
+) -> None:
+    """``auto-resolved`` is shown in recall for good. A retired partner can be restored, so there
+    the confirmed contradiction stays visible."""
     live = case.seed_member("live")
-    case.seed_member("removed", freshness="GONE")
+    case.seed_member("partner", **partner)
 
     assert case.adapter.auto_resolve_settled_conflict_group(case.gid) == [live]
     node = case.nodes()[live]
-    assert node["conflict_status"] == "false_positive" and node.get("conflict_group_id") is None
+    assert node["conflict_status"] == status and node.get("conflict_group_id") is None
 
 
 def test_a_review_removal_does_not_wait_for_a_removed_member(case: _Case) -> None:

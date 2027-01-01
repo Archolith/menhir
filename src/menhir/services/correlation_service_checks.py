@@ -29,6 +29,23 @@ PairClassifier = Callable[[str, str, float], Awaitable[tuple[str, "dict[str, Any
 ConflictHandler = Callable[[CorrelationResult], Awaitable[bool]]
 
 
+async def _rank_without_removed(
+    search: Callable[..., Awaitable[list[tuple[str, str, float]] | None]],
+    query: str,
+    search_kwargs: dict[str, Any],
+) -> list[tuple[str, str, float]] | None:
+    """Live hits with their own ranks, or None to keep the ones already found (#1976).
+
+    ``classify_pair`` routes on the rank score, so a removed memory ranked above a live one would
+    hide a contradiction with it.
+    """
+    try:
+        return await search(query, **search_kwargs)
+    except Exception:  # noqa: BLE001 -- the first search already answered
+        logger.warning("Correlation search could not leave out removed memories", exc_info=True)
+        return None
+
+
 async def scan_node(
     classify: PairClassifier,
     search_client: Any,
@@ -72,6 +89,10 @@ async def scan_node(
         search_kwargs["group_ids"] = group_ids
     try:
         similar = await search_client.search_scored(query, **search_kwargs)
+        if getattr(similar, "ranked_removed", False) is True:
+            similar = await _rank_without_removed(
+                search_client.search_scored_without_removed, query, search_kwargs
+            ) or similar
     except Exception:  # noqa: BLE001 -- the check is best-effort; the caller decides what a miss means
         logger.warning("Correlation search failed for node=%s", node_uuid, exc_info=True)
         if errors is not None:
