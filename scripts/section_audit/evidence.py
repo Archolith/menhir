@@ -946,6 +946,20 @@ def _governing_record(records: list[dict[str, object]], audit: str) -> tuple[dic
     return maximal[0], None
 
 
+def competing_records(records: list[dict[str, object]]) -> list[str]:
+    """One line per unit or E path and audit where no single record governs."""
+    by_scope: dict[str, list[dict[str, object]]] = {}
+    for record in records:
+        by_scope.setdefault(str(record.get("unit") or record.get("end_to_end_path")), []).append(record)
+    lines: list[str] = []
+    for scope, scoped in sorted(by_scope.items()):
+        for audit in sorted({code for r in scoped for code in registry_string_list(r.get("audits"))}):
+            reason = _governing_record(scoped, audit)[1]
+            if reason:
+                lines.append(f"{scope} {audit}: {reason}")
+    return lines
+
+
 UNWIRED_ENTRY_FIELDS = ("symbol", "reachability", "evidence", "disposition", "reason")
 
 
