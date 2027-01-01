@@ -42,7 +42,6 @@ from menhir.infrastructure.graphiti_client_core import (
     logger,
     _is_vector_dimension_mismatch_error,
 )
-from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
 from menhir.infrastructure.live_visibility_cypher import similar_count_admission_query
 from menhir.infrastructure.search_step_records import (
     SearchStepRecord,
@@ -580,15 +579,16 @@ class SearchMixin:
         search, strict `>`, before reranking). Returns the count of qualifying neighbors — distinct
         by uuid, excluding `exclude_uuid`, Episodic nodes, and memories no longer in use (GONE,
         retired, or a replaced View version). Returns -1 if the similarity search is
-        unavailable (advisory, not critical — mirrors the -1 contract _count_similar_nodes has today).
+        unavailable or cannot decide (advisory, not critical — mirrors the -1 contract
+        _count_similar_nodes has today).
 
         The cap (limit+1 requested, up to limit counted) is intentional: compute_sharpness =
-        1/(1+count) saturates below 0.1 by ~9 neighbors and below 0.2 by ~4, so any cap >= ~10
+        1/(1+count) is below 0.1 from 10 neighbors and below 0.2 from 5, so any cap >= 10
         cannot change a decision — the cap is immaterial to the gates.
 
-        A full probe that held rows no longer in use may have hidden live neighbors beyond the
-        cap. Its live count is then a lower bound: returned when it already decides every gate,
-        otherwise reported as unavailable.
+        A full probe that held rows not in use, unverified or repeated may have hidden live
+        neighbors beyond the cap. Its live count is then a lower bound: returned when it already
+        decides every gate, otherwise reported as -1.
         """
         if group_ids == [] or limit <= 0:
             return 0
@@ -632,25 +632,21 @@ class SearchMixin:
             discovered = dict.fromkeys(
                 uuid for node in results.nodes if (uuid := _search_entity_uuid(node)) is not None
             )
-            present_self = exclude_uuid in discovered
             discovered.pop(exclude_uuid, None)
-            from graphiti_core.driver.driver import GraphProvider
+            from menhir.infrastructure.keyword_statistics import dialect_for_provider
 
-            falkor = getattr(_search_driver(self), "provider", None) == GraphProvider.FALKORDB
+            dialect = dialect_for_provider(getattr(_search_driver(self), "provider", None))
             verified = await self._admitted_entity_rows(
-                similar_count_admission_query(FALKOR if falkor else NEO4J), discovered, group_ids,
+                similar_count_admission_query(dialect), discovered, group_ids,
             )
             live = sum(row.get("live") is not False for row in verified.values())
-            # The extra slot is reserved for a known self exclusion. Losing any other
-            # slot in a full probe (including malformed or duplicate rows) leaves the
-            # neighborhood size uncertain unless the verified count already meets the cap.
+            # The extra slot is reserved for a known self exclusion. Losing any other slot in
+            # a full probe (not in use, unverified, malformed or duplicate) leaves the
+            # neighborhood size uncertain unless the live count already decides every gate.
             if live >= limit:
                 return limit
-            if len(results.nodes) >= config.limit:
-                if len(verified) + present_self != len(results.nodes):
-                    return -1
-                if live != len(verified) and live < _DECISIVE_SIMILAR_COUNT:
-                    return -1
+            if len(results.nodes) >= config.limit and live < _DECISIVE_SIMILAR_COUNT:
+                return -1
             return live
         except Exception as exc:
             logger.warning("Graphiti cosine count visibility unavailable: %s", type(exc).__name__)

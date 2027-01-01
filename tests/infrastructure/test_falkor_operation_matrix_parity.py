@@ -1714,6 +1714,7 @@ def test_similar_count_leaves_out_memories_no_longer_in_use(
     tag = f"similar-live-{uuid4().hex}"
     expected = {
         "plain": True, "one-live-source": True, "flagged": True, "view-current": True,
+        "retention-source": True, "view-legacy-current": True,
         "gone": False, "retired": False, "sources-retired": False,
         "view-replaced": False, "view-retired": False,
     }
@@ -1731,12 +1732,17 @@ def test_similar_count_leaves_out_memories_no_longer_in_use(
                              view_current: true, test_tag: $tag})
             CREATE (:Entity {uuid: $tag + '-view-replaced', namespace: $tag, is_view: true,
                              view_current: false, test_tag: $tag})
+            CREATE (:Entity {uuid: $tag + '-view-legacy-current', namespace: $tag, is_view: true,
+                             qs_current: true, test_tag: $tag})
+            CREATE (d:Entity {uuid: $tag + '-retention-source', namespace: $tag, test_tag: $tag})
+            CREATE (kept:Episodic {uuid: $tag + '-kept', namespace: $tag, user_flagged: true, test_tag: $tag})
             CREATE (:Entity {uuid: $tag + '-view-retired', namespace: $tag, is_view: true,
                              view_current: true, retired: true, test_tag: $tag})
             CREATE (old:Episodic {uuid: $tag + '-old', namespace: $tag, memory_retired: true, test_tag: $tag})
             CREATE (now:Episodic {uuid: $tag + '-now', namespace: $tag, test_tag: $tag})
             CREATE (old)-[:MENTIONS]->(a), (now)-[:MENTIONS]->(a),
-                   (old)-[:MENTIONS]->(b), (old)-[:MENTIONS]->(c)
+                   (old)-[:MENTIONS]->(b), (old)-[:MENTIONS]->(c),
+                   (old)-[:MENTIONS]->(d), (kept)-[:RETENTION_SOURCE]->(d)
             """,
             {"tag": tag},
         )
@@ -1761,7 +1767,7 @@ def test_similar_count_leaves_out_memories_no_longer_in_use(
         ))
         assert asyncio.run(client.count_similar_by_cosine(
             "hit", exclude_uuid=f"{tag}-plain", min_cosine=0.8, group_ids=[tag],
-        )) == 3
+        )) == 5
     finally:
         matrix_store.execute("MATCH (n {test_tag: $tag}) DETACH DELETE n", {"tag": tag})
 
