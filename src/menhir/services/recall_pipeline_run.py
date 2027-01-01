@@ -1597,7 +1597,7 @@ async def _run_recall(
             trace=empty_trace,
             authority_layer=tuple(authority_layer) or None,
             source_memories=source_memories,
-            query_hint=_count_unavailable_note(service, query, namespace, authority_layer),
+            query_hint=_count_unavailable_note(service, query, authority_layer),
         )
 
     # --- Frontier provenance: derive evidence_kinds + project for the oracle/warden path ---
@@ -1815,7 +1815,8 @@ async def _run_recall(
                 facts = facts_by_uuid.get(sm.uuid, ())
                 enriched_results.append(replace(sm, temporal_facts=facts))
             top_results = enriched_results
-            if namespace is not None and _inferred_self_on(service):
+            if _inferred_self_on(service):
+                # No namespace means the default silo's two selves, as in the other self lanes (#1499).
                 top_results = label_and_collapse_self_tiers(
                     top_results,
                     anchored_uuid=self_uuid_for_namespace(namespace),
@@ -2115,7 +2116,7 @@ async def _run_recall(
 
     _hints = [
         count_anchor_hint(query) if getattr(service, "anchored_count_hint", True) else None,
-        _count_unavailable_note(service, query, namespace, authority_layer),
+        _count_unavailable_note(service, query, authority_layer),
     ]
     # Additive entity-profile section (MENHIR_ENTITY_PROFILE_RECALL): profile the top typed
     # entities named by the ranked results. Flag-off -> no reads, `entity_profiles` stays None,
