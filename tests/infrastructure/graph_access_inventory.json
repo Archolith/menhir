@@ -715,6 +715,9 @@
   "src/menhir/infrastructure/keyword_statistics.py": {
     "query": 2
   },
+  "src/menhir/infrastructure/lean_impact.py": {
+    "query": 2
+  },
   "src/menhir/infrastructure/memory_graph_adapter.py": {
     "construction": 1,
     "driver": 2,
@@ -909,7 +912,7 @@
   },
   "src/menhir/infrastructure/structure_queries_reads.py": {
     "construction": 13,
-    "driver": 19,
+    "driver": 20,
     "query": 6
   },
   "src/menhir/infrastructure/structure_queries_retire.py": {

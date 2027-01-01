@@ -131,7 +131,7 @@ async def query_structure(
             - "dependencies" — external packages the project depends on
             - "cross_refs" — cross-project references (CALLS edges)
             - "blast_radius" — trace impact of changed files, including projects that depend on
-              this one (path = comma-separated file paths)
+              this one (comma-separated files), or trace one Lean theorem with File.lean::Name
             - "affected_tests" — minimal test set for changed files, one command per stack
               (path = comma-separated file paths)
             - "symbols" — list functions/classes/methods (path = exact file, dir prefix with /, or empty for all)
@@ -139,7 +139,9 @@ async def query_structure(
             - "documents" — scanned and ingested documents of the project (path = optional path filter)
         project: Project name (e.g. "menhir"). Required for all query types except "projects".
         path: File path filter. Used by "files" (prefix filter), "imports" (exact file), "tests" (source file),
-            "blast_radius" and "affected_tests" (comma-separated list of changed file paths),
+            "blast_radius" and "affected_tests" (comma-separated list of changed file paths).
+            For theorem blast_radius use File.lean::Qualified.name (8 hops, 5000 nodes,
+            20000 edges, 10 examples). Missing proof evidence is inconclusive.
             "symbols" (exact file, dir prefix with trailing /, or empty), "context" (exact file).
 
     Returns:
@@ -179,7 +181,9 @@ class QueryStructureTool(BaseTextTool):
         project-scoped results.
 
         path: prefix for files; exact file for imports, tests or context;
-        comma-separated files for blast_radius or affected_tests; exact file,
+        comma-separated files for blast_radius or affected_tests. For theorem
+        blast_radius use File.lean::Qualified.name (8 hops, 5000 nodes, 20000
+        edges, 10 examples). Use an exact file,
         directory prefix ending in /, or empty for symbols.
 
         Results reflect the index, not necessarily the current checkout. Verify
@@ -507,6 +511,10 @@ class QueryStructureTool(BaseTextTool):
                     "blast_radius",
                     {"file_paths": file_paths, "namespace": namespace or None},
                 )
+                if any(".lean::" in item for item in file_paths):
+                    if result.get("kind") != "theorem_impact":
+                        return "Theorem impact unavailable on this server. No conclusion about callers."
+                    return _format_theorem_impact(result, project)
                 result = _with_incomplete_coverage(result, incomplete)
                 return _format_blast_radius(_scope_unfollowed(result, file_paths), project)
 
@@ -1026,6 +1034,29 @@ def _uncertain_caller_lines(data: dict) -> list[str]:
             f"built at run time): {named(unused)}"
         )
     return lines
+
+
+def _format_theorem_impact(data: dict, project: str) -> str:
+    subject = f"{project} / {data['target']}"
+    gaps = ", ".join(data["gaps"])
+    if data["status"] == "unavailable":
+        return (
+            f"Theorem impact unavailable for {subject} ({gaps}). "
+            "Check the selector and published proof evidence before retrying."
+        )
+    qualifier = f"Partial ({gaps}). " if gaps else ""
+    lines = [
+        f"{qualifier}{data['count']} mapped dependents observed for {subject}, {data['direct']} direct.",
+        f"{data['scope']}, {data['revision']}. References indicate possible impact, not breakage.",
+    ]
+    if gaps and not data["count"]:
+        lines.append("Inconclusive. Missing evidence may hide callers.")
+    for witness in data["witnesses"]:
+        chain = [hop["key"] + ("" if hop["mapped"] else " [unmapped]") for hop in witness["path"]]
+        lines.append(f"{witness['distance']} hop(s) · " + " uses ".join([*chain, data["target"]]))
+    if data["omitted"]:
+        lines.append(f"{data['omitted']} more dependents omitted from examples.")
+    return "\n".join(lines)
 
 
 def _format_blast_radius(data: dict, project: str) -> str:

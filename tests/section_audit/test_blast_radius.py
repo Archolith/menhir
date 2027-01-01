@@ -1,0 +1,58 @@
+import json
+
+from menhir.domain.impact import reverse_impact
+from scripts.section_audit.__main__ import main
+from scripts.section_audit.blast_radius import audit_adapter
+
+from ._factory import OWNED, build_repo, head_sha
+
+
+def test_pinned_cli_reads_tree_and_refuses_unknown_path(tmp_path, capsys) -> None:
+    root = build_repo(tmp_path)
+    args = ["--root", str(root)]
+    assert main([*args, "blast-radius", OWNED]) == 2
+    pinned = [*args, "--ref", "HEAD", "blast-radius"]
+    assert main([*pinned, OWNED]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["revision"] == head_sha(root)
+    assert data["status"] == "complete"
+    assert any(w["caller"] == "S1.3.5" for w in data["witnesses"])
+    assert main([*pinned, "absent.py"]) == 2
+    assert json.loads(capsys.readouterr().out)["status"] == "unavailable"
+
+
+def test_distinct_roles_evidence_only_and_replaced_review() -> None:
+    units = {
+        "owner": {"owns": ["a"], "watches": ["a"], "tests": ["b"]},
+        "watch": {"owns": [], "watches": ["a"], "tests": []},
+        "extra": {"owns": [], "watches": [], "tests": []},
+    }
+    reviews = [
+        {
+            "unit": "watch",
+            "review_uuid": "past",
+            "evidence": {"files": [{"path": "b"}]},
+        },
+        {
+            "unit": "watch",
+            "review_uuid": "latest",
+            "supersedes_review_uuid": "past",
+            "evidence": {"files": []},
+        },
+        {
+            "unit": "extra",
+            "review_uuid": "active",
+            "evidence": {"files": [{"path": "a"}]},
+        },
+    ]
+    source = audit_adapter("sha", ["a", "b", "unrelated"], units, reviews)
+    result = reverse_impact(source, "a")
+    assert result["revision"] == "sha" and result["count"] == 3
+    assert [w["path"][0]["relation"] for w in result["witnesses"]] == [
+        "evidence",
+        "owns, watches",
+        "watches",
+    ]
+    assert reverse_impact(source, "b")["count"] == 1
+    assert reverse_impact(source, "unrelated")["count"] == 0
+    assert reverse_impact(source, "absent")["status"] == "unavailable"

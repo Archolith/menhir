@@ -6,6 +6,8 @@
   "parent": "S5.2",
   "risk": "high",
   "owns": [
+    "src/menhir/domain/impact.py",
+    "src/menhir/infrastructure/lean_impact.py",
     "src/menhir/infrastructure/graph_structure_reads.py",
     "src/menhir/infrastructure/structure_queries_reads.py"
   ],
@@ -24,6 +26,8 @@
     "src/menhir/infrastructure/structure_queries_retire.py"
   ],
   "entry_points": [
+    "src/menhir/domain/impact.py#reverse_impact",
+    "src/menhir/infrastructure/lean_impact.py#lean_impact",
     "src/menhir/infrastructure/graph_structure_reads.py#GraphStructureReads",
     "src/menhir/infrastructure/graph_structure_reads.py#GraphStructureReads.get_project_coverage",
     "src/menhir/infrastructure/graph_structure_reads.py#GraphStructureReads.which_paths_indexed",
@@ -35,6 +39,7 @@
     "src/menhir/infrastructure/structure_queries_reads.py#StructureReadMixin.resolve_structural_neighbors_bulk"
   ],
   "tests": [
+    "tests/test_structure_impact.py",
     "tests/test_structure_queries.py",
     "tests/test_structure_query_paths.py",
     "tests/test_structure_edges_c2.py",
@@ -42,6 +47,10 @@
     "tests/test_high_wave2_tenancy.py"
   ],
   "invariants": [
+    {
+      "id": "I12",
+      "text": "An exact Lean theorem selector reads only the bound project's proof publication. Reject partial saves, pending targets and revision changes. Local evidence is always partial because unmapped helpers may be absent. File-level blast radius keeps its existing response."
+    },
     {
       "id": "I1",
       "text": "Coverage: unknown is never complete. get_project_coverage returns known False when the project row is absent or has no files_indexed (graph_structure_reads.py:53-63), so a project scanned before coverage tracking cannot be reported as fully indexed. which_paths_indexed matches paths EXACTLY, de-duplicated, and re-filters the returned rows against the requested set (:65-83); it must not normalize, because a second differing normalization let /src/a.py count as indexed while the traversal matched nothing (:68-70). The StructureGraphWriter wrappers for both only forward here (structure_queries_index.py:94-114)."
