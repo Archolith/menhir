@@ -515,6 +515,51 @@ text summary says where the history actually begins. Read the report only as far
 Failures (missing, locked, unreadable or not-yet-migrated database) print one line to stderr and
 exit 1, so `--json` output on stdout is always either the report or empty.
 
+### Optional audit links in file blast radius
+
+By default, `query_structure(query_type="blast_radius")` returns the ordinary graph
+answer. File queries can also show which audit units own, watch, test or cite a
+changed path. The theorem selector stays separate.
+
+On the MCP host, use an operator-controlled Menhir state directory outside the
+checkout. Set `MENHIR_STATE_DIR` explicitly if the default points into a workspace.
+Create `impact-providers.json` there with the exact indexed project name.
+
+```json
+{
+  "projects": {
+    "menhir": [
+      {"type": "menhir_audit", "enabled": true, "snapshot": "audit-links.json"}
+    ]
+  }
+}
+```
+
+From a trusted Menhir checkout with the audit registry, run the following command
+at the clean commit used for ingestion. Capture stdout as UTF-8 in a temporary
+file and replace `audit-links.json` in the state directory only on success.
+
+```sh
+python -m scripts.section_audit --ref HEAD export-impact > audit-links.tmp
+```
+
+Restart the MCP host after configuration changes. Refresh the snapshot after
+each new indexed commit. The host rereads it for enabled file queries. Use a
+simple JSON filename with letters, digits, underscores or hyphens. Keep exports
+private because they list all tracked paths. The server reads data only.
+Additional systems can implement `ImpactProvider` and register their factory in
+the host's `PROVIDERS` mapping. Configuration cannot load executable plugins.
+
+A complete empty result covers only declared links at the indexed revision.
+Citations include unsuperseded reviews and say nothing about whether those
+reviews are current. Use `section_audit report` to check review freshness.
+Dirty, incomplete or unknown indexes, revision mismatches and missing paths
+cannot establish absence. Provider failures leave the graph answer intact.
+Limits are 64 KiB of configuration, eight enabled providers per project, a
+two-second response budget per provider, 16 MiB per audit export and 25 displayed
+links. A timeout stops waiting for the worker. It cannot interrupt a blocked
+filesystem read, so keep snapshots on local storage.
+
 ## 6. Give agents the operating contract
 
 Use [`agent-usage.md`](agent-usage.md) as the explanation and copy

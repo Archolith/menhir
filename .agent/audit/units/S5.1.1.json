@@ -6,6 +6,8 @@
   "parent": "S5.1",
   "risk": "high",
   "owns": [
+    "src/menhir/infrastructure/project_scanner_lean.py",
+    "src/menhir/infrastructure/project_scanner_lean_symbols.py",
     "src/menhir/infrastructure/project_scanner.py",
     "src/menhir/infrastructure/project_scanner_calls.py",
     "src/menhir/infrastructure/project_scanner_core.py",
@@ -45,6 +47,7 @@
     "src/menhir/infrastructure/text_io.py#read_text_utf8"
   ],
   "tests": [
+    "tests/test_project_scanner_lean.py",
     "tests/test_project_scanner.py",
     "tests/test_python_call_links.py",
     "tests/test_scan_memory.py",

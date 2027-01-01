@@ -6,6 +6,8 @@
   "parent": "S5.1",
   "risk": "high",
   "owns": [
+    "src/menhir/infrastructure/structure_proofs.py",
+    "src/menhir/infrastructure/structure_proof_bulk.py",
     "src/menhir/infrastructure/structure_queries.py",
     "src/menhir/infrastructure/structure_queries_core.py",
     "src/menhir/infrastructure/structure_queries_project.py",
@@ -42,6 +44,8 @@
     "src/menhir/infrastructure/structure_queries_retire.py#RetireMixin"
   ],
   "tests": [
+    "tests/test_structure_proofs.py",
+    "tests/test_structure_proof_bulk.py",
     "tests/test_structure_queries.py",
     "tests/test_structure_publication.py",
     "tests/infrastructure/test_structure_folder_save_online.py",

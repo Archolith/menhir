@@ -153,6 +153,7 @@ def build_parser() -> argparse.ArgumentParser:
     report.add_argument("--unit", action="append", default=[], metavar="Sx.y.z",
                         help="Limit to one unit; repeatable, combined with --section as a union")
 
+    sub.add_parser("export-impact", help="Export declared file links as JSON at --ref")
     radius = sub.add_parser("blast-radius", help="Show declared audit links for one tracked path at --ref")
     radius.add_argument("path", help="Exact repository-relative file path")
 
@@ -223,16 +224,16 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write(f"error: {exc}\n")
         return 2
 
-    if args.command == "blast-radius":
-        from .blast_radius import audit_impact
+    if args.command in {"blast-radius", "export-impact"}:
+        from .blast_radius import audit_impact, export_impact
 
         try:
-            result = audit_impact(inventory, args.path)
+            result = export_impact(inventory) if args.command == "export-impact" else audit_impact(inventory, args.path)
         except (GitEvidenceError, KeyError, TypeError, ValueError) as exc:
             sys.stderr.write(f"Cannot read audit links: {exc}\n")
             return 2
         _dump_json(result)
-        return 0 if result["status"] != "unavailable" else 2
+        return 0 if result.get("status") != "unavailable" else 2
 
     if args.command == "inventory":
         payload = inventory.payload()
