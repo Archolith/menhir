@@ -264,6 +264,15 @@ audit. Say in the pull request which units were rechecked. If another pull reque
 merges first and changes the same evidence files, merge `main` and recheck those
 units again. A pull request that changes no evidence file needs no record.
 
+Two open pull requests can recheck the same unit from the same older record, even
+when they change different files. Once both merge, the report cannot tell which
+record counts, and a later record can replace only one of them. So before merging,
+merge `main` and check whether it holds a newer record for a unit you rechecked. If
+it does, delete your unmerged record and recheck the unit on top of that one.
+`tests/section_audit/test_competing_records.py` enforces this: it runs in the
+required `offline-tests` job, so the merge queue drops the second pull request.
+Stale reviews stay advisory.
+
 ### Limit extra evidence to the checks it supports
 
 A file passed with `--evidence` supports every check in the record. When an

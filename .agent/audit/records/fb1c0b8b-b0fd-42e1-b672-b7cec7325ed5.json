@@ -195,7 +195,7 @@
   "reviewer": "Claude Code (orchestrator)",
   "schema": 1,
   "scope_notes": "Recheck of 2783bee2-e3a4-469e-812b-9a360669ff1f after the optional recall limits on build_context (#720), not a second full review. The diff since bfd9bdefa in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
-  "supersedes_review_uuid": "2783bee2-e3a4-469e-812b-9a360669ff1f",
+  "supersedes_review_uuid": "cc0e3718-42f3-49f7-a3cc-b20e0f0a8dda",
   "unit": "S3.5.9",
   "unknowns": [
     "When the telemetry queue is full the row is written on the event loop; the delay was not measured."
