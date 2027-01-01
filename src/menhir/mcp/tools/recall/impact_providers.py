@@ -1,0 +1,163 @@
+"""Operator-selected, read-only additions to file blast radius."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+from typing import Protocol
+
+from menhir.infrastructure.paths import state_dir
+
+_LOG = logging.getLogger(__name__)
+_MAX_LINKS = 25
+_MAX_PROVIDERS = 8
+
+
+@dataclass(frozen=True)
+class ImpactRequest:
+    project: str
+    paths: tuple[str, ...]
+    revision: str
+    clean_index: bool
+
+
+@dataclass(frozen=True)
+class ImpactReport:
+    status: str
+    details: tuple[str, ...] = ()
+
+
+class ImpactProvider(Protocol):
+    """Trusted implementations describe their scope and report independently."""
+
+    capabilities: str
+
+    def inspect(self, request: ImpactRequest) -> ImpactReport: ...
+
+
+def _read(path: Path, limit: int) -> dict:
+    if path.is_symlink() or not path.is_file():
+        raise FileNotFoundError("Expected a regular file")
+    with path.open("rb") as stream:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError("Impact data exceeds size limit")
+    data = json.loads(raw.decode("utf-8-sig"))
+    if not isinstance(data, dict):
+        raise ValueError("Expected an object")
+    return data
+
+
+def _link(unit: str, roles: list[str]) -> str:
+    if not re.fullmatch(r"S[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}", unit):
+        raise ValueError("Invalid unit")
+    if not isinstance(roles, list) or not 1 <= len(roles) <= 4:
+        raise ValueError("Invalid roles")
+    if not set(roles) <= {"owns", "tests", "watches", "evidence"}:
+        raise ValueError("Unknown role")
+    return f"{unit} ({', '.join(roles)})"
+
+
+class AuditProvider:
+    capabilities = "declared ownership, watches, tests and citations (review freshness unchecked)"
+
+    def __init__(self, directory: Path, options: dict) -> None:
+        name = options["snapshot"]
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+\.json", name):
+            raise ValueError("Expected a snapshot basename")
+        self.snapshot = directory / name
+
+    def inspect(self, request: ImpactRequest) -> ImpactReport:
+        if not request.clean_index or not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", request.revision):
+            return ImpactReport("unverified index")
+        data = _read(self.snapshot, 16 * 1024 * 1024)
+        if data["schema"] != 1 or not isinstance(data["files"], dict):
+            raise ValueError("Unknown audit format")
+        if data["revision"] != request.revision:
+            return ImpactReport("stale snapshot")
+        return self._matches(request, data["files"])
+
+    @staticmethod
+    def _matches(request: ImpactRequest, files: dict) -> ImpactReport:
+        rows: list[str] = []
+        missing = 0
+        for path in request.paths:
+            if path not in files:
+                missing += 1
+                continue
+            for unit, roles in files[path].items():
+                if len(rows) == _MAX_LINKS:
+                    return ImpactReport("partial (link limit)", tuple(rows))
+                rows.append(f"{ascii(path)[:200]}: {_link(unit, roles)}")
+        if missing:
+            return ImpactReport(f"partial ({missing} paths absent)", tuple(rows))
+        return ImpactReport("complete" if rows else "complete (no declared links)", tuple(rows))
+
+
+# Registration is host code. Configuration cannot supply an import path.
+PROVIDERS: Mapping[str, Callable[[Path, dict], ImpactProvider]] = {"menhir_audit": AuditProvider}
+
+
+@lru_cache(maxsize=8)
+def _configuration(directory: Path) -> dict:
+    try:
+        projects = _read(directory / "impact-providers.json", 65536)["projects"]
+        if isinstance(projects, dict):
+            return projects
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, KeyError, RecursionError):
+        pass
+    _LOG.warning("Invalid impact provider configuration. Optional impact disabled.")
+    return {}
+
+
+def _render(directory: Path, options: dict, request: ImpactRequest) -> str:
+    name = options["type"]
+    provider = PROVIDERS[name](directory, options)
+    result = provider.inspect(request)
+    revision = request.revision[:12] if re.fullmatch(r"[0-9a-f]{12}", request.revision[:12]) else "unknown"
+    heading = f"\n{name} [{provider.capabilities}] at index {revision}: {result.status}"
+    return heading + "".join(f"\n  {line}" for line in result.details)
+
+
+async def _section(directory: Path, options: dict, request: ImpactRequest) -> str:
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(_render, directory, options, request), timeout=2)
+    except Exception:
+        # Never expose local filenames, exception text or arbitrary configuration strings.
+        name = options.get("type")
+        label = name if isinstance(name, str) and name in PROVIDERS else "Unknown impact provider"
+        return f"\n{label}: unavailable (no conclusion)"
+
+
+async def optional_impact(project: str, paths: list[str], meta: dict) -> str:
+    """Append independent evidence only for explicitly enabled projects."""
+    try:
+        directory = state_dir()
+        projects = await asyncio.wait_for(asyncio.to_thread(_configuration, directory), timeout=2)
+    except Exception:
+        _LOG.warning("Cannot load impact provider configuration.")
+        return ""
+    entries = projects.get(project)
+    if not isinstance(entries, list):
+        return ""
+    enabled = [item for item in entries if isinstance(item, dict) and item.get("enabled") is True]
+    if not enabled or not paths:
+        return ""
+    clean = (
+        meta.get("indexed_dirty") is False
+        and meta.get("files_indexed") is not None
+        and not meta.get("partial_index")
+        and not meta.get("folders_pending")
+    )
+    request = ImpactRequest(project, tuple(dict.fromkeys(paths)), str(meta.get("indexed_commit") or ""), clean)
+    sections = await asyncio.gather(*(_section(directory, item, request) for item in enabled[:_MAX_PROVIDERS]))
+    suffix = "\nPartial impact (provider limit)" if len(enabled) > _MAX_PROVIDERS else ""
+    return "".join(sections) + suffix

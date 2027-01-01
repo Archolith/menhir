@@ -21,6 +21,21 @@ def test_pinned_cli_reads_tree_and_refuses_unknown_path(tmp_path, capsys) -> Non
     assert json.loads(capsys.readouterr().out)["status"] == "unavailable"
 
 
+def test_export_round_trip(tmp_path, capsys) -> None:
+    from menhir.mcp.tools.recall.impact_providers import AuditProvider, ImpactRequest
+
+    root = build_repo(tmp_path)
+    args = ["--root", str(root)]
+    assert main([*args, "export-impact"]) == 2
+    assert main([*args, "--ref", "HEAD", "export-impact"]) == 0
+    (tmp_path / "links.json").write_text(capsys.readouterr().out, encoding="utf8")
+    provider = AuditProvider(tmp_path, {"snapshot": "links.json"})
+    request = ImpactRequest("sample", (OWNED, "absent.py"), head_sha(root), True)
+    report = provider.inspect(request)
+    assert report.status.startswith("partial")
+    assert any("S1.3.5" in row and "owns" in row for row in report.details)
+
+
 def test_distinct_roles_evidence_only_and_replaced_review() -> None:
     units = {
         "owner": {"owns": ["a"], "watches": ["a"], "tests": ["b"]},
