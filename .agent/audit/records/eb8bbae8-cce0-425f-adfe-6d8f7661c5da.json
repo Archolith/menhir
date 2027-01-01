@@ -1,0 +1,286 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "b557825bc3baa05caa50aec31cd3bd082a5c34b4",
+        "path": "src/menhir/cli/bootstrap.py"
+      },
+      {
+        "blob": "a84002a535a59fc47faa85e48fc0361d86107140",
+        "path": "src/menhir/config/authority_gates.py"
+      },
+      {
+        "blob": "595f6d5d172492b40f8c5ebcfb0da3342c1bcefb",
+        "path": "src/menhir/core/bootstrap.py"
+      },
+      {
+        "blob": "562b917bd898e440aa951ebc95e8f8f5cf7850ec",
+        "path": "src/menhir/domain/assertion_operations.py"
+      },
+      {
+        "blob": "2a1bfba232c3f1705f2ff73385c9065a190ea3ac",
+        "path": "src/menhir/domain/recall.py"
+      },
+      {
+        "blob": "69762db2c4f772108b0e3a02d8166388e29e7549",
+        "path": "src/menhir/domain/scalar_view_authority.py"
+      },
+      {
+        "blob": "90acc403f7564620abf96f50e4027c9bfd9498e6",
+        "path": "src/menhir/domain/scalar_view_freshness.py"
+      },
+      {
+        "blob": "f892e2ba3934f9c391e7273afbf857021391ec58",
+        "path": "src/menhir/domain/stale_lead.py"
+      },
+      {
+        "blob": "64076b6b6b9d0fdc4e1f6743fc0d48a4d4f1ba54",
+        "path": "src/menhir/domain/temporal_intent.py"
+      },
+      {
+        "blob": "e0abaac8c5de7ae4991eedf280a3bbd6987d7bb3",
+        "path": "src/menhir/infrastructure/scalar_view_repository.py"
+      },
+      {
+        "blob": "ad8e4a508cee87aa657bdb23e446e2c6487295bb",
+        "path": "src/menhir/mcp/formatters_memory.py"
+      },
+      {
+        "blob": "0efe252e1d57af2c608996130768f110975d2805",
+        "path": "src/menhir/services/context_builder.py"
+      },
+      {
+        "blob": "68e69391788a829db6101826427753ca4251463c",
+        "path": "src/menhir/services/recall_pipeline_core.py"
+      },
+      {
+        "blob": "3be82c0841b879cf3bca17ce2a96866d776a1800",
+        "path": "src/menhir/services/recall_pipeline_notes.py"
+      },
+      {
+        "blob": "f0be337da564134f7df66cbeeafdd06e2bb5753e",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "c61a6a1af3151c27ca787d826bea5f529e3a9435",
+        "path": "src/menhir/services/recall_policies.py"
+      },
+      {
+        "blob": "9c1e87514452a5f1a646b92d1754845002f50de8",
+        "path": "src/menhir/services/recall_service.py"
+      },
+      {
+        "blob": "8d67cd4fc09ebcc9b718f44a210dfb85b6fda770",
+        "path": "src/menhir/services/scalar_state_service.py"
+      },
+      {
+        "blob": "b8d647513a8db671a8f5274a233c4b7b4154fcc9",
+        "path": "tests/e2e/test_e2e_18_opt_out.py"
+      },
+      {
+        "blob": "9ff5f85a4357e608378519bef4c487c080a1d0b6",
+        "path": "tests/test_approximate_recall_listing.py"
+      },
+      {
+        "blob": "a8b9f7c07e735ba2ad328d8d1246d35e27976079",
+        "path": "tests/test_assertion_operations_fail_closed.py"
+      },
+      {
+        "blob": "13d6aaf2f21026640e565c60de0d53831a16b5a8",
+        "path": "tests/test_authority_requires_lane.py"
+      },
+      {
+        "blob": "740c0c24fa4a39a771c6be6ded8cadc1a0b521dd",
+        "path": "tests/test_counting_recall_authority_only.py"
+      },
+      {
+        "blob": "c5705581689f0378f215acb379684d2f8a04a68b",
+        "path": "tests/test_history_intent_current_advisory.py"
+      },
+      {
+        "blob": "04785558bce75e0dca54ab5c0746050d307ac5d8",
+        "path": "tests/test_issue_923_922_recall_degradation.py"
+      },
+      {
+        "blob": "5eb65440bbd4072e76ec07cb81c6cf201a06a933",
+        "path": "tests/test_past_period_current_advisory.py"
+      },
+      {
+        "blob": "d3f05d994f5d33d97e482d3d25628f86fba5b1ce",
+        "path": "tests/test_s3_f1f2_enum_and_timestamp_fixes.py"
+      },
+      {
+        "blob": "623b7b73ab355e92fcaa1ba8b1348d837c1aa21d",
+        "path": "tests/test_scalar_view_freshness.py"
+      },
+      {
+        "blob": "bf8ee4cc7a36bb2356af37a74e9d8a128271108c",
+        "path": "tests/test_stale_lead_demotion.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/cli/bootstrap.py",
+      "src/menhir/core/bootstrap.py",
+      "src/menhir/domain/stale_lead.py",
+      "src/menhir/services/recall_pipeline_run.py",
+      "src/menhir/services/recall_same_slot_evidence.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/e2e/test_e2e_18_opt_out.py tests/test_approximate_recall_listing.py tests/test_assertion_operations_fail_closed.py tests/test_authority_requires_lane.py tests/test_counting_recall_authority_only.py tests/test_history_intent_current_advisory.py tests/test_issue_923_922_recall_degradation.py tests/test_s3_f1f2_enum_and_timestamp_fixes.py tests/test_scalar_view_freshness.py tests/test_stale_lead_demotion.py tests/test_past_period_current_advisory.py [258 passed, 1 skipped]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "3de5ffd4a94855047cc6e01c70e6551da7c95570c19d0474d7a69816bfcc3781"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A15",
+      "finding_id": "3445c4e2-9d4c-464f-8ec0-47a89aabb551/F15",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A failed read inside the authority lane is not reported to the caller. When the ended-value, as-of, evidence-tier or foundation read fails, the lane logs the error and continues with no note in the answer. A failed ended-value read drops the 'ended, current unknown' line. When a later slot fails and the lane rolls back, audit events already written for earlier slots stay."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "3445c4e2-9d4c-464f-8ec0-47a89aabb551/F16",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The current value of a slot is read twice in one recall. The authority lane and the history lane each call fetch_current_scalar_view_for_slot for the same slot."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-recheck-show-all-warden-labels-2027-01-01.md",
+  "method_version": 1,
+  "prior_review_uuid": "84d01763-1ad1-42d2-a985-f2b6e91102c3",
+  "repository": "Archolith/menhir",
+  "review_uuid": "eb8bbae8-cce0-425f-adfe-6d8f7661c5da",
+  "reviewed_at": "2027-01-01T19:09:27Z",
+  "reviewed_commit": "ca1db52219ad52beeab34d1db85397c0b6975b90",
+  "reviewer": "Claude Code (orchestrator)",
+  "schema": 1,
+  "scope_notes": "Recheck of 84d01763-1ad1-42d2-a985-f2b6e91102c3 after recalled memories got a list of every label that applies (#2042) and the structure scanner learned Lean (#1946), not a second full review. The diff since c995f2a41 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "84d01763-1ad1-42d2-a985-f2b6e91102c3",
+  "unit": "S3.6.2",
+  "unknowns": [
+    "The fix for #1945 was tested through RecallService with stubbed stores, not on a live database.",
+    "Whether audit-trail writes block the event loop when recall_audit_enabled is on was not checked."
+  ],
+  "unwired_code": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "F17 fixed by #2018.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "F14 fixed by #1948.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}

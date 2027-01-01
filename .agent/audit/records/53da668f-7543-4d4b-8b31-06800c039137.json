@@ -1,0 +1,364 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "96ebf26ebab691616420f418cc31c0cf100f1c0b",
+        "path": "src/menhir/config/settings_model.py"
+      },
+      {
+        "blob": "3fb81089838ed1d0e4051b2703a8f56b38e41aae",
+        "path": "src/menhir/domain/exhaustion.py"
+      },
+      {
+        "blob": "de2e32f55ba5c122709b08299474f181d7f53acc",
+        "path": "src/menhir/domain/intent_affinity.py"
+      },
+      {
+        "blob": "c36158284ff91ac08e85b45d00a8e7a8d240a323",
+        "path": "src/menhir/domain/namespace.py"
+      },
+      {
+        "blob": "9c48a69fdca84c0318bb06e87eceacb448fecc68",
+        "path": "src/menhir/domain/oracle_combiner.py"
+      },
+      {
+        "blob": "ce90ea4059ff1bec89292aad9c6e44e635a85712",
+        "path": "src/menhir/domain/oracles.py"
+      },
+      {
+        "blob": "40161b100e02e8b490a968eb3eaff97ec5b27b1d",
+        "path": "src/menhir/domain/query_intent.py"
+      },
+      {
+        "blob": "3e40bd897bacca0b74995a220ecd7b3e9983bd9f",
+        "path": "src/menhir/domain/recall_visibility.py"
+      },
+      {
+        "blob": "3fe1f650bbc78058a5906eda49a9019e7a0a111f",
+        "path": "src/menhir/domain/retrieval_tuning.py"
+      },
+      {
+        "blob": "db9e7708d1b87fc89ae9cee331dfb1fef2e94069",
+        "path": "src/menhir/domain/scope.py"
+      },
+      {
+        "blob": "ca8b05ff461074609078efaa5d3c97ad2563926f",
+        "path": "src/menhir/domain/temporal.py"
+      },
+      {
+        "blob": "5b86e7f1b4bf4bc299304f447743e19e23e185d5",
+        "path": "src/menhir/domain/warden.py"
+      },
+      {
+        "blob": "d018a052b410511503af2cb9d011a2fff3904ce1",
+        "path": "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py"
+      },
+      {
+        "blob": "120bee66f29bc4e3794a9c29fef8cef824c56726",
+        "path": "src/menhir/infrastructure/consolidation_queries_conflict_status.py"
+      },
+      {
+        "blob": "62737cb2880b49410746637385f1f556c19ef4f9",
+        "path": "src/menhir/infrastructure/consolidation_queries_resolve.py"
+      },
+      {
+        "blob": "43667c2a1fb2292fbffb2184ff399d58559c9ebe",
+        "path": "src/menhir/infrastructure/cypher.py"
+      },
+      {
+        "blob": "13bbbe01dc5bbbf73c463fc0365bd0b7d76e2cf7",
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py"
+      },
+      {
+        "blob": "1d11640285f70b17ac2d3a619f2bf56f0f89a6ce",
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py"
+      },
+      {
+        "blob": "78e351c791a24649be2182ea3fdeb46c34bdfe9d",
+        "path": "src/menhir/infrastructure/memory_queries_candidate.py"
+      },
+      {
+        "blob": "ad8e4a508cee87aa657bdb23e446e2c6487295bb",
+        "path": "src/menhir/mcp/formatters_memory.py"
+      },
+      {
+        "blob": "42e819150e022e533dd367d8cc73caf62bb2182f",
+        "path": "src/menhir/mcp/tools/conflict/list_conflicts.py"
+      },
+      {
+        "blob": "24fd658a8ca19a176821f9b1bfdbe47994746292",
+        "path": "src/menhir/services/assertion_pipeline.py"
+      },
+      {
+        "blob": "66aa99f804f249e5f79020ebe99876a8bca3ce21",
+        "path": "src/menhir/services/lifecycle_conflicts.py"
+      },
+      {
+        "blob": "ed19964d5d63041097738c589d21c46eea605a7a",
+        "path": "src/menhir/services/oracle_executor.py"
+      },
+      {
+        "blob": "2f80abe6440dbb27dd5ab697172d8cff3f2ce379",
+        "path": "src/menhir/services/recall_pipeline_history.py"
+      },
+      {
+        "blob": "f0be337da564134f7df66cbeeafdd06e2bb5753e",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "c8bd3114d9e19724d35cf192d816ec3b5897a3bf",
+        "path": "src/menhir/services/recall_support_adjacency.py"
+      },
+      {
+        "blob": "90b29da0e608bb664a2329cbb56dcd49b2ad2711",
+        "path": "src/menhir/services/recall_support_frontier.py"
+      },
+      {
+        "blob": "40374d2ad1a4b7fa16d7b02f5288464f25e24a2e",
+        "path": "src/menhir/services/retrieval_oracles.py"
+      },
+      {
+        "blob": "fb57672be4c82ef1088a1e2f7f04a4cb91f2f300",
+        "path": "src/menhir/services/scoring_service.py"
+      },
+      {
+        "blob": "f9daa0f93692987a8bf6baf5a5c5f539572160f7",
+        "path": "tests/test_all_warden_labels.py"
+      },
+      {
+        "blob": "70b5b31f6f1a850767370ec5d0d4a2e33dbc887e",
+        "path": "tests/test_assertion_pipeline.py"
+      },
+      {
+        "blob": "9cce2dd412e8c1c8f937257b110fee3ae77a2488",
+        "path": "tests/test_conflict_recall_flags.py"
+      },
+      {
+        "blob": "794adc60fda14711a5905207fe0a6c5dfdafefdf",
+        "path": "tests/test_replaced_label_on_past_questions.py"
+      },
+      {
+        "blob": "5d890638a48a0474a30498c226a25a66591eca13",
+        "path": "tests/test_s3_c12_warden.py"
+      },
+      {
+        "blob": "686fd1be2f6df655bb359172622cd7cd14832a9f",
+        "path": "tests/test_s3_c9_oracle_intent.py"
+      },
+      {
+        "blob": "944c81411454094600fbb2068d74bbdc94960bd3",
+        "path": "tests/test_warden_safety_matrix.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/services/recall_support_adjacency.py",
+      "src/menhir/services/recall_support_frontier.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_all_warden_labels.py tests/test_assertion_pipeline.py tests/test_conflict_recall_flags.py tests/test_replaced_label_on_past_questions.py tests/test_s3_c12_warden.py tests/test_s3_c9_oracle_intent.py tests/test_warden_safety_matrix.py [173 passed]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "77bf4d13295a649ec67b9a441f97a3b8df7a1d23187d5f7dacf8cabb18599a75"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "22730adb-43da-4c2e-bd06-0f4681e2af6d/F11",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. 'Is this still true?' questions hide a memory with an open conflict. The 'any' lens maps to CURRENT for the wardens, so ContradictionWarden refuses a row whose conflict is unresolved, although the lens is meant to show old and new side by side. Replaced rows are shown and labelled; only open conflicts are hidden."
+    },
+    {
+      "audit": "A14",
+      "finding_id": "22730adb-43da-4c2e-bd06-0f4681e2af6d/F13",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The unsettled_conflict label can never be reviewed or cleared. Aging a confirmed conflict sets 'auto-resolved' and clears the group id, and every listing, requeue and resolve query needs a group id. The label goes only if the memory enters a new conflict. Already tracked as #757."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "22730adb-43da-4c2e-bd06-0f4681e2af6d/F14",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A custom wardens list ignores contradiction_interrupt=True. The flag only affects the default chain, and nothing warns the caller. No src caller passes wardens (#1289)."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "22730adb-43da-4c2e-bd06-0f4681e2af6d/F15",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A candidate the executor leaves out disappears, and recall then keeps it unchecked. run() skips ids missing from the executor's result, and the frontier removes only ids it finds in outcome.refused. The production executor returns every id, so this needs a custom executor."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "22730adb-43da-4c2e-bd06-0f4681e2af6d/F16",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. OracleExecutor's prefetch changes what the oracles see but not what the wardens see. The wardens read the candidates passed to run(), so scope and conflict checks could use older metadata than the oracles. Nothing in src sets prefetch."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "22730adb-43da-4c2e-bd06-0f4681e2af6d/F17",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. No test covers a 'still true?' question against a memory with an open conflict. tests/test_s3_c9_oracle_intent.py covers replaced, ended, future and historical rows under that lens, but no conflict row."
+    },
+    {
+      "audit": "A14",
+      "finding_id": "b0a88d22-161f-40d0-a478-462689f86a21/F18",
+      "resolution_review_uuid": "53da668f-7543-4d4b-8b31-06800c039137",
+      "status": "resolved",
+      "summary": "P3. A question with an exact date returns a replaced memory with no label when only its facts or its superseded mark say it was replaced. For 'what did I drive as of 2025-03-01', such a row is admitted unlabelled; _label_replaced_history skips questions with a cutoff. Found while fixing F12, which covered undated questions only."
+    },
+    {
+      "audit": "A14",
+      "finding_id": "b0a88d22-161f-40d0-a478-462689f86a21/F19",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A replaced memory with a future expiry date gets no historical label on any question. TemporalOracle.evaluate skips its superseded check when expired_at is set, even if that date has not come yet, so a row with superseded_by or only expired facts gives no HISTORICALITY evidence. Found in the review of #2038."
+    },
+    {
+      "audit": "A14",
+      "finding_id": "53da668f-7543-4d4b-8b31-06800c039137/F20",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. On a plain question with the gate on, a current-value row past its own end date keeps its current-authority mark beside the historical label. The oracle admission guard labels the row historical first, and recall_pipeline_run.py clears the mark only when it adds that label itself, so the mark is cleared with the gate off or on a question about the past but not here. Recall never sets an end date on a value record itself; it can only come from one of the record's fact edges. Found in the review of #2042."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-recheck-show-all-warden-labels-2027-01-01.md",
+  "method_version": 1,
+  "prior_review_uuid": "b0a88d22-161f-40d0-a478-462689f86a21",
+  "repository": "Archolith/menhir",
+  "review_uuid": "53da668f-7543-4d4b-8b31-06800c039137",
+  "reviewed_at": "2027-01-01T19:08:57Z",
+  "reviewed_commit": "ca1db52219ad52beeab34d1db85397c0b6975b90",
+  "reviewer": "Claude Code (orchestrator)",
+  "schema": 1,
+  "scope_notes": "Recheck of b0a88d22-161f-40d0-a478-462689f86a21 after recalled memories got a list of every label that applies (#2042) and the structure scanner learned Lean (#1946), not a second full review. The diff since 40f69d69f in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "b0a88d22-161f-40d0-a478-462689f86a21",
+  "unit": "S3.4.3",
+  "unknowns": [
+    "Nothing was run on a live Neo4j or FalkorDB for this review; the conflict aging writers were compared by reading.",
+    "The lock order of the conflict aging writers was not traced."
+  ],
+  "unwired_code": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F15, F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F17.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F13, F19, F20.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}

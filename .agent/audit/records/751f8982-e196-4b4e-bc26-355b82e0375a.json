@@ -1,0 +1,279 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "3a2caeb8da2b97e19551b52941b9861f09db6ff7",
+        "path": "src/menhir/domain/identity_match.py"
+      },
+      {
+        "blob": "5a785cd9a24584af440da59642b406ce705eadf8",
+        "path": "src/menhir/domain/query_privacy.py"
+      },
+      {
+        "blob": "69156d5acbeca4db50c2e57201bd2c341531b23b",
+        "path": "src/menhir/domain/retirement_marker.py"
+      },
+      {
+        "blob": "86c6e12400703ec39dca8419741eab87271431a2",
+        "path": "src/menhir/domain/self_identity.py"
+      },
+      {
+        "blob": "b6ffc083ba2539ebe02bbb6e18aa7e199b10fa34",
+        "path": "src/menhir/domain/value_change.py"
+      },
+      {
+        "blob": "a6776c23b83d047f128640e8623f592881979efa",
+        "path": "src/menhir/infrastructure/replaced_value_cypher.py"
+      },
+      {
+        "blob": "11030bc7456ffa8cc5d39d083d104765463e2be5",
+        "path": "src/menhir/infrastructure/scalar_read_guards.py"
+      },
+      {
+        "blob": "37220e0de9eb3d50d5bf6d4d35bc65ca0ba75a81",
+        "path": "src/menhir/infrastructure/typed_assertion_change_reads.py"
+      },
+      {
+        "blob": "7a27f8c84ff1fce27fadbf51667a2bc8d75d07bf",
+        "path": "src/menhir/infrastructure/view_models_scalar.py"
+      },
+      {
+        "blob": "f0be337da564134f7df66cbeeafdd06e2bb5753e",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "c61a6a1af3151c27ca787d826bea5f529e3a9435",
+        "path": "src/menhir/services/recall_policies.py"
+      },
+      {
+        "blob": "1c192f28552b936ec85388e5747a3daee40a372c",
+        "path": "src/menhir/services/replaced_value_match.py"
+      },
+      {
+        "blob": "83d9d06cb9618f3306e39ca449f121d69434fe66",
+        "path": "src/menhir/services/typed_scalar_rules_binding.py"
+      },
+      {
+        "blob": "bbed02758f3ef2d180275a4364035b23a541d583",
+        "path": "src/menhir/services/typed_scalar_rules_grounding.py"
+      },
+      {
+        "blob": "d727c7782fd3ac710d9eb1cbe3b2bdf70497c903",
+        "path": "src/menhir/services/typed_scalar_rules_proposal.py"
+      },
+      {
+        "blob": "53a019e8bcc1d0e1a818caad813871a75cdc5ed1",
+        "path": "src/menhir/services/typed_scalar_rules_source.py"
+      },
+      {
+        "blob": "545fdf41720c6d8d9007ac97a82c4211c0f1fd5f",
+        "path": "src/menhir/services/value_change_labels.py"
+      },
+      {
+        "blob": "4f6c5693a9be7b50ae40953a144f4da5c9cb4547",
+        "path": "tests/infrastructure/test_change_labels_live.py"
+      },
+      {
+        "blob": "283bf95cbf25ce9c9a4d4e93c3ac8e2403db7846",
+        "path": "tests/infrastructure/test_suppression_turn_source_live.py"
+      },
+      {
+        "blob": "62fa09177cc009ecbbeb2a7941ac999ba39ca585",
+        "path": "tests/test_context_change_labels.py"
+      },
+      {
+        "blob": "fe62dd10041b0045b6ec1a4011b39865ca48faa9",
+        "path": "tests/test_replaced_value_match.py"
+      },
+      {
+        "blob": "f19e88dcf0efca73713cb0b6489be9f053bf746c",
+        "path": "tests/test_scalar_view_suppression_provenance_live.py"
+      },
+      {
+        "blob": "130ac1faa77c50d21c2f0abb93ca80b46958cd6f",
+        "path": "tests/test_value_change_labels.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/domain/recall.py",
+      "src/menhir/infrastructure/typed_assertion_repository.py",
+      "src/menhir/infrastructure/typed_assertion_write_repository.py",
+      "src/menhir/mcp/formatters_memory.py",
+      "src/menhir/services/context_builder.py",
+      "src/menhir/services/recall_pipeline_run.py",
+      "src/menhir/services/recall_policies.py",
+      "src/menhir/services/retire_judge.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_change_labels_live.py tests/infrastructure/test_suppression_turn_source_live.py tests/test_context_change_labels.py tests/test_replaced_value_match.py tests/test_scalar_view_suppression_provenance_live.py tests/test_value_change_labels.py [222 passed, 79 skipped]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "96568e1c7bffa3314769cc5c4241bd6be285835ccda58d8451ffd7b308e5a81d"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "fd1d67b4-ed97-4947-9f8c-74a14af23271/F01",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The latest of two equal statements is picked by comparing dates as text. _Labeller.match compares stale_valid_at as strings, which orders '...00Z' after '...00.500Z'. The shown day can differ only when the two are under a second apart across midnight."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "fd1d67b4-ed97-4947-9f8c-74a14af23271/F02",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The 25-mention limit counts retired and erased mentions. The read takes 26 mentions before it checks which episodes are readable, so a memory with many retired mentions gets no label."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "fd1d67b4-ed97-4947-9f8c-74a14af23271/F03",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Label reads have no time limit of their own. Up to six statements run in turn in a worker thread, and a slow one delays the whole answer. A failure returns the answer unlabelled with a note; a slow read does not."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "fd1d67b4-ed97-4947-9f8c-74a14af23271/F04",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. No test covers a long message or one that also states the new value. A source message that holds the user's quote is labelled in both cases, which the tests do not pin."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-recheck-show-all-warden-labels-2027-01-01.md",
+  "method_version": 1,
+  "prior_review_uuid": "43971c69-7116-4576-98a3-2e67eb9e060f",
+  "repository": "Archolith/menhir",
+  "review_uuid": "751f8982-e196-4b4e-bc26-355b82e0375a",
+  "reviewed_at": "2027-01-01T19:09:32Z",
+  "reviewed_commit": "ca1db52219ad52beeab34d1db85397c0b6975b90",
+  "reviewer": "Claude Code (orchestrator)",
+  "schema": 1,
+  "scope_notes": "Recheck of 43971c69-7116-4576-98a3-2e67eb9e060f after recalled memories got a list of every label that applies (#2042) and the structure scanner learned Lean (#1946), not a second full review. The diff since c995f2a41 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "43971c69-7116-4576-98a3-2e67eb9e060f",
+  "unit": "S3.6.4",
+  "unknowns": [
+    "Neo4j and FalkorDB returning the same labels was not observed; the live tests need a database.",
+    "Whether the database client's own statement timeout bounds the label reads was not traced."
+  ],
+  "unwired_code": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}
