@@ -10,7 +10,7 @@ from typing import Any, Callable
 from menhir.domain.namespace import normalize_namespace
 from menhir.domain.typed_assertion import TypedAssertion
 from menhir.infrastructure import consolidation_audit as _audit
-from menhir.infrastructure.publish_fence import CopyFenced
+from menhir.infrastructure.publish_fence import CopyFenced, refuse_if_gate_moved
 from menhir.services.typed_scalar_persistence import (
     bind_and_persist_typed_scalars,
     repair_pending_bindings,
@@ -170,7 +170,9 @@ class TypedScalarPerceptionService:
 
         `read_epoch` is the namespace's erase epoch, read before the caller loaded `episodes`; every
         write is admitted against it (ADR 0028). A write refused because its source is marked erased
-        is counted in `refused`; any other refusal raises ``CopyFenced``.
+        is counted in `refused`; any other refusal raises ``CopyFenced``. The same epoch and
+        `write_guard` are checked before every model and embedding call, so text erased during one
+        call is not sent in the next.
 
         `report_clean_turns` adds `clean_turns`: the episode uuids every sample read in full, the
         only turns where an empty result is evidence of no output (ADR 0011 evaluation receipt).
@@ -228,7 +230,14 @@ class TypedScalarPerceptionService:
         unclean: list[set[int | None]] = []
         track_unclean = defer_rebuild or report_clean_turns
 
+        def _before_send() -> None:
+            # The erase first: it also ends a counting claim, and is the better reason.
+            refuse_if_gate_moved(self._adapter.read_gate_fence(namespace), read_epoch)
+            if write_guard is not None:
+                write_guard()
+
         def _extract_once() -> list[TypedScalarProposal]:
+            _before_send()
             extra: dict[str, Any] = {}
             if track_unclean:
                 marks: set[int | None] = set()
@@ -297,6 +306,11 @@ class TypedScalarPerceptionService:
             def record_assertion(*args: Any, _record=record_assertion, **kwargs: Any) -> Any:
                 write_guard()
                 return _record(*args, **kwargs)
+        embed = self._embed
+        if embed is not None:
+            def embed(text: str, _embed=self._embed) -> list[float] | None:
+                _before_send()
+                return _embed(text)
         out = bind_and_persist_typed_scalars(
             decisions,
             linked_entities_for_episode=self._adapter.fetch_linked_entities_for_episode,
@@ -309,7 +323,7 @@ class TypedScalarPerceptionService:
             lookup_namespace_entities=getattr(
                 self._adapter, "lookup_entities_by_normalized_names", None),
             lookup_relation_entities=self._relation_binding_seam(),
-            embed=self._embed, embed_version=self._embed_version,
+            embed=embed, embed_version=self._embed_version,
         )
         out["decisions"] = len(decisions)
         out["committed"] = sum(1 for d in decisions if d.committed)

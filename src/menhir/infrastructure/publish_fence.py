@@ -1012,6 +1012,15 @@ class CopyFenced(Exception):
         self.reason = reason
 
 
+def refuse_if_gate_moved(gate: GateFence, read_epoch: int | None) -> None:
+    """Raise ``CopyFenced`` when an erase is open, or ran since ``read_epoch`` was read (skipped
+    when None). Also asked before text read at that epoch is sent to a model or embedder."""
+    if gate.erasing_ops:
+        raise CopyFenced("erasing_ops")
+    if read_epoch is not None and gate.epoch != read_epoch:
+        raise CopyFenced("epoch_moved")
+
+
 #: G-copy statement 2: re-read under the fence lock. ``$sources`` are the uuids the copier read.
 COPY_RECHECK_CYPHER = (
     "MATCH (f:EvidenceNamespaceFence {namespace_key: $namespace_key}) "
