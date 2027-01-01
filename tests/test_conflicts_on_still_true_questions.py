@@ -22,12 +22,14 @@ PLAIN = "how often do backups run"
 OPEN = {"conflict_group_id": "g1", "conflict_status": "unresolved"}
 
 
-async def _run(text: str, metadata: dict[str, object], *, auto_intent: bool = True):
+async def _run(
+    text: str, metadata: dict[str, object], *, auto_intent: bool = True, namespace: str | None = None,
+):
     pipeline = AssertionPipeline(
         LogSpaceOracleCombiner(), contradiction_interrupt=True, auto_intent=auto_intent,
     )
     outcome = await pipeline.run(
-        QueryContext(text=text), [CandidateMemory("m", "backups run nightly", metadata)],
+        QueryContext(text=text, namespace=namespace), [CandidateMemory("m", "backups run nightly", metadata)],
     )
     [row] = outcome.ranked
     return row
@@ -66,13 +68,27 @@ async def test_replaced_memory_in_an_open_conflict_gets_both_labels_on_still_tru
 @pytest.mark.parametrize("metadata", [
     {"erased_at": "2026-01-01T00:00:00Z"},
     {"valid_at": "not a date"},
-], ids=["erased", "invalid_dates"])
+    {"namespace": "elsewhere"},
+    {"created_at": "2999-01-01T00:00:00Z"},
+], ids=["erased", "invalid_dates", "other_namespace", "not_yet_known"])
 async def test_still_true_does_not_bring_back_rows_refused_for_another_reason(metadata) -> None:
-    assert (await _run(STILL, {**OPEN, **metadata})).decision is WardenDecision.REFUSE
+    mine = {**OPEN, "namespace": "here"}
+    assert (await _run(STILL, mine, namespace="here")).decision is WardenDecision.FLAG
+    refused = await _run(STILL, {**mine, **metadata}, namespace="here")
+    assert refused.decision is WardenDecision.REFUSE
 
 
-def _service(stub_graphiti_client, stub_memory_graph_adapter) -> RecallService:
-    texts = {"nightly": "backups run nightly", "weekly": "backups run weekly"}
+@pytest.mark.asyncio
+async def test_question_about_the_past_that_says_still_labels_the_conflict() -> None:
+    row = await _run("have we already tried this and does it still fail", OPEN)
+    assert (row.decision, row.label) == (WardenDecision.FLAG, WardenLabel.CONFLICT)
+
+
+def _service(
+    stub_graphiti_client, stub_memory_graph_adapter, nightly: str = "backups run nightly",
+    weekly: str = "backups run weekly",
+) -> RecallService:
+    texts = {"nightly": nightly, "weekly": weekly}
     stub_graphiti_client.search_scored_results = [
         ("nightly", texts["nightly"], 0.85), ("weekly", texts["weekly"], 0.80),
     ]
@@ -112,3 +128,19 @@ async def test_context_text_marks_both_sides_on_still_true(
     ).build_context(STILL)
     lines = [line for line in built.context.splitlines() if "flagged: conflict" in line]
     assert any("nightly" in line for line in lines) and any("weekly" in line for line in lines)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("other, shown", [
+    ("{} by hand", 2),
+    ("{}", 1),
+], ids=["almost_alike", "exact_copy"])
+async def test_context_text_merges_only_exact_copies_in_an_open_conflict(
+    stub_graphiti_client, stub_memory_graph_adapter, other, shown,
+) -> None:
+    text = "the backup job for the main database server copies every table to the remote store nightly"
+    service = _service(stub_graphiti_client, stub_memory_graph_adapter, text, other.format(text))
+    built = await ContextBuilderService(
+        recall_service=service, retrieval_tuning=RetrievalTuningConfig(),
+    ).build_context(STILL)
+    assert sum("flagged: conflict" in line for line in built.context.splitlines()) == shown
