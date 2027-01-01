@@ -650,6 +650,30 @@ COPIERS: tuple[CopierEntry, ...] = (
     ),
     # ------------------------------------------------------------------ exempt: not memory text
     CopierEntry(
+        _I + "structure_proof_bulk", "refresh_bulk",
+        "local proof edges and artifact digests", Gate.EXEMPT, "derived code structure without memory text",
+    ),
+    CopierEntry(
+        _I + "structure_proof_bulk", "repair_sources",
+        "local proof targets from the active artifact", Gate.EXEMPT, "derived code structure without memory text",
+    ),
+    CopierEntry(
+        _I + "structure_proofs", "publish_compiled_proofs",
+        "local proof edges and hashes", Gate.EXEMPT, "derived code structure without memory text",
+    ),
+    CopierEntry(
+        _I + "structure_proofs", "reconcile_sources",
+        "theorem source fingerprint and freshness", Gate.EXEMPT, "derived code structure without memory text",
+    ),
+    CopierEntry(
+        _I + "structure_queries_folders", "FolderSaveMixin.delete_symbols_not_in",
+        "retired symbol and caller status", Gate.EXEMPT, "derived code structure without memory text",
+    ),
+    CopierEntry(
+        _I + "structure_queries_project", "ProjectWriteMixin.complete_project",
+        "project publication metadata", Gate.EXEMPT, "derived code structure without memory text",
+    ),
+    CopierEntry(
         _I + "structure_queries_folders", "FolderSaveMixin.open_folder_save",
         "code-structure project node from disk", Gate.EXEMPT, "structure graph from files, not memory",
     ),

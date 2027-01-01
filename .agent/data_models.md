@@ -1086,3 +1086,11 @@ Concept id: `model.tests`
 `preference_key` groups matching statements within a namespace. `preference_json` carries
 scope and project evidence on episodes and candidate entities. Recall derives applicability
 from surviving evidence. Existing rows need no migration. Lifecycle scope and pin scope are unchanged.
+
+### Lean proof evidence
+
+Lean symbol observations optionally append a ninth value, the lowercase SHA-256 proof_hash. Do not treat this source fingerprint as compiler evidence. The project records proof_scan_generation, proof_claim, proof_artifact_generation, proof_artifact and proof_batch. A symbol records proof_state, proof_generation and proof_artifact. The repository reader returns absent for missing evidence, pending for an unverified declaration, stale for an ineligible snapshot or artifact mismatch, and current for verified direct local targets. Only current results include targets. Refresh is a complete transaction over a trusted local batch. It rejects annotated, external and statement links on replacement.
+
+### Bulk proof properties
+
+During refresh, the project stores proof_loading (attempt token), proof_loading_gen, proof_loading_batch and proof_loading_artifact. A successful final transaction checks previously published sources for omissions, clears these markers, and publishes proof_bulk, proof_claim, proof_batch, proof_artifact_generation, proof_artifact, proof_revision and proof_export_revision. A bulk symbol points to the artifact by generation and stores its own proof_hash, proof_state and proof_generation. The guarded reader withholds targets for projected (different revisions), stale, pending and absent results. PROOF_USES.in_statement is true for shared references and absent otherwise.

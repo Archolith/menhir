@@ -316,7 +316,7 @@ def _users_of_files(imports: list[ImportEdge], bindings: Mapping[str, FileImport
 def _has_symbols(path: str) -> bool:
     from menhir.infrastructure.polyglot_treesitter import lang_for_path
 
-    return path.endswith(".py") or lang_for_path(path) is not None
+    return path.endswith((".py", ".lean")) or lang_for_path(path) is not None
 
 
 class ProjectScanner:
@@ -573,6 +573,14 @@ class ProjectScanner:
                 if (e.source_path, e.target_path) not in seen_imp:
                     seen_imp.add((e.source_path, e.target_path))
                     result.imports.append(e)
+        from menhir.infrastructure.project_scanner_lean import lean_edges
+
+        lean_symbols: dict[str, list[SymbolEntry]] = {}
+        result.imports.extend(lean_edges(
+            root, file_entries, _read_text_for_scan, memory, result.import_sources_unread, lean_symbols,
+        ))
+        if result.stack == "unknown" and any(f.rel_path in {"lakefile.toml", "lakefile.lean"} for f in file_entries):
+            result.stack = "lean"
         result.test_edges = _detect_test_edges(file_entries, result.imports)
         result.endpoints = _detect_endpoints(root, file_entries, stack, memory)
         result.cross_project_refs = _detect_cross_project_refs(
@@ -596,6 +604,8 @@ class ProjectScanner:
             return extract_polyglot_symbols(_read_text_for_scan(root / path), path, lang_for_path(path) or "")
 
         def extract(fe: FileEntry) -> tuple[list[SymbolEntry], bool]:
+            if fe.rel_path.endswith(".lean"):
+                return lean_symbols.pop(fe.rel_path, []), False
             try:
                 return memory.recall("symbols", fe.rel_path, lambda: read_symbols(fe.rel_path))
             except OSError:
@@ -606,6 +616,7 @@ class ProjectScanner:
             [f for f in result.files if _has_symbols(f.rel_path)],
             extract, max_symbols, function_folders, filled_folders,
         )
+        lean_symbols.clear()
         result.function_folders = function_folders
         result.filled_folders = filled_folders
         result.folders_without_functions = sorted({
@@ -619,7 +630,7 @@ class ProjectScanner:
             )
 
         # Build function-level call graph from extracted symbols
-        if result.symbols:
+        if any(s.kind in {"function", "method", "class"} for s in result.symbols):
             _link_calls(root, result, without_symbols, python_calls, js_modules, poly, memory)
 
         result.name_uses = python_calls.name_uses.rows(

@@ -19,6 +19,16 @@ from menhir_scanner.snapshot.upload_client import ObservationUploader
 
 
 class InstalledScannerTest(unittest.TestCase):
+    def test_lean_theorem_in_installed_wheel(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "Example.lean").write_text(
+                "theorem wheelExample : True := by trivial\n", encoding="utf-8"
+            )
+            data = decode_observation(preview(root))
+        (symbol,) = data["symbols"]
+        self.assertEqual(symbol[:4], ["Example.lean", "wheelExample", "", "theorem"])
+
     def test_explicit_staging_only(self) -> None:
         env = {
             "MENHIR_BACKEND_URL": "https://example.invalid",

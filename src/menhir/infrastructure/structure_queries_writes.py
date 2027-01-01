@@ -218,10 +218,15 @@ class StructureWritesMixin:
                 )
             symbols_to_write = symbols
         else:
-            # Incremental — only delete symbols for files that changed
-            if changed_paths:
-                self.delete_symbols_not_in(project_name, project_id, {path: [] for path in changed_paths})
             symbols_to_write = [s for s in symbols if s.file_path in changed_paths]
+            if changed_paths:
+                # Preserve existing Lean identities and their incoming links. The merge
+                # below checks proof evidence independently of the file timestamp.
+                keep: dict[str, list[str]] = {path: [] for path in changed_paths}
+                for sym in symbols_to_write:
+                    if sym.file_path.endswith(".lean") and sym.kind in ("theorem", "lemma"):
+                        keep[sym.file_path].append(_symbol_path(sym))
+                self.delete_symbols_not_in(project_name, project_id, keep)
 
         # Mark the files whose symbols a cap left out. A changed file that is whole again loses the
         # mark, so its symbols are not reported as cut short for ever.
@@ -266,6 +271,7 @@ class StructureWritesMixin:
                 "symbol_signature": _scrub_signature(sym.signature),
                 "symbol_parent": sym.parent,
                 "symbol_decorator": sym.decorator,
+                "proof_hash": sym.proof_hash,
                 **stamps,
             }
             for sym in symbols
@@ -454,8 +460,11 @@ class StructureWritesMixin:
                 n.symbol_parent = row.symbol_parent,
                 n.symbol_decorator = row.symbol_decorator
             """
+        from menhir.infrastructure.structure_proofs import reconcile_sources
+
         for chunk in self._row_chunks(rows):
             self.neo4j.execute(query, {"rows": chunk, "sc": STRUCTURE_SOURCE_CONFIDENCE})
+            reconcile_sources(self.neo4j, chunk)
         return len(rows)
 
     # ------------------------------------------------------------------
