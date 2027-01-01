@@ -538,7 +538,9 @@ async def test_all_expired_edges_flag_demote_under_current_and_boost_under_histo
         ),
     )
     assert [r.uuid for r in res_hist.results] == ["e-exp", "e-cur", "e-mix"]
-    assert all(r.warden_label is None for r in res_hist.results)
+    # The replaced memory is labelled here too (S3.4.3 F12).
+    assert {r.uuid: _label(r.warden_label) for r in res_hist.results} == {
+        "e-exp": "historical", "e-cur": None, "e-mix": None}
 
 
 @pytest.mark.unit
