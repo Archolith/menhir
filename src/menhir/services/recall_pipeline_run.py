@@ -1486,19 +1486,6 @@ async def _run_recall(
                 query_ref(query), exc.__class__.__name__, exc_info=withheld_exc_info(exc),
             )
 
-    # --- Adjacency ---
-    _t = perf_counter()
-    eligible_uuids = [str(c["uuid"]) for c in candidate_inputs]
-    adjacency_notes: list[str] = []
-    adjacency_map, edge_index = (
-        await service._compute_adjacency(
-            eligible_uuids, namespace=namespace,
-            degradation_notes=adjacency_notes, temporal=temporal,
-        )
-        if eligible_uuids else ({}, {})
-    )
-    _t_phases["adjacency"] = int((perf_counter() - _t) * 1000)
-
     candidates: list[CandidateData] = []
     for c in candidate_inputs:
         try:
@@ -1511,7 +1498,7 @@ async def _run_recall(
                 similarity=float(c["similarity"]),
                 last_accessed_days_ago=float(c["last_accessed_days_ago"]),
                 edge_count=int(c["edge_count"]),
-                adjacency_score=adjacency_map.get(str(c["uuid"]), 0.0),
+                adjacency_score=0.0,  # set after the time fence
                 freshness=str(c["freshness"]),
                 has_conflict=bool(c.get("has_conflict")),
                 conflict_status=c.get("conflict_status") or None,
@@ -1557,7 +1544,7 @@ async def _run_recall(
     breaker_note = embed_breaker_note(service.graphiti_client)
     shared_note = " | ".join(n for n in (
         limit_note, breaker_note or entity_search_note, source_memory_note, observation_lane_note, history_lane_note,
-        facet_active_warning, *adjacency_notes,
+        facet_active_warning,
     ) if n) or None
 
     # Later values come from the scalar lane; with it off, only the graph's own marks are used (#1672).
@@ -1628,7 +1615,7 @@ async def _run_recall(
         _t = perf_counter()
         # Scalar/observation rows added by other lanes are not Entity graph hits.
         graph_candidate_ids = set(candidate_uuids)
-        provenance_ids = [uuid for uuid in eligible_uuids if uuid in graph_candidate_ids]
+        provenance_ids = [str(c["uuid"]) for c in candidate_inputs if str(c["uuid"]) in graph_candidate_ids]
         await service._attach_frontier_metadata(
             provenance_ids, metadata_by_uuid, warden_status=guard_status, namespace=namespace,
             include_current_edge_projection=temporal.world_only or temporal.cutoff is None or temporal.cutoff >= temporal.now,
@@ -1657,6 +1644,20 @@ async def _run_recall(
         excluded_roles.add(TemporalRole.EXPIRED_WORLD)
     candidates = [c for c in candidates if temporal_roles[c.uuid] not in excluded_roles]
     will_rerank = will_rerank and bool(candidates)
+
+    # --- Adjacency ---
+    # After the fence: a memory it removed must not add weight to its neighbours or set the maximum.
+    edge_index: dict[tuple[str, str], list[str]] = {}
+    if candidates:
+        _t = perf_counter()
+        adjacency_notes: list[str] = []
+        adjacency_map, edge_index = await service._compute_adjacency(
+            [c.uuid for c in candidates], namespace=namespace,
+            degradation_notes=adjacency_notes, temporal=temporal,
+        )
+        candidates = [replace(c, adjacency_score=adjacency_map.get(c.uuid, 0.0)) for c in candidates]
+        shared_note = " | ".join(n for n in (shared_note, *adjacency_notes) if n) or None
+        _t_phases["adjacency"] = int((perf_counter() - _t) * 1000)
 
     query_files = await get_query_files()
 
