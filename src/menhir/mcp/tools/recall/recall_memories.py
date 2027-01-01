@@ -146,7 +146,7 @@ async def recall_memories(
         file_context_project: Optional project name for file_context disambiguation. Auto-detected if omitted.
         namespace: Optional silo to scope this operation to. Empty = default/global behavior.
         include_invalidated: When True, a memory's facts include every superseded one. Default False = current facts first, then at most two superseded ones, labelled as such.
-        compact: True to drop per-item explainability (breakdown sub-scores, type) and candidates_evaluated, keeping only the decision-relevant fields (name, scope, score, relevance, summary, uuid), and return at most 5 source memories of 1000 chars each by default; an explicit source_memory_limit sets the count cap. None defers to the MENHIR_RECALL_COMPACT env default (off).
+        compact: True to drop per-item explainability (breakdown sub-scores, type) and candidates_evaluated, keeping only the decision-relevant fields (name, scope, score, relevance, summary, uuid), and return at most 5 source memories (plus any session neighbours) of 1000 chars each by default; an explicit source_memory_limit sets the count cap. None defers to the MENHIR_RECALL_COMPACT env default (off).
         trace: Include available retrieval diagnostics, not additional source text.
         include_warden_status: Include detailed Warden execution diagnostics (default false). Brief incomplete-check notices remain visible.
         source_memory_limit: Per-call size of the additive source-memory section (raw episode memories with their time, kept NEXT TO the ranked results, never fused into them). None = deployment default (on); 0 = off for this call; 1..50 = that many entries for this call. The section carries SESSION-scoped raw episodes, so it is off whenever include_session is false (promoted knowledge only); this tool always recalls with include_session=true.
@@ -221,8 +221,8 @@ class RecallMemoriesTool(BaseJsonTool):
         all of them in full on returned results; it does not search all historical
         episodes.
         compact=true omits per-item type/breakdown and candidates_evaluated, and
-        returns at most 5 source memories by default without enabling the lane
-        when disabled, and cuts each to 1000 chars, ending cut entries with "…" and
+        returns at most 5 source memories by default (session neighbours come on
+        top) without enabling the lane when disabled, and cuts each to 1000 chars, ending cut entries with "…" and
         truncated=true; an explicit source_memory_limit sets the count cap.
         Omitting compact uses the server default. trace=true requests retrieval
         diagnostics when available; it does not retrieve source text.

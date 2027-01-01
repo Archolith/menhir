@@ -152,22 +152,23 @@ The CLI hook (`menhir hook run`) bypasses the HTTP backend entirely and talks di
 Recall filters the default vector lane at raw Graphiti RRF < 0.15 **before scoring**. This is not cosine similarity. Results now expose `retrieval_score_kind` and `relevance_basis=rank_score_threshold_not_similarity` so consumers do not misread the legacy tier as calibrated confidence.
 
 - Junk/gibberish queries return zero results instead of "best of bad options"
-- No amount of adjacency, recency, or prominence can override a sub-threshold similarity
-- Borderline matches (similarity 0.15-0.30) still pass through but get `relevance: low`
+- No amount of adjacency, recency, or prominence can override a sub-threshold score
+- Borderline matches (score 0.15-0.30) still pass through but get `relevance: low`
 
 If `recall_memories` returns empty for a real query, the query text may be too vague or orthogonal to stored content. Try rephrasing with more specific domain terms.
 
 ### Relevance tier labels
 
-Every recall result includes a `relevance` field based on raw semantic similarity:
+Every recall result includes a `relevance` field based on its retrieval score, which is a
+rank score and not cosine similarity:
 
-| Tier | Similarity range | Meaning |
+| Tier | Retrieval score | Meaning |
 |------|-------------------|---------|
-| high | >= 0.70 | Strong semantic match |
+| high | >= 0.70 | Ranked near the top of the search |
 | medium | 0.40 - 0.69 | Moderate match, contextually useful |
 | low | 0.15 - 0.39 | Weak match, may be tangential |
 
-The tier is based on similarity alone, not the final combined score (which adds adjacency/recency/prominence boosts).
+The tier is based on that score alone, not the final combined score (which adds adjacency/recency/prominence boosts).
 
 ### When recall returns suspicious results
 

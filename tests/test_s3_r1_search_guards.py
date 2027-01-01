@@ -103,6 +103,28 @@ async def test_cosine_count_reports_uncertain_saturated_probe_as_unavailable(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("live", "dead", "limit", "expected"), [
+    (0, 2, 50, 0),   # only look-alikes no longer in use: the memory is unique
+    (2, 3, 50, 2),
+    (9, 3, 11, -1),  # full probe: live neighbors may lie beyond the cap
+    (10, 2, 11, 10),  # full probe, but ten already decide every sharpness gate
+    (11, 1, 11, 11),
+])
+async def test_cosine_count_leaves_out_memories_no_longer_in_use(
+    live: int, dead: int, limit: int, expected: int,
+) -> None:
+    rows = [{"uuid": f"dead{i}", "live": False} for i in range(dead)]
+    rows += [{"uuid": f"live{i}", "live": True} for i in range(live)]
+    wrapper = _wrapper([], rows)
+    wrapper.client.search_.return_value = SimpleNamespace(
+        nodes=[_node(row["uuid"]) for row in rows], node_reranker_scores=[0.9] * len(rows),
+    )
+    assert await wrapper.count_similar_by_cosine(
+        "fixture", exclude_uuid="self", min_cosine=0.5, limit=limit, group_ids=["named"],
+    ) == expected
+
+
+@pytest.mark.asyncio
 async def test_count_is_unavailable_if_the_final_read_cannot_verify() -> None:
     wrapper = _wrapper([_node("a")], [])
     wrapper.client.driver.execute_query.side_effect = RuntimeError("unavailable")
