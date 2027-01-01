@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Iterable
-from typing import Any
+from typing import Any, Protocol
 
 from menhir.domain.recall import ScalarAuthorityVerdict
 from menhir.domain.retrieval_tuning import CandidateSource
@@ -17,6 +17,10 @@ from menhir.domain.retrieval_tuning import CandidateSource
 logger = logging.getLogger(__name__)
 
 _RECHECKED_SOURCES = (CandidateSource.OBSERVATION, CandidateSource.SCALAR_AUTHORITY)
+
+
+class _ReadableIds(Protocol):
+    def readable_ids(self, ids: list[str]) -> set[str]: ...
 
 
 def _verdict_ids(verdict: ScalarAuthorityVerdict) -> set[str]:
@@ -29,7 +33,7 @@ def _verdict_ids(verdict: ScalarAuthorityVerdict) -> set[str]:
 
 
 async def drop_erased_since_read(
-    graph_adapter: Any,
+    graph_adapter: _ReadableIds,
     candidate_inputs: list[dict[str, Any]],
     authority_layer: list[ScalarAuthorityVerdict],
 ) -> set[str]:

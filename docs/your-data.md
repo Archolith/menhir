@@ -175,7 +175,18 @@ the memory, or an unfinished erase in the namespace):
 - **Enrichment.** The queue listing leaves covered episodes out. The stale-enrichment read keeps
   the row but leaves out its name and error text.
 - **Todo links.** A todo's inbound links leave covered memories out.
-- **Views.** `GET /views` leaves covered nodes out of its counters and their history.
+- **Views.** `GET /views` leaves covered nodes out of its counters and their history. Recall,
+  the timeline and the View report leave out a View that an erase covers, or that was built from a
+  covered memory.
+- **Recall.** Text a recall read before the erase began is checked again before it is returned.
+- **Todos and reminders.** Lists and searches leave covered ones out. `get_todo` keeps the id,
+  status and dates, and says the text is withheld.
+- **Artifacts.** Lists, questions and links leave covered ones out. `get_artifact` keeps the id,
+  type, status and dates, and says the rest is withheld.
+- **Candidates.** The review inbox leaves covered ones out. Approving one is refused as `erased` or
+  `erase_in_progress`, and it stays a candidate.
+- **Background work.** Conflict scans and consolidation don't send covered text to the model or the
+  embedder.
 
 The operator's namespace listing (`list_namespace_memories`) stays visible.
 

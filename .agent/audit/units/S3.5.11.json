@@ -7,6 +7,7 @@
   "risk": "high",
   "owns": [
     "src/menhir/domain/recall.py",
+    "src/menhir/services/recall_erase_recheck.py",
     "src/menhir/services/recall_pipeline_run.py",
     "src/menhir/services/recall_policies.py",
     "src/menhir/services/recall_same_slot_evidence.py"
