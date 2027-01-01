@@ -106,7 +106,7 @@ from menhir.services.erasure_self_release import (
 )
 from menhir.services.erasure_result_outcome import (
     derived_reason_codes,
-    erase_late_twin,
+    erase_late_twins,
     finish_erasure_outcome,
     replay_erasure_result,
     verification_reasons,
@@ -336,10 +336,10 @@ class ErasureCoordinator:
         # tombstone (B-1). Erase it now; the sweep's pending retry covers a crash before this.
         if not _follow_late_twin or dry_run:
             return outcome
-        return erase_late_twin(
-            self.journal, self.graph_adapter, node_uuid, outcome,
-            erase=lambda: self.erase_memory(
-                node_uuid, caller_namespace=caller_namespace, include_owner=include_owner,
+        return erase_late_twins(
+            self.journal, self.graph_adapter, targets, outcome,
+            erase=lambda target: self.erase_memory(
+                target, caller_namespace=caller_namespace, include_owner=include_owner,
                 _follow_late_twin=False
             ),
             erased_incomplete=ERASED_INCOMPLETE,

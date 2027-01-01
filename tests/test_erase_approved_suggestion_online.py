@@ -588,6 +588,23 @@ def _late_twin_during_erase(
     return twin, calls
 
 
+def test_late_twin_on_the_other_attempts_episode_is_erased_at_once(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cand, first = world.ingesting()
+    world.park_failed(first)
+    assert world.approve(cand)["reason"] == "episode_failed"
+    second = world.unlinked_episode(cand, monkeypatch)
+    twin, _ = _late_twin_during_erase(world, second, monkeypatch)
+
+    out = world.erase(first)
+
+    assert out["reason"] == "erased", out
+    assert out.get("late_twin_erased") == "erased", out
+    assert not world.exists(twin)
+    world.assert_clean()
+
+
 @pytest.mark.parametrize("late_twin", [False, True], ids=["plain", "late-twin"])
 def test_reject_then_add_the_same_cluster_again(
     world: _World, monkeypatch: pytest.MonkeyPatch, late_twin: bool

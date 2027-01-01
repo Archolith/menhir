@@ -605,6 +605,57 @@ def test_a_late_twin_follow_up_keeps_the_owner_opt_out(tmp_path) -> None:
     assert adapter.owner_args == [{"include_owner": False}, {"include_owner": False}]
 
 
+class _SiblingTwinAdapter(EvidenceAdapter):
+    """EvidenceAdapter where chosen erased queue nodes still link a twin until it is cleared."""
+
+    def __init__(self, evidence: dict[str, list[str]], flagged: set[str]) -> None:
+        super().__init__({}, evidence)
+        self.flagged = flagged
+
+    def delete_memory(self, node_uuid: str) -> bool:
+        was = super().delete_memory(node_uuid)
+        if node_uuid in self.flagged:  # a flagged queue node stays as a tombstone
+            self.present.add(node_uuid)
+        return was
+
+    def erasure_compensation_pending(self, episode_uuid: str) -> bool:
+        return episode_uuid in self.flagged
+
+    def clear_erasure_compensation(self, episode_uuid: str) -> bool:
+        self.flagged.discard(episode_uuid)
+        return True
+
+
+@pytest.mark.unit
+def test_a_late_twin_on_a_sibling_episode_is_erased_at_once(tmp_path) -> None:
+    adapter = _SiblingTwinAdapter({"queue-1": ["queue-2", "queue-3"]}, {"queue-2", "queue-3"})
+    coord, _db = _coordinator(tmp_path, adapter)
+
+    out = coord.erase_memory("queue-1")
+
+    assert adapter.flagged == set()
+    assert out["reason"] == ERASED and out["late_twin_erased"] == ERASED
+
+
+@pytest.mark.unit
+def test_a_failed_sibling_follow_up_is_not_hidden_by_a_later_one(tmp_path, monkeypatch) -> None:
+    adapter = _SiblingTwinAdapter({"queue-1": ["queue-2", "queue-3"]}, {"queue-2", "queue-3"})
+    coord, _db = _coordinator(tmp_path, adapter)
+    real = coord.erase_memory
+
+    def erase(target: str, **kwargs):
+        if target == "queue-2":
+            raise RuntimeError("graph down")
+        return real(target, **kwargs)
+
+    monkeypatch.setattr(coord, "erase_memory", erase)
+
+    out = real("queue-1")
+
+    assert out["incomplete_reasons"] == ["late_twin_erase_failed"]
+    assert adapter.flagged == {"queue-2", "queue-3"}, "both stay flagged for the sweep"
+
+
 class _GhostEvidenceAdapter(EvidenceAdapter):
     """EvidenceAdapter whose listed evidence target is not present in the graph."""
 
