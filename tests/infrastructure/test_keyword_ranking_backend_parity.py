@@ -353,6 +353,55 @@ def test_same_texts_with_different_uuids_and_reversed_insertion_order(
         assert neo4j_texts
 
 
+def test_code_index_rows_take_no_places_from_memories(
+    stores: tuple[Any, Any], ns: str
+) -> None:
+    """Better-matching file, symbol and legacy project-scan rows never fill a small limit."""
+    marks = {
+        "file": "n.structure_role = 'file'",
+        "symbol": "n.structure_role = 'symbol'",
+        "legacy": "n.source = 'project-scan', n.content = 'File: src/ledger.py'",
+        "merged": "n.source = 'claude-code', n.sources = ['claude-code', 'project-scan'], "
+        "n.content = 'File: src/ledger.py'",
+        "evidence": "n.is_evidence_projection = true",
+    }
+    word = f"ledger{uuidlib.uuid4().hex}"
+    for store in stores:
+        _entity(
+            store,
+            uuid=f"memory-{ns}",
+            name=f"{word} export",
+            summary=f"the quarterly export of the {word} was moved to Friday evenings",
+            group_id=ns,
+            tag=ns,
+        )
+        for role, mark in marks.items():
+            for index in range(4):
+                _entity(
+                    store,
+                    uuid=f"{role}-{index}-{ns}",
+                    name=word,
+                    summary=word,
+                    group_id=ns,
+                    tag=ns,
+                )
+            store.execute(
+                "MATCH (n:Entity) WHERE n.test_tag = $tag AND n.uuid STARTS WITH $prefix "
+                f"SET {mark}",
+                params={"tag": ns, "prefix": f"{role}-"},
+            )
+    _native_instants(stores[0], ns)
+    results = _assert_same_uuids(
+        _run(
+            stores,
+            _spec("node", word, group_ids=[ns], limit=3),
+            _spec("node", word, group_ids=[ns]),
+            _spec("node", word, group_ids=None, limit=3),
+        )
+    )
+    assert results == [[f"memory-{ns}"]] * 3
+
+
 def test_unrelated_namespace_records_added_to_one_database_only(
     stores: tuple[Any, Any], ns: str
 ) -> None:

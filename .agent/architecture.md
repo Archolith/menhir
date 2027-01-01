@@ -505,7 +505,8 @@ The system has a working ingestion pipeline:
    - Phase 1: `GraphitiClient.search_scored()` for hybrid node search (BM25 + cosine, RRF reranker)
    - Both lanes are Menhir's, through the fork's `SearchOperations` seam: the drivers override
      `search_ops` with one `graphiti_vector_search.MenhirSearchOperations` instance, which ranks the
-     four keyword lanes itself (`graphiti_keyword_search`) and answers the two vector searches from
+     four keyword lanes itself (`graphiti_keyword_search`; the entity lane leaves out code-index
+     rows before ranking) and answers the two vector searches from
      Neo4j vector indexes when ONLINE (`vector_indexes`), with a scan fallback (#574)
    - Groups are explicit: `''` is a real group and is passed through as sent, `[]` reads nothing,
      and the fork's `search` refuses `group_ids=None`, so unscoped reads use Menhir's own

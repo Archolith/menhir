@@ -14,6 +14,7 @@
   ],
   "watches": [
     "src/menhir/domain/namespace.py",
+    "src/menhir/domain/structural_memory.py",
     "src/menhir/infrastructure/cypher_dialect.py",
     "src/menhir/infrastructure/graphiti_candidate_capture.py",
     "src/menhir/infrastructure/graphiti_client_search.py",
@@ -48,7 +49,7 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "The candidate query and the by-uuid row query of every lane use the same tenant condition and search filter, so a row outside group_ids is never returned, and a row that left the scope between the two reads is dropped. group_ids=[] returns nothing; group_ids=None adds no group condition. Only the statistics count and page reads are unscoped, and no row they read is returned."
+      "text": "The candidate query and the by-uuid row query of every lane use the same tenant condition and search filter, so a row outside group_ids is never returned, and a row that left the scope between the two reads is dropped. group_ids=[] returns nothing; group_ids=None adds no group condition. Only the statistics count and page reads are unscoped, and no row they read is returned. The entity lane's candidate, row and scoped count queries also leave out code-index rows (non_structural_memory_cypher), so they take no place under the limit; the statistics still count them."
     },
     {
       "id": "I2",
