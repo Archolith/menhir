@@ -90,6 +90,7 @@ class WardenContext:
     recorded_conflict: bool = False  # persisted conflict group with unresolved status
     pending_conflict: bool = False   # conflict group still pending_llm_review (#651)
     unsettled_conflict: bool = False  # conflict auto-resolved without a decision (#652)
+    checks_currentness: bool = False  # "is this still true?": open conflicts are labelled, not refused
 
 
 @runtime_checkable
@@ -236,7 +237,8 @@ class ContradictionWarden:
 
     Contradiction (recorded unresolved conflict or oracle CONFLICT/CONTRADICT) means the
     candidate must not enter current-truth context until resolved -> REFUSE under current
-    intent; historical intent still gets it, labeled 'conflict' (history is preserved). This
+    intent; historical intent still gets it, labeled 'conflict' (history is preserved), and so
+    does a question that checks whether something is still true (S3.4.3 F11). This
     is stricter than OracleAdmissionWarden's FLAG; most-restrictive-wins makes the REFUSE win
     when both fire. Assertion-side only -- the Guard-1 heat-freeze is deferred (mutator side).
     """
@@ -272,7 +274,7 @@ class ContradictionWarden:
                     label=WardenLabel.UNSETTLED_CONFLICT,
                 )
             return WardenVerdict(WardenDecision.ADMIT, self.name, reason="no contradiction")
-        if ctx.intent is QueryIntent.CURRENT:
+        if ctx.intent is QueryIntent.CURRENT and not ctx.checks_currentness:
             return WardenVerdict(
                 WardenDecision.REFUSE,
                 self.name,
@@ -281,7 +283,10 @@ class ContradictionWarden:
         return WardenVerdict(
             WardenDecision.FLAG,
             self.name,
-            reason=f"contradiction under {ctx.intent.value} intent",
+            reason=(
+                "contradiction on a currentness check" if ctx.checks_currentness
+                else f"contradiction under {ctx.intent.value} intent"
+            ),
             label=WardenLabel.CONFLICT,
         )
 
