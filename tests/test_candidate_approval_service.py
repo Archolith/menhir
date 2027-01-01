@@ -124,6 +124,9 @@ class _FakeAdapter:
         self.calls.append(name)
         self.threads.append((name, threading.get_ident()))
 
+    def namespace_erasure_epochs(self) -> list[tuple[str, int]]:
+        return []
+
     def fetch_candidate(self, uuid: str, **scope: Any) -> dict[str, Any] | None:
         self.record("fetch_candidate")
         return self.candidate
@@ -233,7 +236,7 @@ class _FakeLifecycle:
     conflicts: int = 0
     batches: list[list[dict[str, Any]]] = field(default_factory=list)
 
-    async def _check_contradictions_batch(self, candidates: list[dict[str, Any]]) -> int:
+    async def _check_contradictions_batch(self, candidates: list[dict[str, Any]], **_kw: Any) -> int:
         self.batches.append(candidates)
         return self.conflicts
 

@@ -121,6 +121,7 @@ class CandidateService:
         covers is not promoted and answers ``erase_in_progress`` or ``erased``.
         """
         scope = _namespace_scope(namespace)
+        erasure_epochs = dict(await asyncio.to_thread(self.graph_adapter.namespace_erasure_epochs))
         candidate = await asyncio.to_thread(self.graph_adapter.fetch_candidate, uuid, **scope)
         if candidate is not None and candidate.get("withheld"):
             # An erase covers it: its name must not reach the embedder, nor its facts the graph.
@@ -171,7 +172,7 @@ class CandidateService:
             if candidate.get("namespace"):
                 batch_entry["namespace"] = candidate.get("namespace")
             conflicts_detected = await self.lifecycle_service._check_contradictions_batch(
-                [batch_entry]
+                [batch_entry], since=erasure_epochs
             )
         except Exception:  # best-effort: never fail an approval on a check error
             logger.warning("Contradiction check failed for approved candidate=%s", uuid, exc_info=True)

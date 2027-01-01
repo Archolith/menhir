@@ -83,7 +83,7 @@ async def test_callers_without_error_list_still_raise(
     svc = _svc(stub_memory_graph_adapter, stub_graphiti_client, correlation, monkeypatch)
 
     with pytest.raises(RuntimeError):
-        await svc._check_contradictions_batch([{"uuid": "a", "name": "entity-a", "content": "content a"}])
+        await svc._check_contradictions_batch([{"uuid": "a", "name": "entity-a", "content": "content a"}], since={})
 
 
 @pytest.mark.asyncio

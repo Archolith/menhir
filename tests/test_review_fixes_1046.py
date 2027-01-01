@@ -87,7 +87,7 @@ async def test_other_batch_callers_are_unchanged() -> None:
     host = _Host()
     host.graphiti_client.search_scored = AsyncMock(return_value=[("surv", "S", 0.97)])
     host._build_correlation_service = lambda: _MergeIntoSurvivor("surv")  # type: ignore[method-assign]
-    assert await host._check_contradictions_batch([{"uuid": "cand", "name": "c"}]) == 0
+    assert await host._check_contradictions_batch([{"uuid": "cand", "name": "c"}], since={}) == 0
 
 
 # --------------------------------------------------------------------------- unmerge lineage

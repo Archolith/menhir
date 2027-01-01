@@ -5,6 +5,7 @@ Part of FalkorBackend; composed by menhir.infrastructure.falkor_backend.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -40,10 +41,10 @@ class ExportsReadsMixin:
 
         return fetch_erasure_fence_states(self._store)
 
-    def readable_ids(self, ids: list[str]) -> set[str]:
+    def readable_ids(self, ids: list[str], *, since: Mapping[str, int] | None) -> set[str]:
         from menhir.infrastructure.withheld_memory import fetch_readable_ids
 
-        return fetch_readable_ids(self._store, ids)
+        return fetch_readable_ids(self._store, ids, since=since)
 
     def subject_export_relationships(self, namespace: str | None) -> list[dict[str, Any]]:
         from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params

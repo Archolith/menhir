@@ -218,10 +218,10 @@ class TimelineReplayMixin:
 
         return fetch_erasure_fence_states(self._store)
 
-    def readable_ids(self, ids: list[str]) -> set[str]:
+    def readable_ids(self, ids: list[str], *, since: Mapping[str, int] | None) -> set[str]:
         from menhir.infrastructure.withheld_memory import fetch_readable_ids
 
-        return fetch_readable_ids(self._store, ids)
+        return fetch_readable_ids(self._store, ids, since=since)
 
     def subject_export_relationships(self, namespace: str | None) -> list[dict[str, Any]]:
         start_namespace = _SUBJECT_EXPORT_NAMESPACE.format(var="n")

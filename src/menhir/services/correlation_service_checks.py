@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 PairClassifier = Callable[[str, str, float], Awaitable[tuple[str, "dict[str, Any] | None"]]]
 #: Called with each conflict result; returns True to end the node's scan there.
 ConflictHandler = Callable[[CorrelationResult], Awaitable[bool]]
-#: The graph adapter's ``readable_ids``: which of the ids no erase covers.
+#: The graph adapter's ``readable_ids`` with ``since`` bound: which of the ids no erase covers.
 ReadableIds = Callable[[list[str]], set[str]]
 
 
@@ -189,5 +189,7 @@ class CorrelationChecksMixin:
         return await scan_node(
             classify, self._graphiti, node_uuid, query,
             group_ids=group_ids, num_results=num_results, stop_on_drop=False,
-            exclude_uuids=exclude_uuids, readable_ids=self._repo.readable_ids,
+            exclude_uuids=exclude_uuids,
+            # The caller's claim fence covers its own text; this covers the node.
+            readable_ids=partial(self._repo.readable_ids, since=None),
         )

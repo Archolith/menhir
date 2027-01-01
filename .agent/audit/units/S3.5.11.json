@@ -22,6 +22,7 @@
   ],
   "tests": [
     "tests/test_s3_c16_recall_facade.py",
+    "tests/test_erase_in_progress_interleaving.py",
     "tests/test_recall_secret_guard.py",
     "tests/test_inferred_self_recall.py",
     "tests/test_recall_deterministic_ties_1161.py",

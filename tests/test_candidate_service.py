@@ -21,6 +21,9 @@ class _FakeAdapter:
     reject_result: bool = True
     calls: list[str] = field(default_factory=list)
 
+    def namespace_erasure_epochs(self) -> list[tuple[str, int]]:
+        return []
+
     def fetch_candidate(self, uuid: str, *, namespace: str | None = None) -> dict[str, Any] | None:
         self.calls.append(f"fetch:{uuid}" if namespace is None else f"fetch:{uuid}:{namespace}")
         return self.candidate
@@ -55,7 +58,7 @@ class _FakeLifecycle:
     raise_error: bool = False
     batches: list[list[dict[str, Any]]] = field(default_factory=list)
 
-    async def _check_contradictions_batch(self, candidates: list[dict[str, Any]]) -> int:
+    async def _check_contradictions_batch(self, candidates: list[dict[str, Any]], **_kw: Any) -> int:
         self.batches.append(candidates)
         if self.raise_error:
             raise RuntimeError("search down")

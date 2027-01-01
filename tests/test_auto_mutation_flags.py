@@ -310,7 +310,7 @@ def test_replay_of_unapplied_row_merges_when_on(monkeypatch, journal):
 
 # =========================================================================== classify_pair
 def _svc(coord, judge: str = "merged") -> CorrelationService:
-    repo = MagicMock(readable_ids=set)
+    repo = MagicMock(readable_ids=lambda ids, since: set(ids))
     repo.fetch_pair_name_embeddings.return_value = (None, None)
     svc = CorrelationService(repo, AsyncMock(), merge_coordinator=coord)
     svc._handle_merge_proposal = AsyncMock(return_value=judge)
@@ -372,7 +372,7 @@ async def test_batch_contradiction_check_does_not_queue_a_declined_merge(
     svc = _svc(MergeCoordinator(graph_adapter=_Graph(), journal=journal))
     host = _Host(svc, [("tgt", "T", 0.97), ("tgt2", "T2", 0.97)])
     host.record_conflict_pair = AsyncMock(return_value=("g", 2))
-    count = await host._check_contradictions_batch([{"uuid": "src", "name": "source"}])
+    count = await host._check_contradictions_batch([{"uuid": "src", "name": "source"}], since={})
     assert count == 0
     host.record_conflict_pair.assert_not_called()
 

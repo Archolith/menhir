@@ -191,7 +191,7 @@ class GraphBackend(ABC):
     def erasure_fence_states(self) -> list[dict[str, Any]]:
         raise GraphOperationNotImplemented(self.name, "erasure_fence_states")
 
-    def readable_ids(self, ids: list[str]) -> set[str]:
+    def readable_ids(self, ids: list[str], *, since: Mapping[str, int] | None) -> set[str]:
         """The ids whose text may still be served; see ``withheld_memory.fetch_readable_ids``."""
         raise GraphOperationNotImplemented(self.name, "readable_ids")
 

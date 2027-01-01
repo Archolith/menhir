@@ -52,7 +52,7 @@ HITS = [("x", "X", 0.97), ("y", "Y", 0.90), ("z", "Z", 0.97)]
 
 @pytest.mark.asyncio
 async def test_check_correlation_stops_after_the_node_is_merged_away() -> None:
-    svc = CorrelationService(MagicMock(readable_ids=set), _client(HITS))
+    svc = CorrelationService(MagicMock(readable_ids=lambda ids, since: set(ids)), _client(HITS))
     classify = _Classifier({
         "x": ("merged", {"merged": 1}),
         "y": ("conflict", {"reason": "strong_overlap_pending_review"}),
@@ -69,7 +69,7 @@ async def test_check_correlation_stops_after_the_node_is_merged_away() -> None:
 
 @pytest.mark.asyncio
 async def test_conflicts_before_the_merge_are_kept_and_later_hits_are_not() -> None:
-    svc = CorrelationService(MagicMock(readable_ids=set), _client(HITS))
+    svc = CorrelationService(MagicMock(readable_ids=lambda ids, since: set(ids)), _client(HITS))
     classify = _Classifier({
         "x": ("conflict", {"reason": "strong_overlap_pending_review"}),
         "y": ("merged", {"merged": 1}),
@@ -86,7 +86,7 @@ async def test_conflicts_before_the_merge_are_kept_and_later_hits_are_not() -> N
 @pytest.mark.asyncio
 async def test_without_a_handler_every_conflict_is_collected() -> None:
     """Enrichment queues the first conflict that writes, so later ones are fallbacks."""
-    svc = CorrelationService(MagicMock(readable_ids=set), _client(HITS))
+    svc = CorrelationService(MagicMock(readable_ids=lambda ids, since: set(ids)), _client(HITS))
     classify = _Classifier({t: ("conflict", {"reason": "r"}) for t in ("x", "y", "z")})
     svc.classify_pair = classify  # type: ignore[method-assign]
 
@@ -103,7 +103,7 @@ def test_the_batch_copy_is_gone() -> None:
 
 class _Host(LifecycleConsolidationMixin):
     def __init__(self, hits) -> None:
-        self.graph_adapter = MagicMock(readable_ids=set)
+        self.graph_adapter = MagicMock(readable_ids=lambda ids, since: set(ids))
         self.graphiti_client = _client(hits)
         self.llm = None
         self.settings = SimpleNamespace(conflict_cooldown_days=30)
@@ -120,10 +120,10 @@ async def test_both_live_callers_run_the_shared_loop() -> None:
 
     host = _Host([])
     with patch.object(checks, "scan_node", _spy):
-        await CorrelationService(MagicMock(readable_ids=set), _client([])).check_correlation(
+        await CorrelationService(MagicMock(readable_ids=lambda ids, since: set(ids)), _client([])).check_correlation(
             "n1", "q", namespace="tenant-a",
         )
-        await host._check_contradictions_batch([{"uuid": "n2", "name": "q", "namespace": "tenant-b"}])
+        await host._check_contradictions_batch([{"uuid": "n2", "name": "q", "namespace": "tenant-b"}], since={})
 
     assert [s["group_ids"] for s in seen] == [
         namespace_to_group_ids("tenant-a"), namespace_to_group_ids("tenant-b"),
@@ -137,7 +137,7 @@ async def test_consolidation_stops_after_a_merge_too() -> None:
     classify = _Classifier({"x": ("merged", {"merged": 1}), "y": ("conflict", {"reason": "r"})})
     host._build_correlation_service = lambda: SimpleNamespace(classify_pair=classify)  # type: ignore[method-assign]
 
-    assert await host._check_contradictions_batch([{"uuid": "src", "name": "q"}]) == 0
+    assert await host._check_contradictions_batch([{"uuid": "src", "name": "q"}], since={}) == 0
     assert classify.calls == [("src", "x")]
     host.graph_adapter.set_conflict.assert_not_called()
 
@@ -198,7 +198,7 @@ async def test_group_ids_reach_the_search_as_given() -> None:
 async def test_no_group_ids_searches_unscoped() -> None:
     """DOCUMENTED RESIDUAL (CF-63): an unresolvable namespace searches every group."""
     client = _client([])
-    await CorrelationService(MagicMock(readable_ids=set), client).check_correlation("u-1", "text")
+    await CorrelationService(MagicMock(readable_ids=lambda ids, since: set(ids)), client).check_correlation("u-1", "text")
     assert "group_ids" not in client.search_scored.await_args.kwargs
 
 
@@ -242,7 +242,7 @@ def test_the_pair_is_ordered_so_a_reverse_check_matches_the_same_edge(pair) -> N
 
 @pytest.mark.asyncio
 async def test_classify_pair_reports_a_matched_edge_as_not_created() -> None:
-    repo = MagicMock(readable_ids=set)
+    repo = MagicMock(readable_ids=lambda ids, since: set(ids))
     repo.create_related_to_edge.return_value = False
     svc = CorrelationService(repo, _client([]))
     action, details = await svc.classify_pair("s", "t", 0.75)

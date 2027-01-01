@@ -195,6 +195,9 @@ class _Adapter:
         self.candidate = candidate
         self.calls: list[tuple[str, tuple, dict]] = []
 
+    def namespace_erasure_epochs(self) -> list[tuple[str, int]]:
+        return []
+
     def fetch_candidate(self, uuid: str, **kwargs: Any) -> dict[str, Any] | None:
         self.calls.append(("fetch", (uuid,), kwargs))
         return self.candidate
@@ -216,7 +219,7 @@ class _Lifecycle:
         self.graphiti_client = MagicMock()
         self.graphiti_client.embed_query = embed
 
-    async def _check_contradictions_batch(self, batch: list[dict[str, Any]]) -> int:
+    async def _check_contradictions_batch(self, batch: list[dict[str, Any]], **_kw: Any) -> int:
         return 0
 
 

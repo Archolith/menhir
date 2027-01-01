@@ -8,6 +8,7 @@ cosine similarity but are not genuine contradictions, they should be linked
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -79,11 +80,11 @@ class CorrelationRepository(
         self._neo4j = neo4j
         self._backend = _backend
 
-    def readable_ids(self, ids: list[str]) -> set[str]:
+    def readable_ids(self, ids: list[str], *, since: Mapping[str, int] | None) -> set[str]:
         """See ``withheld_memory.fetch_readable_ids``."""
         from menhir.infrastructure.withheld_memory import fetch_readable_ids
 
-        return fetch_readable_ids(self._neo4j, ids)
+        return fetch_readable_ids(self._neo4j, ids, since=since)
 
     _INELIGIBLE_ROLE_BASE = (
         f"(n.structure_role IS NOT NULL) OR NOT ({non_derived_view_cypher('n')}) OR "

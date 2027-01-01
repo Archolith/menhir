@@ -19,10 +19,15 @@ from menhir.infrastructure.erasure_fence_cypher import (
     WITHHELD_REASON,
     episode_erasure_lookup_cypher,
     fence_idle_cypher,
+    fence_key_cypher,
     row_erasure_gate_cypher,
 )
 from menhir.infrastructure.graph_tx_types import GraphExecutor
-from menhir.infrastructure.scalar_read_guards import scalar_assertion_erasure_gate
+from menhir.infrastructure.scalar_read_guards import (
+    scalar_assertion_erasure_gate,
+    scalar_view_erasure_gate,
+)
+from menhir.infrastructure.view_erase_blank import scalar_view_kind_predicate
 
 __all__ = [
     "fetch_erasure_fence_states",
@@ -59,31 +64,47 @@ def withhold_row(row: Mapping[str, Any], keep: Collection[str]) -> dict[str, Any
     }
 
 
-def fetch_readable_ids(store: GraphExecutor, ids: Iterable[str]) -> set[str]:
+def fetch_readable_ids(
+    store: GraphExecutor, ids: Iterable[str], *, since: Mapping[str, int] | None
+) -> set[str]:
     """The ``ids`` whose text may still be served or sent on: present, unmarked, no erase running.
 
     For a flow that read text in one step and uses it in a later one. ``ids`` name entities, Views,
-    episodes or typed assertions; an assertion is also checked on its source and its subject. An
-    id that no longer exists is left out, so an erase that began and finished in between counts.
+    episodes or typed assertions. An assertion is also checked on its source and its subject, a
+    scalar View on its sources.
+
+    ``since`` is ``dict(namespace_erasure_epochs())`` from before that first read. A finished erase
+    can blank a row and keep its id, so an id whose namespace has erased anything since is left out
+    too. Pass ``None`` only when the caller holds no text from before this call.
     """
     wanted = sorted({str(value) for value in ids if value})
     if not wanted:
         return set()
-    statements = [
-        f"MATCH (n:{label}) WHERE n.uuid IN $ids\n{row_erasure_gate_cypher('n', 'n')}"
-        "RETURN DISTINCT n.uuid AS id"
-        for label in ("Entity", "Episodic")
-    ]
-    statements.append(
+    scalar_view = scalar_view_kind_predicate("coalesce(n.view_kind, '')")
+    row_gate = row_erasure_gate_cypher("n", "n")
+    entity_result = f"RETURN DISTINCT n.uuid AS id, {fence_key_cypher('n')} AS key"
+    statements = (
+        f"MATCH (n:Entity) WHERE n.uuid IN $ids AND NOT ({scalar_view})\n{row_gate}{entity_result}",
+        f"MATCH (n:Entity) WHERE n.uuid IN $ids AND {scalar_view}\n"
+        f"{scalar_view_erasure_gate('n', 'n')}{entity_result}",
+        f"MATCH (n:Episodic) WHERE n.uuid IN $ids\n{row_gate}{entity_result}",
         "MATCH (a:TypedAssertion) WHERE a.assertion_id IN $ids\n"
         f"{scalar_assertion_erasure_gate()}"
-        "RETURN DISTINCT a.assertion_id AS id"
+        f"RETURN DISTINCT a.assertion_id AS id, {fence_key_cypher('a')} AS key",
     )
-    return {
-        str(row["id"])
+    rows = [
+        (str(row["id"]), str(row["key"]))
         for statement in statements
         for row in store.execute(statement, params={"ids": wanted}) or ()
+    ]
+    if since is None or not rows:
+        return {id_ for id_, _key in rows}
+    # Read after the rows: an erase that runs in between has raised the epoch by now.
+    now = {
+        str(fence["namespace_key"]): int(fence["erasure_epoch"])
+        for fence in fetch_erasure_fence_states(store)
     }
+    return {id_ for id_, key in rows if now.get(key, 0) == since.get(key, 0)}
 
 
 def fetch_memory_row(

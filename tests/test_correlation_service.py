@@ -29,7 +29,7 @@ from menhir.infrastructure.correlation_queries import (
 
 def _make_repo() -> MagicMock:
     """Return a mock CorrelationRepository."""
-    repo = MagicMock(spec=CorrelationRepository, readable_ids=set)
+    repo = MagicMock(spec=CorrelationRepository, readable_ids=lambda ids, since: set(ids))
     repo.create_related_to_edge.return_value = True
     repo.merge_entity.return_value = {"merged": 1, "edges_bridged": 2, "deleted": 1}
     repo.correlation_exists.return_value = False
@@ -270,7 +270,7 @@ class TestJudgeGatedMerge:
     @pytest.mark.asyncio
     async def test_promoted_survivor_veto_blocks_merge(self) -> None:
         """SSOT-08: a PROMOTED node is merge-immune, even if the judge would confirm."""
-        repo = MagicMock(spec=CorrelationRepository, readable_ids=set)
+        repo = MagicMock(spec=CorrelationRepository, readable_ids=lambda ids, since: set(ids))
         repo.check_ineligible_node_veto.return_value = False
         repo.check_co_mention_veto.return_value = False
         repo.check_anchor_project_veto.return_value = False
@@ -300,7 +300,7 @@ class TestJudgeGatedMerge:
     @pytest.mark.asyncio
     async def test_promoted_absorbed_veto_blocks_merge(self) -> None:
         """SSOT-08: PROMOTED immunity applies regardless of which side of the pair it's on."""
-        repo = MagicMock(spec=CorrelationRepository, readable_ids=set)
+        repo = MagicMock(spec=CorrelationRepository, readable_ids=lambda ids, since: set(ids))
         repo.check_ineligible_node_veto.return_value = False
         repo.check_co_mention_veto.return_value = False
         repo.check_anchor_project_veto.return_value = False
@@ -330,7 +330,7 @@ class TestJudgeGatedMerge:
     @pytest.mark.asyncio
     async def test_co_mention_veto_blocks_merge(self) -> None:
         """Co-mention veto: if both entities are MENTIONED by same episode, they are distinct."""
-        repo = MagicMock(spec=CorrelationRepository, readable_ids=set)
+        repo = MagicMock(spec=CorrelationRepository, readable_ids=lambda ids, since: set(ids))
         repo.check_ineligible_node_veto.return_value = False
         repo.check_co_mention_veto.return_value = True  # Veto fires
         repo.check_anchor_project_veto.return_value = False
@@ -361,7 +361,7 @@ class TestJudgeGatedMerge:
     @pytest.mark.asyncio
     async def test_anchor_project_veto_blocks_merge(self) -> None:
         """Anchor-project veto: both anchored to different projects → veto."""
-        repo = MagicMock(spec=CorrelationRepository, readable_ids=set)
+        repo = MagicMock(spec=CorrelationRepository, readable_ids=lambda ids, since: set(ids))
         repo.check_ineligible_node_veto.return_value = False
         repo.check_co_mention_veto.return_value = False
         repo.check_anchor_project_veto.return_value = True  # Anchor project veto fires
@@ -392,7 +392,7 @@ class TestJudgeGatedMerge:
     @pytest.mark.asyncio
     async def test_ineligible_node_veto_structural_survivor(self) -> None:
         """Ineligible-node veto: structural survivor → veto."""
-        repo = MagicMock(spec=CorrelationRepository, readable_ids=set)
+        repo = MagicMock(spec=CorrelationRepository, readable_ids=lambda ids, since: set(ids))
         repo.check_ineligible_node_veto.return_value = True  # Structural or path-shaped node
         repo.check_co_mention_veto.return_value = False
         repo.check_anchor_project_veto.return_value = False
@@ -423,7 +423,7 @@ class TestJudgeGatedMerge:
     @pytest.mark.asyncio
     async def test_ineligible_node_veto_path_shaped_absorbed(self) -> None:
         """Ineligible-node veto: path-shaped absorbed node → veto."""
-        repo = MagicMock(spec=CorrelationRepository, readable_ids=set)
+        repo = MagicMock(spec=CorrelationRepository, readable_ids=lambda ids, since: set(ids))
         repo.check_ineligible_node_veto.return_value = True  # Path-shaped absorbed node
         repo.check_co_mention_veto.return_value = False
         repo.check_anchor_project_veto.return_value = False
@@ -454,7 +454,7 @@ class TestJudgeGatedMerge:
     @pytest.mark.asyncio
     async def test_ineligible_node_veto_fires_before_co_mention(self) -> None:
         """Ineligible-node veto runs FIRST, before co_mention check."""
-        repo = MagicMock(spec=CorrelationRepository, readable_ids=set)
+        repo = MagicMock(spec=CorrelationRepository, readable_ids=lambda ids, since: set(ids))
         repo.check_ineligible_node_veto.return_value = True  # Fires
         repo.check_co_mention_veto.return_value = True  # Also would fire
         repo.check_anchor_project_veto.return_value = False
@@ -485,7 +485,7 @@ class TestJudgeGatedMerge:
     @pytest.mark.asyncio
     async def test_ineligible_node_veto_does_not_fire_for_plain_names(self) -> None:
         """Ineligible-node veto does NOT fire for plain (non-structural, non-path-shaped) names."""
-        repo = MagicMock(spec=CorrelationRepository, readable_ids=set)
+        repo = MagicMock(spec=CorrelationRepository, readable_ids=lambda ids, since: set(ids))
         repo.check_ineligible_node_veto.return_value = False  # Plain names, no veto
         repo.check_co_mention_veto.return_value = False
         repo.check_anchor_project_veto.return_value = False
@@ -517,7 +517,7 @@ class TestJudgeGatedMerge:
     @pytest.mark.asyncio
     async def test_unanimous_judge_allows_merge(self) -> None:
         """Unanimous judge (k=3, all yes) allows merge to proceed."""
-        repo = MagicMock(spec=CorrelationRepository, readable_ids=set)
+        repo = MagicMock(spec=CorrelationRepository, readable_ids=lambda ids, since: set(ids))
         repo.check_ineligible_node_veto.return_value = False
         repo.check_co_mention_veto.return_value = False
         repo.check_anchor_project_veto.return_value = False
@@ -549,7 +549,7 @@ class TestJudgeGatedMerge:
     @pytest.mark.asyncio
     async def test_split_judge_blocks_merge(self) -> None:
         """Split judge votes (not unanimous) → conflict (fail-safe)."""
-        repo = MagicMock(spec=CorrelationRepository, readable_ids=set)
+        repo = MagicMock(spec=CorrelationRepository, readable_ids=lambda ids, since: set(ids))
         repo.check_ineligible_node_veto.return_value = False
         repo.check_co_mention_veto.return_value = False
         repo.check_anchor_project_veto.return_value = False
@@ -581,7 +581,7 @@ class TestJudgeGatedMerge:
     @pytest.mark.asyncio
     async def test_judge_unavailable_blocks_merge(self) -> None:
         """Judge unavailable → merge blocked, route to conflict (fail-safe)."""
-        repo = MagicMock(spec=CorrelationRepository, readable_ids=set)
+        repo = MagicMock(spec=CorrelationRepository, readable_ids=lambda ids, since: set(ids))
         repo.check_ineligible_node_veto.return_value = False
         repo.check_co_mention_veto.return_value = False
         repo.check_anchor_project_veto.return_value = False
@@ -602,7 +602,7 @@ class TestJudgeGatedMerge:
     @pytest.mark.asyncio
     async def test_judge_exception_blocks_merge(self) -> None:
         """Judge exception (None return) → merge blocked (fail-safe)."""
-        repo = MagicMock(spec=CorrelationRepository, readable_ids=set)
+        repo = MagicMock(spec=CorrelationRepository, readable_ids=lambda ids, since: set(ids))
         repo.check_ineligible_node_veto.return_value = False
         repo.check_co_mention_veto.return_value = False
         repo.check_anchor_project_veto.return_value = False
@@ -729,7 +729,7 @@ class TestMergeAuditTrail:
     @pytest.mark.asyncio
     async def test_identity_receipt_emitted(self) -> None:
         """Part 4: identity_decision event emitted with band, vetoes, judge votes."""
-        repo = MagicMock(spec=CorrelationRepository, readable_ids=set)
+        repo = MagicMock(spec=CorrelationRepository, readable_ids=lambda ids, since: set(ids))
         repo.check_ineligible_node_veto.return_value = False
         repo.check_co_mention_veto.return_value = False
         repo.check_anchor_project_veto.return_value = False

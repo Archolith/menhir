@@ -180,7 +180,10 @@ class CorrelationService(CorrelationChecksMixin):
 
         # The caller read this pair earlier; an erase may have started since, and everything below
         # sends the pair's text to a model or writes about it.
-        readable = await asyncio.to_thread(self._repo.readable_ids, [source_uuid, target_uuid])
+        # Only ids are held here (the text is read below), so there is no earlier read to compare.
+        readable = await asyncio.to_thread(
+            self._repo.readable_ids, [source_uuid, target_uuid], since=None
+        )
         if source_uuid not in readable:
             return "none", {"reason": "erase_in_progress"}
         if target_uuid not in readable:

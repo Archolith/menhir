@@ -83,11 +83,12 @@ class LifecycleConflictMixin:
         """
         ns = str(namespace).strip() if namespace is not None else ""
         page_size = max(1, min(limit, 2000))
+        erasure_epochs = dict(await asyncio.to_thread(self.graph_adapter.namespace_erasure_epochs))
         candidates = await asyncio.to_thread(
             self.graph_adapter.backend.find_conflict_scan_candidates,
             limit=page_size, cursor=cursor, namespace=ns,
         )
-        new_conflicts = await self._check_contradictions_batch(candidates)
+        new_conflicts = await self._check_contradictions_batch(candidates, since=erasure_epochs)
         next_cursor = str(candidates[-1]["uuid"]) if candidates else None
         return {
             "scanned": len(candidates),
