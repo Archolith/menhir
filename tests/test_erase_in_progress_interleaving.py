@@ -286,6 +286,23 @@ async def test_each_flow_notices_an_erase_that_finished_after_its_first_read(
     assert stub_graphiti_client.count_similar_by_cosine_calls == []
 
 
+@pytest.mark.asyncio
+async def test_a_conflict_scan_counts_the_memories_whose_search_failed(
+    stub_memory_graph_adapter: Any, stub_graphiti_client: Any
+) -> None:
+    """#1991: a scan whose every search failed must not read as a clean one."""
+    adapter = stub_memory_graph_adapter
+    rows = [{"uuid": u, "name": u, "content": f"text {u}"} for u in ("a", "b", "c")]
+    adapter.backend = SimpleNamespace(find_conflict_scan_candidates=lambda *_a, **_k: rows)
+    stub_graphiti_client.search_scored = AsyncMock(side_effect=RuntimeError("search is down"))
+    lifecycle = LifecycleService(graph_adapter=adapter, graphiti_client=stub_graphiti_client)
+
+    result = await lifecycle.scan_for_conflicts()
+
+    assert stub_graphiti_client.search_scored.await_count == 3
+    assert (result["scanned"], result["skipped"], result["new_conflicts"]) == (0, 3, 0)
+
+
 # --------------------------------------------------------------------------- consolidation
 
 

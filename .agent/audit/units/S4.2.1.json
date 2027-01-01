@@ -39,6 +39,7 @@
     "tests/test_conflict_tools.py",
     "tests/test_conflict_namespace_scope.py",
     "tests/test_cf120_stale_conflict_starvation.py",
+    "tests/test_erase_in_progress_interleaving.py",
     "tests/test_erase_in_progress_reads_online.py",
     "tests/test_erase_in_progress_sent_text.py"
   ],

@@ -50,6 +50,7 @@
     "tests/test_scoped_fact_fetch_live.py",
     "tests/test_cf120b_conflict_created_at_live.py",
     "tests/test_cf120_stale_conflict_starvation.py",
+    "tests/test_erase_in_progress_interleaving.py",
     "tests/test_erase_in_progress_reads_online.py",
     "tests/test_erase_in_progress_sent_text.py"
   ],
