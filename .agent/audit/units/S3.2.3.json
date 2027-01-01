@@ -32,12 +32,13 @@
     "tests/test_issue_923_922_recall_degradation.py",
     "tests/test_s3_c7_adjacency_groundwork.py",
     "tests/test_s3_r3_read_contracts.py",
-    "tests/test_recall_future_replacement.py"
+    "tests/test_recall_future_replacement.py",
+    "tests/test_recall_adjacency_after_time_fence.py"
   ],
   "invariants": [
     {
       "id": "I1",
-      "text": "_compute_adjacency reads graph_adapter.fetch_adjacency_pairs(eligible_uuids, namespace=namespace) in a worker thread. If the read raises or returns something other than a list or tuple, it logs, returns ({}, {}), and appends 'Graph adjacency unavailable; results were ranked without adjacency scores.' to degradation_notes when one is given (#923), so ranking without adjacency is not reported as a normal recall."
+      "text": "_compute_adjacency reads graph_adapter.fetch_adjacency_pairs(eligible_uuids, namespace=namespace) in a worker thread. If the read raises or returns something other than a list or tuple, it logs, returns ({}, {}), and appends 'Graph adjacency unavailable; results were ranked without adjacency scores.' to degradation_notes when one is given (#923), so ranking without adjacency is not reported as a normal recall. Recall calls it after the time fence, with only the candidates the fence kept, so a removed memory adds no weight and cannot set the maximum; when none is left it is not called."
     },
     {
       "id": "I2",

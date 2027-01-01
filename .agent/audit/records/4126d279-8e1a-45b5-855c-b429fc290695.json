@@ -1,0 +1,322 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "b96f846176f326525ceb5f2bf2df5517b61e4210",
+        "path": "src/menhir/domain/facets.py"
+      },
+      {
+        "blob": "9c48a69fdca84c0318bb06e87eceacb448fecc68",
+        "path": "src/menhir/domain/oracle_combiner.py"
+      },
+      {
+        "blob": "ce90ea4059ff1bec89292aad9c6e44e635a85712",
+        "path": "src/menhir/domain/oracles.py"
+      },
+      {
+        "blob": "5a785cd9a24584af440da59642b406ce705eadf8",
+        "path": "src/menhir/domain/query_privacy.py"
+      },
+      {
+        "blob": "3fe1f650bbc78058a5906eda49a9019e7a0a111f",
+        "path": "src/menhir/domain/retrieval_tuning.py"
+      },
+      {
+        "blob": "b8c322fc8fcc4f4963d3c4847f89cac4df56e236",
+        "path": "src/menhir/domain/temporal_lens.py"
+      },
+      {
+        "blob": "9cb22787529a54cfed51e0794edf18e7e13ab19b",
+        "path": "src/menhir/domain/warden.py"
+      },
+      {
+        "blob": "34477dfab9ff4afe2918a311a8982da0ea59967e",
+        "path": "src/menhir/infrastructure/openai_rate_limit.py"
+      },
+      {
+        "blob": "6bfe48ad93bdf0f8584308b5b1c09291354082d5",
+        "path": "src/menhir/services/assertion_pipeline.py"
+      },
+      {
+        "blob": "ed19964d5d63041097738c589d21c46eea605a7a",
+        "path": "src/menhir/services/oracle_executor.py"
+      },
+      {
+        "blob": "5e8794c190cde56aa9ce8319729a2da708882b34",
+        "path": "src/menhir/services/ranking_explain.py"
+      },
+      {
+        "blob": "ebce86aa47e4b705c754d6fa4fd362aa44c01715",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "96f4843d09b7f90131d7114d2a01582def332d25",
+        "path": "src/menhir/services/recall_support_adjacency.py"
+      },
+      {
+        "blob": "73539cfa490b14625b95d1690a2313ced7ab7cac",
+        "path": "src/menhir/services/recall_support_frontier.py"
+      },
+      {
+        "blob": "b6c9c6011482f616d3c3b06fe09b07dbbaefdec0",
+        "path": "src/menhir/services/rerank_oracle.py"
+      },
+      {
+        "blob": "40374d2ad1a4b7fa16d7b02f5288464f25e24a2e",
+        "path": "src/menhir/services/retrieval_oracles.py"
+      },
+      {
+        "blob": "4f9e1a94bc3e698c5b115aa67a3432a17665eea4",
+        "path": "tests/domain/test_cf59_temporal_lens_vocabulary.py"
+      },
+      {
+        "blob": "222d23e438252693bd930afffeec82f777d5a198",
+        "path": "tests/test_oracle_executor.py"
+      },
+      {
+        "blob": "a87183008d34d452f0e646da5ad3b917f0543e6e",
+        "path": "tests/test_oracle_live_inputs_579_566.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/domain/facets.py",
+      "src/menhir/domain/intent_affinity.py",
+      "src/menhir/domain/oracle_combiner.py",
+      "src/menhir/domain/warden.py",
+      "src/menhir/services/assertion_pipeline.py",
+      "src/menhir/services/recall_pipeline_run.py",
+      "src/menhir/services/recall_support_adjacency.py",
+      "src/menhir/services/recall_support_frontier.py",
+      "src/menhir/services/rerank_oracle.py",
+      "src/menhir/services/retrieval_oracles.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/domain/test_cf59_temporal_lens_vocabulary.py tests/test_oracle_executor.py tests/test_oracle_live_inputs_579_566.py [42 passed]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "1836bad01ea6001ed508986a475d647d9c62845b5194e8efd716204224117247"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A09",
+      "finding_id": "70d872c9-4226-4e3c-aa08-8d703827c57e/F01",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The per-oracle timeout and concurrency limit do not apply to the oracles in use. Every default oracle runs inline on the event loop, so per_oracle_timeout_s, the worker threads and the per-loop limit of 16 have no effect in production. The class and evaluate docstrings promise both bounds without saying so. The five oracles are short local code, so nothing is slow today."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "70d872c9-4226-4e3c-aa08-8d703827c57e/F02",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The inline failure path has no test. Production uses only inline oracles, but every failing-oracle test uses a class that goes to the worker path. A prefetch exception reaching the caller is also untested."
+    },
+    {
+      "audit": "A12",
+      "finding_id": "70d872c9-4226-4e3c-aa08-8d703827c57e/F03",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. OraclePacket.to_dict has no caller and leaves out fields. Nothing in src, tests or scripts calls it. It omits results, contributions and ranking_score; the trace reads those fields directly."
+    },
+    {
+      "audit": "A12",
+      "finding_id": "70d872c9-4226-4e3c-aa08-8d703827c57e/F04",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. OracleTarget.SAFETY and SCOPE_KEYS are unused in src. No oracle emits SAFETY, and the combiner only reports it as inapplicable (#1288). SCOPE_KEYS is read by one test."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "70d872c9-4226-4e3c-aa08-8d703827c57e/F05",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Candidates are deep-copied for a batch oracle that reads only ids. _run_batch_with_slot copies every candidate for each batch oracle, including PrecomputedBatchOracle, which looks up ids in a ready result. Measured at 1.3 ms for 50 candidates."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "70d872c9-4226-4e3c-aa08-8d703827c57e/F06",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A read-only mapping nested in candidate metadata cannot be copied. CandidateMemory deep-copies metadata, and deepcopy raises TypeError on a nested mappingproxy. In recall that would drop the oracle order and the warden gate for the request. No src caller nests one."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "70d872c9-4226-4e3c-aa08-8d703827c57e/F07",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. An oracle's own TimeoutError is reported as the deadline. The handler for asyncio.TimeoutError also catches a TimeoutError raised inside an oracle, so the note says 'timeout' for an error that is not the executor's limit."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "70d872c9-4226-4e3c-aa08-8d703827c57e/F08",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A failing oracle logs one warning per candidate. Each failed candidate and oracle pair logs a line, so one broken oracle over 50 candidates writes 50 warnings per recall. The lines hold no memory text."
+    },
+    {
+      "audit": "A13",
+      "finding_id": "70d872c9-4226-4e3c-aa08-8d703827c57e/F09",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The executor docstring credits immutable metadata for repeatable results. Results are repeatable because each consumer gets its own deep copy. The docstring says the metadata is an immutable mapping."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-recheck-adjacency-after-time-fence-2027-01-01.md",
+  "method_version": 1,
+  "prior_review_uuid": "a14e8ca2-0f19-4515-8dff-e788d38f4089",
+  "repository": "Archolith/menhir",
+  "review_uuid": "4126d279-8e1a-45b5-855c-b429fc290695",
+  "reviewed_at": "2027-01-01T16:11:11Z",
+  "reviewed_commit": "c995f2a4149b8d44535b9ba27748f1acccc7253c",
+  "reviewer": "Claude Code (orchestrator)",
+  "schema": 1,
+  "scope_notes": "Recheck of a14e8ca2-0f19-4515-8dff-e788d38f4089 after recall's adjacency read moved below the time fence (#2036), not a second full review. The diff since 12b66b0de in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "a14e8ca2-0f19-4515-8dff-e788d38f4089",
+  "unit": "S3.3.1",
+  "unknowns": [
+    "No hung or slow extension oracle was run against the shared thread pool.",
+    "Unconfirmed (A04): Hung extension oracles might fill the shared thread pool. The limit of 16 workers per loop can exceed the default thread pool size on a small machine, so hung workers could block other asyncio.to_thread users. It needs a custom oracle, which no src path supplies. Not run."
+  ],
+  "unwired_code": [
+    {
+      "disposition": "remove",
+      "evidence": "Searched src, tests and scripts: nothing calls it on a packet.",
+      "reachability": "ORPHANED",
+      "reason": "The ranking trace reads the packet's fields directly. See the finding on this method.",
+      "symbol": "src/menhir/domain/oracles.py#OraclePacket.to_dict"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Both src callers build the executor with default_oracles(), and is_inline_oracle accepts every default oracle, so this worker path runs only for an oracle a test supplies.",
+      "reachability": "TEST_ONLY",
+      "reason": "Keep it only if oracles from outside Menhir are still planned; otherwise it can go.",
+      "symbol": "src/menhir/services/oracle_executor.py#_run_sync"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Both src callers build the executor with default_oracles(), and is_inline_oracle accepts every default oracle, so this worker path runs only for an oracle a test supplies.",
+      "reachability": "TEST_ONLY",
+      "reason": "Keep it only if oracles from outside Menhir are still planned; otherwise it can go.",
+      "symbol": "src/menhir/services/oracle_executor.py#_sync_slots"
+    }
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F03, F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F01, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F03, F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F01, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F07, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}
