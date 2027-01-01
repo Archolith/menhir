@@ -1,0 +1,400 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "69d3e26fd2186836767c993f0a2da41e65121e6b",
+        "path": "scripts/unmerge.py"
+      },
+      {
+        "blob": "02233d7864a4064815052f995f01307fdbb087b2",
+        "path": "src/menhir/core/backend_runtime_admin_ops.py"
+      },
+      {
+        "blob": "b9ff4d5678f676a29b67136cc364d8015ee71916",
+        "path": "src/menhir/domain/erasure.py"
+      },
+      {
+        "blob": "ec113053eaa23b8fe0c82a78d5c516874afeeaf4",
+        "path": "src/menhir/domain/legacy_snapshot.py"
+      },
+      {
+        "blob": "bcd892bba0600e19bcf6190f41918cfaf1b3066a",
+        "path": "src/menhir/domain/merge_delta.py"
+      },
+      {
+        "blob": "24c59cf3c5a3dd34d9bde929ad188c107c7d34a4",
+        "path": "src/menhir/domain/merge_snapshot.py"
+      },
+      {
+        "blob": "6ad21b0ea13df71b30e36de9a9a6df1c13eba241",
+        "path": "src/menhir/infrastructure/graph_operations.py"
+      },
+      {
+        "blob": "ed5ccae2f9d4305111ea15deae4348a64087fe9d",
+        "path": "src/menhir/infrastructure/graph_operations_erasure_watermark.py"
+      },
+      {
+        "blob": "6104e0b8079039fe44f6fb5c9a87b0711c3ec314",
+        "path": "src/menhir/infrastructure/graph_operations_reads.py"
+      },
+      {
+        "blob": "b6dabaf685036f505aa7a4f0559ff372b55e84c8",
+        "path": "src/menhir/infrastructure/graph_operations_transitions.py"
+      },
+      {
+        "blob": "6bb3d5efb34a6f9c17019c7b3985800b29840b23",
+        "path": "src/menhir/infrastructure/memory_queries_namespace_erase.py"
+      },
+      {
+        "blob": "58e4644e834134e4ce7b094026170aeb2189f293",
+        "path": "src/menhir/infrastructure/operation_owner.py"
+      },
+      {
+        "blob": "b57f4fc71e7a234b47026551df3b058170cdb095",
+        "path": "src/menhir/infrastructure/typed_assertion_reconciliation.py"
+      },
+      {
+        "blob": "e79a19ca72a85ae8dc9e9ad9a98714aa6f1a10e9",
+        "path": "src/menhir/services/correlation_service.py"
+      },
+      {
+        "blob": "8a4a2ecfb2c6d09b47acd1c4d13892ac0aeadb73",
+        "path": "src/menhir/services/entity_profile_service.py"
+      },
+      {
+        "blob": "0a1ecfd1840d2616f8a1e333c587a1e3bf2c6659",
+        "path": "src/menhir/services/legacy_unmerge_coordinator.py"
+      },
+      {
+        "blob": "92ec62e25644d5ee4bdd16edf4a46dfc03a79d53",
+        "path": "src/menhir/services/merge_coordinator.py"
+      },
+      {
+        "blob": "36852d1d3b01e8bcf809bdeec9c3b55726c48120",
+        "path": "src/menhir/services/merge_proposal_service.py"
+      },
+      {
+        "blob": "65193959c0e30529c9ba139daabec232d8aae807",
+        "path": "src/menhir/services/merge_recoverability.py"
+      },
+      {
+        "blob": "b17d5cc574c22c93bdb10c5f30651630fb611cae",
+        "path": "src/menhir/services/saga_erasure_epoch.py"
+      },
+      {
+        "blob": "1521b0a5353bdb23c0bdc10d0e61a18b790a2678",
+        "path": "src/menhir/services/saga_preflight.py"
+      },
+      {
+        "blob": "a058cfcfaf7e5dd1914d84ea94a705ed0809d37b",
+        "path": "src/menhir/services/saga_reconcile_outcomes.py"
+      },
+      {
+        "blob": "d21f587708ab62b65cf394d1caadb62a80b20c0a",
+        "path": "src/menhir/services/saga_writer_heartbeat.py"
+      },
+      {
+        "blob": "7c333110d3d93b392e4cbc1c2e1bfb72fa12970c",
+        "path": "src/menhir/services/saga_writer_outcomes.py"
+      },
+      {
+        "blob": "403c20a3431b1acca682d3413ad0ea98c1a8eb3b",
+        "path": "src/menhir/services/scalar_consolidation.py"
+      },
+      {
+        "blob": "72ff5f18ff3e810c7a56f7c6a61555f25d9f6567",
+        "path": "src/menhir/services/scalar_state_service_reconcile.py"
+      },
+      {
+        "blob": "a081771caf29a5c0b1e638d79acd62b107400217",
+        "path": "src/menhir/services/scalar_state_service_repair.py"
+      },
+      {
+        "blob": "bb393b5d9684e4e892f25a5e5a5dedfdbd56801d",
+        "path": "src/menhir/services/split_unmerge_guard.py"
+      },
+      {
+        "blob": "19a669f83dca948c045256ea7dcff874c91ffbf1",
+        "path": "src/menhir/services/unmerge_coordinator.py"
+      },
+      {
+        "blob": "0abeab763c344745a6bd34140abb544b03bd41c3",
+        "path": "tests/infrastructure/test_entity_merge_backend_parity.py"
+      },
+      {
+        "blob": "41634ef8a64c830e33522b736b142411345b9233",
+        "path": "tests/infrastructure/test_falkor_unmerge_live.py"
+      },
+      {
+        "blob": "417008233a20af125934ed0536401b3de85bdbe9",
+        "path": "tests/test_cf232_legacy_unmerge_ownership.py"
+      },
+      {
+        "blob": "07950794f96ae7eaa7239feb138827318f47ec76",
+        "path": "tests/test_erasure_merge_undo.py"
+      },
+      {
+        "blob": "0414d492f49d7193c890cd2a15120e31f6dfd82f",
+        "path": "tests/test_erasure_merge_undo_online.py"
+      },
+      {
+        "blob": "82719430aa8e0469240b38fe77b810ec2a38f6f7",
+        "path": "tests/test_legacy_unmerge_live.py"
+      },
+      {
+        "blob": "97bcf8b719ace976bfebeed505b0578746649768",
+        "path": "tests/test_merge_delta.py"
+      },
+      {
+        "blob": "a298038eb76d5f5dc7b7dcccc153367b1bfbdcec",
+        "path": "tests/test_merge_keeps_fact_edges_live.py"
+      },
+      {
+        "blob": "a042bbc130e3e2c4a6f3aabe7ebe6c0599a96186",
+        "path": "tests/test_merge_keeps_fact_edges_plan.py"
+      },
+      {
+        "blob": "9c6b42689c99f88fb38eb6289ce8a38bb5ced78c",
+        "path": "tests/test_merge_mention_surfaces_plan.py"
+      },
+      {
+        "blob": "01560a623adcb507952ff3469f5715a6dc2e578b",
+        "path": "tests/test_merge_retention_live.py"
+      },
+      {
+        "blob": "3898583b16678686e999b278d7c26b453f3e7cd4",
+        "path": "tests/test_merge_retention_rule1.py"
+      },
+      {
+        "blob": "8194626bc02c5db529280f99899cb0f20373d370",
+        "path": "tests/test_review_fixes_1046_live.py"
+      },
+      {
+        "blob": "5b39c4f9acbbdca3f40e591a3c0e310ba3cce323",
+        "path": "tests/test_saga_recovery_matrix_live.py"
+      },
+      {
+        "blob": "457053202ea2ab640c2aaff621ec5cefaffbfc67",
+        "path": "tests/test_saga_writer_counterexamples.py"
+      },
+      {
+        "blob": "0426ad266dbc6f6052e246446778c26fdbea0a9d",
+        "path": "tests/test_split_unmerge_guard.py"
+      },
+      {
+        "blob": "d06fff0511ab0544e914a63179007af627f780a6",
+        "path": "tests/test_split_unmerge_guard_live.py"
+      },
+      {
+        "blob": "fd2cf1533b095ac34fdc4859b148e4e75725aa02",
+        "path": "tests/test_unmerge_coordinator_live.py"
+      },
+      {
+        "blob": "8e86d28e97120c9b4e18ce76da8ffd23e4771aa7",
+        "path": "tests/test_unmerge_precondition.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/correlation_queries.py",
+      "src/menhir/infrastructure/correlation_queries_merge.py",
+      "src/menhir/services/saga_preflight.py",
+      "src/menhir/services/split_coordinator.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q --run-online tests/infrastructure/test_entity_merge_backend_parity.py tests/infrastructure/test_falkor_unmerge_live.py tests/test_cf232_legacy_unmerge_ownership.py tests/test_erasure_merge_undo.py tests/test_erasure_merge_undo_online.py tests/test_legacy_unmerge_live.py tests/test_merge_delta.py tests/test_merge_keeps_fact_edges_live.py tests/test_merge_keeps_fact_edges_plan.py tests/test_merge_mention_surfaces_plan.py tests/test_merge_retention_live.py tests/test_merge_retention_rule1.py tests/test_review_fixes_1046_live.py tests/test_saga_recovery_matrix_live.py tests/test_saga_writer_counterexamples.py tests/test_split_unmerge_guard.py tests/test_split_unmerge_guard_live.py tests/test_unmerge_coordinator_live.py tests/test_unmerge_precondition.py (Neo4j 2026.11.0 and falkordblite 1.0.0; counted from one combined run) [366 passed]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "7522034dce1f4029c81ceed4f7482264c6b92e8fd90fb9358df2ed922ab091da"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A01",
+      "finding_id": "a0a6eba0-d4eb-4549-86e4-05a2bb73df85/F01",
+      "status": "open",
+      "summary": "The undo that review_merge points to is not in the installed package, and its script cannot open a FalkorDB store [P2]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "a0a6eba0-d4eb-4549-86e4-05a2bb73df85/F02",
+      "status": "open",
+      "summary": "Legacy undo accepts a merge that still has an exact snapshot, loses its facts for good and leaves the merge open, so the scalar repair pass moves the restored entity's later claims to the other entity [P2]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "a0a6eba0-d4eb-4549-86e4-05a2bb73df85/F03",
+      "status": "open",
+      "summary": "Undoing the first of two merges into one survivor strips what the second, still active merge brought, and then the second can never be undone [P2]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "a0a6eba0-d4eb-4549-86e4-05a2bb73df85/F04",
+      "status": "open",
+      "summary": "After a chain of merges is fully undone, get_entity_profile shows another person's facts (known #889 item 2, worse than filed) [P2]; #889"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "a0a6eba0-d4eb-4549-86e4-05a2bb73df85/F05",
+      "status": "open",
+      "summary": "A merge of an entity with a typed assertion still cannot be undone exactly and is still listed EXACT (known #889 item 1) [P2]; #889"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "a0a6eba0-d4eb-4549-86e4-05a2bb73df85/F06",
+      "status": "open",
+      "summary": "The recoverability inventory lists undone merges as recoverable and erased merges twice [P3]; #920"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-S4-recheck-erase-in-progress-2027-01-01.md",
+  "method_version": 1,
+  "prior_review_uuid": "36d6f4d7-d955-4ce1-87e2-03bb15f3dd29",
+  "repository": "Archolith/menhir",
+  "review_uuid": "cf888e21-7e80-453e-94f5-95e0a1dd2f00",
+  "reviewed_at": "2027-01-01T21:29:49Z",
+  "reviewed_commit": "bf159aed72157a027075a623205a8533dfe0983c",
+  "reviewer": "claude-code",
+  "schema": 1,
+  "scope_notes": "Recheck of 36d6f4d7-d955-4ce1-87e2-03bb15f3dd29 after reads and model calls were made to respect a running erase, not a second full review. The diff since 92e41e8ca in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "36d6f4d7-d955-4ce1-87e2-03bb15f3dd29",
+  "unit": "S4.4.2",
+  "unknowns": [
+    "Undo after a compress refuses with SURVIVOR_CHANGED_SINCE_MERGE (t4.py; state set by hand, not by the decay job). Known #665.",
+    "A fact deleted from the survivor after the merge is recreated by the undo (t4.py); which product path deletes a fact without an erase was not traced. Related to #250.",
+    "A reversed mark that fails is never repaired (t7.py u-reversed). Known #920.",
+    "Watched file not fully read: watched graph_operations_transitions.py, saga_writer_heartbeat.py and saga_writer_outcomes.py"
+  ],
+  "unwired_code": [
+    {
+      "disposition": "keep",
+      "evidence": "No src or scripts call of .reconcile(; tests only.",
+      "reachability": "TEST_ONLY",
+      "reason": "Read-only classifier kept by design.",
+      "symbol": "src/menhir/services/unmerge_coordinator.py#UnmergeCoordinator.reconcile"
+    },
+    {
+      "disposition": "keep",
+      "evidence": "Named only in docstrings and tests.",
+      "reachability": "TEST_ONLY",
+      "reason": "Kept on purpose as recovery evidence, per its docstring.",
+      "symbol": "src/menhir/services/unmerge_coordinator.py#UnmergeCoordinator._replay_prepared"
+    }
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "no undo on any product surface, known #665; script cannot open FalkorDB. Open here: F01. Basis: run on 2027-01-01, and reading.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "exact undo of one merge restores the graph except the documented stamps, t1.py. Basis: run on 2027-01-01, and reading.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A03",
+      "notes": "I1, I3, I4 held; I2 lets a coinciding value through, star case. Basis: reading, and the registered tests.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "known #889 item 4 and #885 item 1; read, not re-run. Basis: reading, and the registered tests.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "t7.py: before restore, before commit, before the reversed mark; the last leaves the merge COMMITTED, known #920. Basis: run on 2027-01-01, and reading.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "legacy lane, star undo, leftover lineage. Open here: F02, F03, F04, F05. Basis: run on 2027-01-01, and reading.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "undo refused after erasing an episode, a peer or the survivor, t10.py. Basis: run on 2027-01-01, and reading.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "script is Neo4j only; coordinators agree on both engines. Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "MENHIR_GRAPH_BACKEND is ignored by the script. Basis: reading, and the registered tests.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "Undo of a degree-1,500 merge takes 2.0 s on Neo4j and 0.68 s on FalkorDB; the inventory takes 69 and 34 ms for 26 merges (g3.py). The snapshot growth is counted under S4.4.1. Basis: run on 2027-01-01, and reading.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "no test covers a legacy undo followed by a repair pass, or an out-of-order star undo with shared links. Basis: reading, and the registered tests.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Known #769: the undo sweep repeats the merge sweep. Basis: reading, and the registered tests.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "README.md:878 says a merge is reversible with the script; not on FalkorDB. Basis: reading, and the registered tests.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Known #889: after a chain is undone, leftover lineage and another person's facts remain visible (P2). In a single merge and undo, facts come back with their current state and only documented stamps differ (g1.py). Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "inventory, P3 and known #920. Open here: F06. Basis: run on 2027-01-01, and reading.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "t10.py and tests/test_erasure_merge_undo_online.py. Basis: run on 2027-01-01, and reading.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "Undo has no MCP or REST surface; the operator script takes an operation id. g1.py, both engines: a merge from another tenant was refused, and undo changed nothing in the other tenant. Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "Future, ended and withdrawn facts return with their dates. An expiry set after the merge is kept, as documented (g1.py, both engines). Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+      "verdict": "pass"
+    }
+  ]
+}
