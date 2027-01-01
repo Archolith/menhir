@@ -653,8 +653,8 @@ jobs:
 
       # The first erase on a fresh Neo4j can outlast the 60s per-test limit, because the server is
       # still cold when it plans the large delete query. Run one erase on each database first, with a
-      # longer limit. Exit 1 (the test failed or timed out) only warns, because a shard runs that test
-      # itself. Any other code, such as a renamed test, fails the step so the warm-up cannot quietly stop.
+      # longer limit. Exit 1 (the test failed or timed out) only warns, because the full run tests that
+      # erase itself. Any other code, such as 4 for a renamed test, fails the step.
       - name: Warm up each test Neo4j with one erase
         if: steps.scope.outputs.run == 'true'
         timeout-minutes: 7
@@ -664,6 +664,7 @@ jobs:
           MENHIR_TEST_NEO4J_PASSWORD: testpassword
           MENHIR_TEST_NEO4J_DATABASE: neo4j
           WARM_UP_TEST: tests/test_erasure_leftover_copies_online.py::test_sweep_loses_the_link_to_a_worker[neo4j]
+        shell: bash
         run: |
           IFS=, read -ra uris <<< "$TEST_NEO4J_URIS"
           pids=()
