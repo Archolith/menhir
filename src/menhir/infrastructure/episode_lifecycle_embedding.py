@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING, Any
 from menhir.domain.structural_memory import non_structural_memory_cypher
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from menhir.infrastructure.graph_backend import GraphBackend
 
 
@@ -20,6 +22,14 @@ class EpisodeEmbeddingMixin:
         from menhir.infrastructure.graph_backend import build_graph_backend
 
         return getattr(self, "_backend", None) or build_graph_backend(self.neo4j)
+
+    def namespace_erasure_epochs(self) -> list[tuple[str, int]]:
+        """See ``MemoryGraphAdapter.namespace_erasure_epochs``."""
+        return self._graph_backend().namespace_erasure_epochs()
+
+    def readable_ids(self, ids: list[str], *, since: Mapping[str, int] | None) -> set[str]:
+        """See ``MemoryGraphAdapter.readable_ids``."""
+        return self._graph_backend().readable_ids(ids, since=since)
 
     def erasure_derived_preview(
         self, erased_uuids: list[str], *, twin_found: bool | None = None

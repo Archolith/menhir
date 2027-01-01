@@ -16,11 +16,11 @@ from menhir.infrastructure.view_repository import ViewRepository
 
 pytestmark = [pytest.mark.unit]
 
-_MARKER_LOOKUP = "OPTIONAL MATCH (_episode_marker:ErasureMarker)"
-_FENCE_LOOKUP = "OPTIONAL MATCH (_episode_fence:EvidenceNamespaceFence)"
-_CLEAR_FILTER = "_episode_marker IS NULL AND _episode_fence IS NULL"
+_MARKER_LOOKUP = "OPTIONAL MATCH (_r6_marker:ErasureMarker "
+_FENCE_LOOKUP = "OPTIONAL MATCH (_r6_fence:EvidenceNamespaceFence)"
+_CLEAR_FILTER = "_r6_marker IS NULL AND _r6_fence IS NULL AND withheld_view_sources = 0"
 # What the clear filter keeps: the gate drops every binding but the positively matched row.
-_GATE_BINDINGS = "WITH n, _episode_marker, _episode_fence WHERE "
+_GATE_BINDINGS = "WITH n, _r6_marker, _r6_fence, withheld_view_sources"
 
 
 class _QueryRecordingStore:
@@ -75,12 +75,12 @@ def test_the_erase_gate_precedes_order_and_limit(read, expected_params) -> None:
     clear = query.index(_CLEAR_FILTER)
     # The gate looks the marker and the namespace fence up for the POSITIVELY matched `n` only.
     assert match < marker < clear and match < fence < clear
-    assert query.index("_episode_marker.subject_uuid = n.uuid") < clear
+    assert query.index("{subject_uuid: n.uuid}") < clear
     assert query.index("coalesce(n.namespace, n.group_id, '')") < clear
     assert _GATE_BINDINGS in query
     assert query.count(_CLEAR_FILTER) == 1
     # The gate is a clause of its own ahead of ordering, the page limit and the projection.
-    return_at = query.index("RETURN ")
+    return_at = query.index("RETURN n.")
     assert clear < return_at
     assert clear < query.index("ORDER BY")
     if expected_params is not None:

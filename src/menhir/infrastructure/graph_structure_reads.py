@@ -590,6 +590,7 @@ class GraphStructureReads:
             WHERE sem.structure_role IS NULL
               AND coalesce(sem.freshness, 'ACTIVE') <> 'GONE'
               {tenancy_filter}
+            {row_erasure_gate_cypher("sem", "sem, struct, r")}
             WITH sem, struct, r
             ORDER BY sem.last_accessed DESC
             RETURN sem.uuid AS uuid,

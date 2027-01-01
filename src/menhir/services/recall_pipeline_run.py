@@ -27,7 +27,12 @@ from menhir.services.recall_pipeline_core import (
 from menhir.services.recall_pipeline_history import _drop_counted_occurrence_observations, _memory_admitted
 from menhir.services.recall_pipeline_notes import _count_unavailable_note, embed_breaker_note, no_strong_match_note
 from menhir.services.recall_pipeline_sources import _build_source_memories
-from menhir.services.recall_erase_recheck import drop_erased_since_read, without_ids
+from menhir.services.recall_erase_recheck import (
+    drop_erased_since_read,
+    erasure_epochs_before_read,
+    readable_source_memories,
+    without_ids,
+)
 from menhir.services.recall_same_slot_evidence import SameSlotEvidence
 
 import asyncio
@@ -492,6 +497,8 @@ async def _run_recall(
     # hit (Graphiti's vector search just embedded the same text). Awaited below where it was
     # awaited before, so results, notes and return paths are unchanged. The helper never raises
     # and is read-only. If recall raises before awaiting it, ``run_recall`` cancels it.
+    # Before the first read of text that is not read again before the response.
+    _erasure_epochs = await erasure_epochs_before_read(service.graph_adapter)
     source_memory_task = asyncio.create_task(_build_source_memories(
         service, query, namespace, tuning, source_memory_limit,
         include_session=include_session, sources=source_memory_sources,
@@ -608,7 +615,6 @@ async def _run_recall(
     _obs_slots_for_history: set[tuple[str, str, str, str, str]] = set()
     # Best observation cosine per slot: the history lane's relevance score (#243).
     _obs_slot_best_cosine: dict[tuple[str, str, str, str, str], float] = {}
-    _erasure_epochs: dict[str, int] = {}
     _computed_from: dict[str, tuple[str, ...]] = {}  # as-of / expiry row -> the assertions it states
     # Who the question is about (G17); empty when it does not say. Gates both verdict lanes.
     query_subjects: set[str] = set()
@@ -649,9 +655,6 @@ async def _run_recall(
         _lane_snapshot = _LaneSnapshot.take(candidate_inputs, metadata_by_uuid, authority_layer)
         _obs_stage_done = False
         try:
-            # Before the lanes' first read; if it fails the lanes add nothing that needs a recheck.
-            _erasure_epochs = dict(
-                await asyncio.to_thread(service.graph_adapter.namespace_erasure_epochs))
             obs_vec = await service.graphiti_client.embed_query(query)
             obs_hits = await asyncio.to_thread(
                 service.graph_adapter.search_assertion_embeddings,
@@ -1568,6 +1571,8 @@ async def _run_recall(
             service.graph_adapter, candidate_inputs, authority_layer,
             since=_erasure_epochs, computed_from=_computed_from,
         )
+        source_memories = await readable_source_memories(
+            service.graph_adapter, source_memories, since=_erasure_epochs)
         empty_trace = _empty_candidate_trace(
             enabled=trace, query=query, preset=preset, started_at=_t_total, phases=_t_phases,
             facet_active=facet_active_trace, rank_shadow_warning=rank_shadow_warning,
@@ -1973,6 +1978,8 @@ async def _run_recall(
         service.graph_adapter, candidate_inputs, authority_layer,
         since=_erasure_epochs, computed_from=_computed_from,
     )
+    source_memories = await readable_source_memories(
+        service.graph_adapter, source_memories, since=_erasure_epochs)
     if _erased:
         top_results = without_ids(top_results, _erased)
         if scoring_trace is not None:

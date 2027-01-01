@@ -34,6 +34,7 @@ from menhir.mcp.tools.ingest.list_candidates import ListCandidatesTool
 from menhir.mcp.tools.ingest.review_candidate import ReviewCandidateTool
 from menhir.services.candidate_service import CandidateService
 from tests._erasure_fence_fakes import admit_copies
+from tests._erasure_fence_fakes import NoErase
 from tests._erasure_fence_fakes import FenceAnswering
 
 _OPS = ("fetch_candidate", "promote_candidate", "reject_candidate", "approve_candidate")
@@ -190,13 +191,10 @@ async def test_http_client_sends_namespace_only_when_set() -> None:
 # ---------------------------------------------------------------------------
 
 
-class _Adapter:
+class _Adapter(NoErase):
     def __init__(self, candidate: dict[str, Any] | None) -> None:
         self.candidate = candidate
         self.calls: list[tuple[str, tuple, dict]] = []
-
-    def namespace_erasure_epochs(self) -> list[tuple[str, int]]:
-        return []
 
     def fetch_candidate(self, uuid: str, **kwargs: Any) -> dict[str, Any] | None:
         self.calls.append(("fetch", (uuid,), kwargs))

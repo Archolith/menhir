@@ -163,7 +163,7 @@ class ViewQueryRepositoryMixin:
         # cannot take a slot on the page.
         rows = self.neo4j.execute(
             f"MATCH (n:Entity {{view_kind:'counter'}}) WHERE coalesce(n.view_current, true) {ns_filter}"
-            f"{row_erasure_gate_cypher('n', 'n')}"
+            f"{scalar_view_erasure_gate('n', 'n')}"
             "RETURN n.view_subject AS subject, n.qs_counter AS counter, n.view_value AS value, "
             "toString(n.valid_at) AS valid_at ORDER BY n.view_value DESC LIMIT $limit",
             {"ns": (namespace or ""), "limit": int(limit)},
@@ -176,7 +176,7 @@ class ViewQueryRepositoryMixin:
         # The erase gate precedes the read so a covered row of the history is never returned.
         rows = self.neo4j.execute(
             "MATCH (n:Entity {view_key:$k}) "
-            f"{row_erasure_gate_cypher('n', 'n')}"
+            f"{scalar_view_erasure_gate('n', 'n')}"
             "RETURN n.view_value AS value, coalesce(n.view_current, true) AS current, "
             "toString(n.valid_at) AS valid_at, toString(n.expired_at) AS expired_at "
             "ORDER BY n.valid_at DESC",

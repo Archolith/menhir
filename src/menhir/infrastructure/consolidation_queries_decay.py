@@ -17,6 +17,7 @@ from menhir.infrastructure.cypher import (
     memory_timestamp_cypher,
 )
 from menhir.infrastructure.erasure_fence import fence_key_cypher
+from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 from menhir.infrastructure.neo4j import SAGA_MUTATION_TIMEOUT_S
 from menhir.infrastructure.publish_fence import (
     CopyFenced,
@@ -71,6 +72,7 @@ class DecayMixin:
                    "NOT coalesce(n.rederive_pending, false)",
                    "NOT coalesce(n.decay_exempt, false)")
             .where_if(max_sharpness is not None, "n.sharpness IS NOT NULL AND toFloat(n.sharpness) < $max_sharpness")
+            .raw(row_erasure_gate_cypher("n", "n"))
             .with_clause(
                 f"n, {memory_timestamp_cypher('n.decay_last_selected_at')} AS selected_at, "
                 f"toString({memory_recency_cypher(native=False)}) AS recency"

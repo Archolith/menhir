@@ -20,6 +20,7 @@ from menhir.infrastructure.ingest_apply_runs import (
 )
 from menhir.services import ingest_apply as svc
 from menhir.services.ingest_apply import ApplyRefused
+from tests._erasure_fence_fakes import NoErase
 
 MODEL = "m-1"
 SNAP: dict[str, Any] = {
@@ -31,7 +32,7 @@ SNAP: dict[str, Any] = {
 }
 
 
-class FakeRepo:
+class FakeRepo(NoErase):
     """In-memory episodes with the listing, scope-state and CAS-write contract of the real repo."""
 
     def __init__(self) -> None:

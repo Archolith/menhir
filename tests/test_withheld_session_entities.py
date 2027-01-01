@@ -151,6 +151,7 @@ async def test_admin_read_asks_adapter_to_leave_out_erasing() -> None:
 
 def _lifecycle_service(stub_graphiti_client: Any) -> tuple[LifecycleService, Any]:
     graph = SimpleNamespace(
+        namespace_erasure_epochs=MagicMock(return_value=[]),
         fetch_session_entities=MagicMock(return_value=[]),
         fetch_ttl_expired_session_uuids=MagicMock(return_value=[]),
         cleanup_orphan_episodes=MagicMock(return_value=0),

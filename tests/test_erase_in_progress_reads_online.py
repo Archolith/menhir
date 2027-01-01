@@ -330,6 +330,76 @@ def _conflict_scan(case: SimpleNamespace) -> Probe:
     )
 
 
+def _decay_listing(case: SimpleNamespace) -> Probe:
+    node = _entity(
+        case,
+        case.namespace,
+        scope="PERSISTENT",
+        freshness="ACTIVE",
+        edge_count=0,
+        name=case.secret,
+        content=case.secret,
+    )
+    return _probe(
+        case,
+        lambda: case.backend.consolidation().fetch_decay_candidates(
+            "ACTIVE", min_days_since_accessed=-1, max_edge_count=5, limit=10_000
+        ),
+        node,
+    )
+
+
+def _missing_embedding_listing(case: SimpleNamespace) -> Probe:
+    node = _new_uuid(case)
+    _create(
+        case,
+        "Episodic",
+        {
+            "uuid": node,
+            "namespace": case.namespace,
+            "group_id": case.namespace,
+            "content": case.secret,
+            "processing_state": "READY",
+        },
+        instants=("created_at",),
+    )
+    episodes = case.backend.episodes()
+    return _probe(
+        case,
+        lambda: episodes.list_episodes_missing_content_embedding(case.namespace, 10),
+        node,
+    )
+
+
+def _retire_nomination(case: SimpleNamespace) -> Probe:
+    node = _entity(
+        case, case.namespace, scope="PERSISTENT", name=case.secret, content=case.secret
+    )
+    return _probe(
+        case,
+        lambda: case.backend.nominate_retire_candidates(
+            namespace=case.namespace, idle_days=90, max_edge_count=3, scan_cap=50
+        ),
+        node,
+    )
+
+
+def _linked_memories(case: SimpleNamespace) -> Probe:
+    node = _entity(case, case.namespace, name=case.secret, content=case.secret)
+    project, path = f"proj-{case.namespace}", "src/eip_probe.py"
+    struct = _entity(
+        case, f"far-{case.namespace}", structure_project=project, structure_path=path,
+        structure_role="module",
+    )
+    _link(case, node, "ANCHORED_TO", struct)
+    reads = case.backend.structure_reads()
+    return _probe(
+        case,
+        lambda: reads.query_linked_memories(project, [path], namespace=case.namespace),
+        node,
+    )
+
+
 # --------------------------------------------------------------------------- artifact reads
 
 
@@ -558,6 +628,32 @@ def _view_getter_probe(case: SimpleNamespace, getter: str, marked: str) -> Probe
     return probe
 
 
+def _counter_probe(case: SimpleNamespace, which: str, marked: str) -> Probe:
+    """A counter View, which can show a count taken from a source that is being erased."""
+    source = _new_uuid(case)
+    _create_turn(case, source)
+    views = case.backend.views()
+    written = views.record_counter(
+        subject="user",
+        counter=case.secret,
+        value=3.0,
+        namespace=case.namespace,
+        read_epoch=int(MemoryGraphAdapter(case.store).read_gate_fence(case.namespace).epoch),
+        valid_at="2020-01-01T00:00:00+00:00",
+        episode_uuids=[source],
+    )
+    case.uuids.append(written["uuid"])
+    reads: dict[str, Callable[[], Any]] = {
+        "list_counters": lambda: views.list_counters(namespace=case.namespace),
+        "history": lambda: views.history(
+            subject="user", counter=case.secret, namespace=case.namespace
+        ),
+    }
+    probe = _probe(case, reads[which], written["uuid"] if marked == "view" else source)
+    probe.visible = lambda: bool(reads[which]())
+    return probe
+
+
 # --------------------------------------------------------------------------- candidate reads
 
 
@@ -625,6 +721,10 @@ _READS = [
         _list_in_window,
         _failed_error_signatures,
         _conflict_scan,
+        _decay_listing,
+        _missing_embedding_listing,
+        _retire_nomination,
+        _linked_memories,
         _list_artifacts,
         _get_artifact,
         _open_questions_artifact_marker,
@@ -643,6 +743,10 @@ _READS = [
     _views_param(_view_list_probe, which, marked)
     for which in ("list_views", "recall_visible", "for_namespace")
     for marked in _VIEW_COVERS
+] + [
+    _views_param(_counter_probe, which, marked)
+    for which in ("list_counters", "history")
+    for marked in ("view", "source")
 ] + [
     _views_param(_view_getter_probe, getter, marked)
     for getter in (

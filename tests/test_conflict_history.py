@@ -12,6 +12,7 @@ import pytest
 
 from menhir.config import MemorySettings
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
+from tests._erasure_fence_fakes import NoErase
 
 
 # ---------------------------------------------------------------------------
@@ -159,7 +160,7 @@ class TestConfirmSuppression:
     def lifecycle_with_llm(self, store: McpTelemetryStore):
         from menhir.services.lifecycle_service import LifecycleService
 
-        adapter = MagicMock()
+        adapter = NoErase.on(MagicMock())
         adapter.list_conflict_groups.return_value = [
             {
                 "group_id": "grp-1",

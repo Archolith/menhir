@@ -6,6 +6,7 @@ from menhir.domain.retention import destructive_retention_allowed_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.infrastructure.cypher import memory_recency_cypher, non_derived_view_cypher
 from menhir.infrastructure.erasure_fence import marker_absent_cypher
+from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 from menhir.infrastructure.memory_queries import MemoryQueryRepository
 
 
@@ -32,6 +33,7 @@ def _nomination_query() -> str:
       AND {tenant_scope_cypher("n")}
       AND NOT {memory_retired_cypher("n", native=False)}
       AND {_retire_guards("n")}
+    {row_erasure_gate_cypher("n", "n")}
     {MemoryQueryRepository._EPISODE_PAIR_MATCH}
     WITH n, nodes
     WHERE all(x IN nodes WHERE {_retire_guards("x")})

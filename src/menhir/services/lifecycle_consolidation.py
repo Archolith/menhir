@@ -479,6 +479,7 @@ class LifecycleConsolidationMixin:
         *,
         since: Mapping[str, int],
         absorbed_into: dict[str, str] | None = None,
+        contain_failures: bool = True,
     ) -> int:
         """Check a batch of promotion candidates for contradictions with existing PERSISTENT nodes.
 
@@ -487,6 +488,7 @@ class LifecycleConsolidationMixin:
 
         Returns count of conflicts detected. When ``absorbed_into`` is given, each candidate a
         merge absorbed is mapped to the survivor uuid the merge result reports.
+        With ``contain_failures=False`` a classify_pair failure raises even when ``errors`` is given.
 
         Pair classification (routing, vetoes, judge-gated merge) is delegated to
         CorrelationService.classify_pair (SSOT-03), and the per-node loop to the shared
@@ -543,7 +545,7 @@ class LifecycleConsolidationMixin:
                 correlation_service.classify_pair, self.graphiti_client, uuid, query,
                 group_ids=group_ids, num_results=5, stop_on_drop=True,
                 on_conflict=_queue_conflict, errors=errors,
-                contain_failures=errors is not None,
+                contain_failures=contain_failures and errors is not None,
                 readable_ids=partial(self.graph_adapter.readable_ids, since=since),
             )
             if absorbed_into is not None:

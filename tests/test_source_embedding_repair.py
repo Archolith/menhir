@@ -11,11 +11,12 @@ from menhir.infrastructure.episode_repository import EpisodeRepository
 from menhir.services import source_embedding_repair as repair_mod
 from menhir.services.maintenance_scheduler import MaintenanceScheduler
 from menhir.services.source_embedding_repair import repair_source_embeddings
+from tests._erasure_fence_fakes import NoErase
 
 pytestmark = [pytest.mark.unit]
 
 
-class _Graph:
+class _Graph(NoErase):
     """Fake adapter: READY rows missing an embedding, paged by an exclusive uuid cursor."""
 
     def __init__(self, contents: dict[str, str]) -> None:

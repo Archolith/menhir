@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from functools import partial
 from pathlib import Path
 from typing import Annotated
 
@@ -43,15 +44,19 @@ def judge(
     settings = MemorySettings.from_env()
     with open_graph_store(settings) as store:
         backend = build_graph_backend(store)
+        readable = partial(backend.readable_ids, since=dict(backend.namespace_erasure_epochs()))
         candidates = nominate(
             backend, namespace, idle_days=idle_days, max_edge_count=max_edge_count, limit=limit,
         )
         if not nominate_only:
             gather_evidence(candidates, backend, namespace=namespace)
-    judged = None
-    if not nominate_only:
-        chat = make_sync_chat(settings, temperature=0.7, model=model)
-        judged = run_judge(candidates, chat, k=k, call_budget=call_budget)
+        judged = None
+        if not nominate_only:
+            chat = make_sync_chat(settings, temperature=0.7, model=model)
+            judged = run_judge(candidates, chat, k=k, call_budget=call_budget, readable=readable)
+        # The report previews each candidate's text, and judging can take minutes.
+        still_readable = readable([c["uuid"] for c in candidates])
+        candidates = [c for c in candidates if c["uuid"] in still_readable]
     report = build_report(namespace, candidates, judged)
     payload = json.dumps(report, indent=2)
     if out is not None:

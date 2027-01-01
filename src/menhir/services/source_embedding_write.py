@@ -8,7 +8,7 @@ receipt.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from hashlib import sha256
 from typing import Any, Literal
 
@@ -37,13 +37,19 @@ async def embed_and_write(
     *,
     embed: Callable[[str], Awaitable[list[float] | None]],
     model: str,
+    since: Mapping[str, int],
     timeout_s: float | None = None,
     expected_embedding_at: Any = UNCHECKED,
 ) -> Outcome:
     """Embed ``row``'s stored content and write it, conditioned on that exact content.
 
+    ``since`` is ``dict(namespace_erasure_epochs())`` from before ``row`` was listed: text an
+    erase has covered since is not sent, and the outcome is ``refused``.
     Embedder errors raise ``EmbedFailed``, so each caller keeps its own failure policy.
     """
+    uuid = str(row["uuid"])
+    if uuid not in await asyncio.to_thread(graph.readable_ids, [uuid], since=since):
+        return "refused"
     text = prepared_input(row)
     try:
         call = embed(text)

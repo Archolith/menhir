@@ -17,6 +17,7 @@ from menhir.domain.retention import canonical_tenant_cypher
 from menhir.infrastructure.cypher import memory_recency_cypher, non_derived_view_cypher
 from menhir.infrastructure.cypher_dialect import FALKOR
 from menhir.infrastructure.erasure_fence import fence_key_cypher
+from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_now
 from menhir.infrastructure.publish_fence import execute_copy_fenced
 from menhir.infrastructure.falkor_backend._consolidation_cypher_helpers import (
@@ -95,6 +96,7 @@ def fetch_decay_candidates_falkor(
           {sharpness_clause}
         WITH n, ({_harmful_allowed_scalar("n")}) AS _harmful_ok
         WHERE _harmful_ok
+        {row_erasure_gate_cypher("n", "n")}
         {_reTAINING_view_optional("n")}
         WITH n, count(_rv) AS _rv_cnt
         WHERE _rv_cnt = 0

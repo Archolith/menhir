@@ -32,6 +32,7 @@ from tests.test_scalar_history_recall import (
     _setup_search_and_metadata,
 )
 from tests.test_scalar_view_collapse_drilldown import _other_slot_hit, _state_view, _svc
+from tests._erasure_fence_fakes import NoErase
 
 pytestmark = pytest.mark.unit
 
@@ -46,7 +47,7 @@ _MESSAGES = {
 
 
 def _candidate_service(*, fetched: dict[str, Any], refusal: str | None = None) -> tuple[Any, Any]:
-    graph = MagicMock()
+    graph = NoErase.on(MagicMock())
     graph.fetch_candidate.return_value = fetched
     graph.promote_candidate.return_value = True
     if refusal is not None:
@@ -270,10 +271,12 @@ async def test_each_flow_notices_an_erase_that_finished_after_its_first_read(
         adapter.promote_candidate = lambda *_args, **_kwargs: True
         service = CandidateService(graph_adapter=adapter, lifecycle_service=lifecycle)
         service._name_embedding = AsyncMock(return_value=None)
-        assert (await service.approve("shared"))["status"] == "approved"
+        assert (await service.approve("shared"))["status"] == "erase_in_progress"
+        service._name_embedding.assert_not_awaited()
     elif entry == "conflict_scan":
         adapter.backend = SimpleNamespace(find_conflict_scan_candidates=read_then_erase([row]))
-        assert (await lifecycle.scan_for_conflicts())["scanned"] == 1
+        result = await lifecycle.scan_for_conflicts()
+        assert (result["scanned"], result["skipped"]) == (0, 1)
     else:
         adapter.fetch_session_entities = read_then_erase([row])
         await lifecycle.consolidate_session("s-1")

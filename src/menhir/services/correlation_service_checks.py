@@ -33,6 +33,11 @@ ConflictHandler = Callable[[CorrelationResult], Awaitable[bool]]
 ReadableIds = Callable[[list[str]], set[str]]
 
 
+def _note_unchecked(errors: list[str] | None, node_uuid: str) -> None:
+    if errors is not None:
+        errors.append(node_uuid)
+
+
 async def scan_node(
     classify: PairClassifier,
     search_client: Any,
@@ -70,13 +75,13 @@ async def scan_node(
     signals always raise.
 
     Erases: ``query`` is the node's own text and the search sends it out, so with ``readable_ids``
-    a node an erase covers is skipped before the search and reported in ``errors``.
+    a node an erase covers is skipped before the search and reported in ``errors``. So is one an
+    erase covers between the search and ``classify_pair``.
     """
     if not query.strip():
         return CorrelationBatchResult(checked=1, skipped=1)
     if readable_ids is not None and node_uuid not in await asyncio.to_thread(readable_ids, [node_uuid]):
-        if errors is not None:
-            errors.append(node_uuid)
+        _note_unchecked(errors, node_uuid)
         return CorrelationBatchResult(checked=1, skipped=1)
 
     search_kwargs: dict[str, Any] = {"num_results": num_results}
@@ -86,8 +91,7 @@ async def scan_node(
         similar = await search_client.search_scored(query, **search_kwargs)
     except Exception:  # noqa: BLE001 -- the check is best-effort; the caller decides what a miss means
         logger.warning("Correlation search failed for node=%s", node_uuid, exc_info=True)
-        if errors is not None:
-            errors.append(node_uuid)
+        _note_unchecked(errors, node_uuid)
         return CorrelationBatchResult(checked=1, skipped=1)
     # #469 D0 (b): the whole result list, excluded hits and empty results included.
     report_read(
@@ -112,11 +116,13 @@ async def scan_node(
                 "classify_pair failed for %s <-> %s (%s); candidate left for the next pass",
                 node_uuid, other_uuid, type(exc).__name__, exc_info=True,
             )
-            if errors is not None:
-                errors.append(node_uuid)
+            _note_unchecked(errors, node_uuid)
             break
 
         if final_action == "none":
+            if details and details.get("reason") == "erase_in_progress":
+                _note_unchecked(errors, node_uuid)  # unchecked, not clean: the caller must not promote it
+                break
             if details is not None and stop_on_drop:
                 break
             continue

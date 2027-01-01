@@ -1608,7 +1608,9 @@ class StubMemoryGraphAdapter:
         return list(self.erasure_epochs.items())
 
     def readable_ids(self, ids: list[str], *, since: dict[str, int] | None) -> set[str]:
-        if since is not None and since != self.erasure_epochs:
+        if since is not None and any(
+            since.get(namespace, 0) != epoch for namespace, epoch in self.erasure_epochs.items()
+        ):
             return set()
         # A computed row's id is in no graph, so a real store never returns it.
         computed = {i for i in ids if i.startswith(("scalar-asof:", "scalar-expiry:"))}

@@ -10,19 +10,17 @@ import pytest
 
 from menhir.services.candidate_service import CandidateService
 from tests._erasure_fence_fakes import admit_copies
+from tests._erasure_fence_fakes import NoErase
 
 
 @dataclass
-class _FakeAdapter:
+class _FakeAdapter(NoErase):
     """Records candidate-transition calls; behaviour driven by attributes."""
 
     candidate: dict[str, Any] | None = None
     promote_result: bool = True
     reject_result: bool = True
     calls: list[str] = field(default_factory=list)
-
-    def namespace_erasure_epochs(self) -> list[tuple[str, int]]:
-        return []
 
     def fetch_candidate(self, uuid: str, *, namespace: str | None = None) -> dict[str, Any] | None:
         self.calls.append(f"fetch:{uuid}" if namespace is None else f"fetch:{uuid}:{namespace}")

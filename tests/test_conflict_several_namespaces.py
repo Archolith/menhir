@@ -11,6 +11,7 @@ import pytest
 from menhir.infrastructure.consolidation_queries_core import ConflictResolveRefused
 from menhir.infrastructure.fence_reasons import SEVERAL_NAMESPACES, several_namespaces_detail
 from tests.test_conflict_resolve_tx import GROUP, _adapter, _Graph, _node
+from tests._erasure_fence_fakes import NoErase
 
 pytestmark = pytest.mark.unit
 
@@ -104,13 +105,13 @@ async def test_the_background_review_takes_out_the_listed_member_and_goes_on(rem
 
     class _Service(LifecycleConflictMixin):
         def __init__(self) -> None:
-            self.graph_adapter = SimpleNamespace(
+            self.graph_adapter = NoErase.on(SimpleNamespace(
                 list_conflict_groups=lambda **_k: [
                     {"group_id": g, "members": [{"uuid": g, "name": g}]} for g in ("mixed", "solo")
                 ],
                 resolve_conflict_group=resolve,
                 remove_conflict_member=remove,
-            )
+            ))
             self.llm = object()
             self.graphiti_client = None
 

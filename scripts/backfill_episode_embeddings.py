@@ -125,6 +125,7 @@ async def _run(args: argparse.Namespace) -> int:
             batch_limit = args.batch
             if args.limit is not None:
                 batch_limit = min(batch_limit, args.limit - written)
+            erasure_epochs = dict(repo.namespace_erasure_epochs())
             rows = repo.list_episodes_missing_content_embedding(
                 args.namespace, limit=batch_limit, after_uuid=after_uuid, model=model
             )
@@ -160,7 +161,7 @@ async def _run(args: argparse.Namespace) -> int:
                 try:
                     outcome = await embed_and_write(
                         repo, {"uuid": row["uuid"], "content": listed_content},
-                        embed=embed, model=embed_model,
+                        embed=embed, model=embed_model, since=erasure_epochs,
                     )
                 except EmbedFailed as failure:  # unchanged: an embedder error stops the script
                     raise failure.cause from None

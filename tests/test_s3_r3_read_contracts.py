@@ -212,7 +212,7 @@ async def test_correlation_discovery_threads_only_independently_supplied_write_s
     class _NormalWriteRecorder(_Recorder):
         def execute(self, query, *, params):
             if "ids" in params:
-                return [{"id": value} for value in params["ids"]]
+                return [{"id": value, "key": "project"} for value in params["ids"]]
             super().execute(query, params=params)
             return [{"edge_type": "correlation"}]
 

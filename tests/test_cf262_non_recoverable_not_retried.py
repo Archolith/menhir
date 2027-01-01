@@ -17,6 +17,7 @@ from menhir.infrastructure.openai_rate_limit import (
     is_retryable_rate_limit,
     rate_limit_category,
 )
+from tests._erasure_fence_fakes import NoErase
 
 pytestmark = pytest.mark.unit
 
@@ -142,7 +143,7 @@ def _groups(n: int) -> list[dict]:
 def _service(llm: MagicMock):
     from menhir.services.lifecycle_service import LifecycleService
 
-    adapter = MagicMock()
+    adapter = NoErase.on(MagicMock())
     adapter.list_conflict_groups.return_value = _groups(3)
     return LifecycleService(graph_adapter=adapter, graphiti_client=MagicMock(), llm=llm, settings=MemorySettings())
 

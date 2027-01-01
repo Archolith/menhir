@@ -78,6 +78,7 @@ async def repair_source_embeddings(
     stopped = None
     after_uuid: str | None = None
     while stopped is None:
+        erasure_epochs = dict(await asyncio.to_thread(graph_adapter.namespace_erasure_epochs))
         rows = await asyncio.to_thread(
             graph_adapter.list_episodes_missing_content_embedding,
             None,
@@ -100,7 +101,8 @@ async def repair_source_embeddings(
             calls += 1
             try:
                 outcome = await embed_and_write(
-                    graph_adapter, row, embed=embed, model=model_name(), timeout_s=EMBED_TIMEOUT_S
+                    graph_adapter, row, embed=embed, model=model_name(), since=erasure_epochs,
+                    timeout_s=EMBED_TIMEOUT_S,
                 )
             except EmbedFailed as failure:  # timeout or embedder error: count it, keep going
                 exc = failure.cause

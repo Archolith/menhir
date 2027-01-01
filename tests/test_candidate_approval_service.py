@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from menhir.services.candidate_service import CandidateService
+from tests._erasure_fence_fakes import NoErase
 
 CANDIDATE_UUID = "cand-1"
 SUBJECT_UUID = "ent-1"
@@ -90,7 +91,7 @@ class _FakeScalarState:
 
 
 @dataclass
-class _FakeAdapter:
+class _FakeAdapter(NoErase):
     """A stateful fake of the graph adapter's candidate-approval surface.
 
     ``candidate`` is what ``fetch_candidate`` returns (None for a structured candidate that is
@@ -123,9 +124,6 @@ class _FakeAdapter:
     def record(self, name: str) -> None:
         self.calls.append(name)
         self.threads.append((name, threading.get_ident()))
-
-    def namespace_erasure_epochs(self) -> list[tuple[str, int]]:
-        return []
 
     def fetch_candidate(self, uuid: str, **scope: Any) -> dict[str, Any] | None:
         self.record("fetch_candidate")

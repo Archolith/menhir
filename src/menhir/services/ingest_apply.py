@@ -14,6 +14,7 @@ lease. A run is APPLIED only when a recount finds no approved target still needi
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import Awaitable, Callable
@@ -289,6 +290,7 @@ async def apply(
         return report
 
     consecutive = 0
+    erasure_epochs: dict[str, int] = {}  # from before the current page was listed
 
     def count(outcome: str) -> None:
         setattr(report, outcome, getattr(report, outcome) + 1)
@@ -300,7 +302,7 @@ async def apply(
         report.embed_calls += 1
         try:
             outcome = await embed_and_write(
-                repo, row, embed=embed, model=model, timeout_s=EMBED_TIMEOUT_S,
+                repo, row, embed=embed, model=model, since=erasure_epochs, timeout_s=EMBED_TIMEOUT_S,
                 expected_embedding_at=row.get("content_embedding_at"),
             )
         except EmbedFailed as failure:
@@ -316,6 +318,14 @@ async def apply(
     async def embed_chunk(chunk: list[dict[str, Any]]) -> None:
         nonlocal consecutive
         assert embed_batch is not None
+        readable = await asyncio.to_thread(
+            repo.readable_ids, [str(row["uuid"]) for row in chunk], since=erasure_epochs
+        )
+        for _ in range(sum(str(row["uuid"]) not in readable for row in chunk)):
+            count("refused")  # an erase covers it: never sent, so not journaled as a call
+        chunk = [row for row in chunk if str(row["uuid"]) in readable]
+        if not chunk:
+            return
         texts = [prepared_input(row) for row in chunk]
         store.record_calls(approval_sha256, owner_token, len(chunk))
         report.embed_calls += len(chunk)
@@ -352,7 +362,8 @@ async def apply(
                     break
                 # Pages that need no calls renew nothing else; keep the lease alive here.
                 store.heartbeat(approval_sha256, owner_token)
-                # The write re-checks the fence; this only avoids spending calls on a sealed scope.
+                erasure_epochs = dict(repo.namespace_erasure_epochs())
+                # The embed and the write re-check; this only skips a scope that is sealed already.
                 state = repo.reembed_scope_state(namespaces)
                 excluded |= {ns for ns, s in state.items() if s["erasing"]}
                 live = [ns for ns in namespaces if ns not in excluded]
