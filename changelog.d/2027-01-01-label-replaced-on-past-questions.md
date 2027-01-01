@@ -1,0 +1,3 @@
+## 2027-01-01 - Replaced memories are labelled on undated questions about the past
+
+- A question about the past without a date ("what did I used to drive", "have we already tried X") now marks replaced memories `historical`, as a plain question already did: memories whose facts have all been replaced, withdrawn memories, and superseded or historical artifacts. Before, they came back mixed with current ones and unmarked. Which memories come back, and their order, do not change. A memory that also has a conflict label keeps the conflict label. Questions with an explicit date are unchanged (S3.4.3 F12).

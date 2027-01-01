@@ -25,7 +25,13 @@ from dataclasses import dataclass, field, replace
 
 from menhir.domain.belief import QueryIntent
 from menhir.domain.intent_affinity import task_intents_to_lens
-from menhir.domain.oracles import CandidateMemory, OraclePacket, QueryContext
+from menhir.domain.oracles import (
+    CandidateMemory,
+    OraclePacket,
+    OraclePolarity,
+    OracleTarget,
+    QueryContext,
+)
 from menhir.domain.scope import MemoryScope
 from menhir.domain.temporal import RecallTemporalContext, temporal_fact_metadata, temporal_role
 from menhir.domain.temporal_intent import capture_recall_temporal
@@ -109,6 +115,26 @@ def _apply_temporal_verdict(ctx: WardenContext, verdict: WardenVerdict) -> Warde
     if verdict.decision is WardenDecision.ATTENUATE:
         return replace(verdict, label=temporal.label)
     return replace(temporal, factor=verdict.factor)
+
+
+def _label_replaced_history(
+    packet: OraclePacket, temporal: RecallTemporalContext, verdict: WardenVerdict,
+) -> WardenVerdict:
+    """Label replaced memories on an undated question about the past, where the admission guard
+    admits them as plain rows. Runs after the chain, so a conflict label is never replaced."""
+    if (
+        verdict.decision is WardenDecision.REFUSE
+        or verdict.label is not None
+        or temporal.cutoff is not None
+        or not any(
+            r.target is OracleTarget.HISTORICALITY and r.polarity is OraclePolarity.SUPPORT
+            and not r.failed and r.confidence > 0
+            for r in packet.results
+        )
+    ):
+        return verdict
+    decision = WardenDecision.FLAG if verdict.decision is WardenDecision.ADMIT else verdict.decision
+    return replace(verdict, decision=decision, label=WardenLabel.HISTORICAL)
 
 
 def _bucket_results(outcome: AssertionOutcome, results: list[AdmissionResult]) -> None:
@@ -211,6 +237,7 @@ class AssertionPipeline:
                 unsettled_conflict=status == "auto-resolved",
             )
             verdict = _apply_temporal_verdict(ctx, self.chain.evaluate(ctx))
+            verdict = _label_replaced_history(packet, query.temporal, verdict)
             results.append(AdmissionResult(
                 candidate_id=cid, rank=rank,
                 score=round(packet.combined_probability * verdict.factor, 6),
