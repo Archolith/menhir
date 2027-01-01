@@ -258,12 +258,20 @@ class FakeErasure:
     def __init__(self, reason: str = "erased") -> None:
         self.reason = reason
         self.calls: list[tuple[str, str | None]] = []
+        self.include_owner: list[bool] = []
         self.threads: list[int] = []
         #: Optional hook run during each erase (to model another actor acting mid-erase).
         self.on_erase: Any = None
 
-    def erase_memory(self, node_uuid: str, *, caller_namespace: str | None = None) -> dict[str, Any]:
+    def erase_memory(
+        self,
+        node_uuid: str,
+        *,
+        caller_namespace: str | None = None,
+        include_owner: bool = True,
+    ) -> dict[str, Any]:
         self.calls.append((node_uuid, caller_namespace))
+        self.include_owner.append(include_owner)
         if self.on_erase is not None:
             self.on_erase()
         self.threads.append(threading.get_ident())

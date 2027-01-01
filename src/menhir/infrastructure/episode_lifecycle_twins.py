@@ -6,7 +6,7 @@ Part of EpisodeLifecycleRepository; composed by menhir.infrastructure.episode_li
 from __future__ import annotations
 
 import uuid as uuidlib
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from menhir.domain.candidate_write import TURN_ID_NAMESPACE
 from menhir.domain.episode_nodes import graphiti_episode_cypher
@@ -27,6 +27,24 @@ def _add_approval_episodes(episodes: object, node_uuid: str, into: list[str]) ->
 def _silo(namespace: object, group_id: object = None) -> str:
     """Same precedence as the delete cascade's namespace key: namespace, then group_id."""
     return normalize_namespace(namespace if namespace is not None else group_id)
+
+
+def _candidate_turn_id(candidate_uuid: str) -> str:
+    """The deterministic approval turn id of a structured candidate."""
+    return str(uuidlib.uuid5(TURN_ID_NAMESPACE, "cand:" + candidate_uuid))
+
+
+def _candidate_of_session(session_id: object) -> str:
+    """The candidate uuid named by an approval evidence node's session id, if any."""
+    if not isinstance(session_id, str) or not session_id.startswith("candidate:"):
+        return ""
+    return session_id[len("candidate:"):]
+
+
+def _append_evidence(items: list[str], uuid: object, node_uuid: str) -> None:
+    """Append ``uuid`` to ``items`` once, never the erased target itself."""
+    if uuid and str(uuid) != node_uuid and str(uuid) not in items:
+        items.append(str(uuid))
 
 
 class EpisodeTwinMixin:
@@ -272,7 +290,7 @@ class EpisodeTwinMixin:
         )
 
     def erasure_evidence_uuids(
-        self, node_uuid: str, *, caller_namespace: str | None = None
+        self, node_uuid: str, *, caller_namespace: str | None = None, include_owner: bool = True
     ) -> list[str]:
         """The captured evidence that carries an erased memory's words (read-only).
 
@@ -284,6 +302,11 @@ class EpisodeTwinMixin:
         Without these, erasing a memory left its turn behind and the next Phase 3 pass re-perceived
         it, so the deleted claim came back (#170 item 5). A turn admitted by several memories is
         erased with any of them: the cascade already retracts that turn's assertions in that case.
+
+        ``include_owner`` (default on) adds the reverse direction: evidence of an approved
+        structured candidate (an approval episode, or a turn keyed ``cand:<uuid>``) also returns the
+        owning candidate, its other evidence and its deterministic turn id, which an approval may
+        commit later. Pass ``include_owner=False`` when expanding a candidate's own evidence.
 
         ``caller_namespace`` (CF-326): when set and the target's home is another namespace, nothing
         is returned, so a scoped caller never expands into a foreign silo.
@@ -306,11 +329,14 @@ class EpisodeTwinMixin:
                    p.uuid AS projection_uuid, p.namespace AS p_namespace,
                    p.group_id AS p_group_id,
                    CASE WHEN n:Entity THEN n.approval_episode_uuids ELSE null END
-                       AS approval_episodes
+                       AS approval_episodes,
+                   CASE WHEN n:Episodic THEN true ELSE false END AS is_episode,
+                   CASE WHEN n:TurnEvidence THEN true ELSE false END AS is_turn_evidence,
+                   n.source AS source, n.session_id AS session_id
             """,
             params={
                 "uuid": node_uuid,
-                "candidate_turn_id": str(uuidlib.uuid5(TURN_ID_NAMESPACE, "cand:" + node_uuid)),
+                "candidate_turn_id": _candidate_turn_id(node_uuid),
             },
         )
 
@@ -337,4 +363,68 @@ class EpisodeTwinMixin:
             for twin in self.episodic_twin_uuids(projection, caller_namespace=home):
                 if twin != node_uuid and twin not in episodes:
                     episodes.append(twin)
-        return turn_ids + episodes
+        result = turn_ids + episodes
+        if include_owner and home is not None:
+            self._add_owner_evidence(result, node_uuid, rows, home)
+        return result
+
+    def _add_owner_evidence(
+        self, result: list[str], node_uuid: str, rows: list[dict[str, Any]], home: str
+    ) -> None:
+        """Append the candidates this evidence was approved from, and their other evidence."""
+        is_turn = any(row.get("is_turn_evidence") for row in rows)
+        if not is_turn and not any(row.get("is_episode") for row in rows):
+            return
+        source = next((row["source"] for row in rows if row.get("source")), None)
+        session_id = next((row["session_id"] for row in rows if row.get("session_id")), None)
+        for owner in self._evidence_owner_uuids(
+            node_uuid, is_turn=is_turn, source=source, session_id=session_id, home=home
+        ):
+            _append_evidence(result, owner, node_uuid)
+            expanded = self.erasure_evidence_uuids(
+                owner, caller_namespace=home, include_owner=False
+            )
+            for item in expanded:
+                _append_evidence(result, item, node_uuid)
+            turn_id = _candidate_turn_id(owner)
+            existing = self._execute(
+                """
+                MATCH (t:TurnEvidence {turn_id: $turn_id})
+                RETURN t.namespace AS namespace, t.group_id AS group_id
+                """,
+                params={"turn_id": turn_id},
+            )
+            # An approval may commit the owner's turn later; another silo's turn is not ours.
+            if any(_silo(r.get("namespace"), r.get("group_id")) != home for r in existing or []):
+                continue
+            _append_evidence(result, turn_id, node_uuid)
+
+    def _evidence_owner_uuids(
+        self, node_uuid: str, *, is_turn: bool, source: object, session_id: object, home: str
+    ) -> list[str]:
+        """The structured candidates whose approval owns this evidence node, in its own silo."""
+        candidate = _candidate_of_session(session_id)
+        if is_turn:
+            if not candidate or node_uuid != _candidate_turn_id(candidate):
+                return []
+            params = {"uuid": "", "candidate": candidate}
+        else:
+            params = {"uuid": node_uuid,
+                      "candidate": candidate if source == "candidate-approval" else ""}
+        rows = self._execute(
+            """
+            MATCH (c:Entity)
+            WHERE c.candidate_structured IS NOT NULL
+              AND ($uuid IN coalesce(c.approval_episode_uuids, [])
+                   OR ($candidate <> '' AND c.uuid = $candidate))
+            RETURN c.uuid AS uuid, c.namespace AS namespace, c.group_id AS group_id
+            """,
+            params=params,
+        )
+        owners: list[str] = []
+        for row in rows or []:
+            owner = row.get("uuid")
+            if (owner and owner != node_uuid and owner not in owners
+                    and _silo(row.get("namespace"), row.get("group_id")) == home):
+                owners.append(str(owner))
+        return owners
