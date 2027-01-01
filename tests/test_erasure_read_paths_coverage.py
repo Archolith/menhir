@@ -6,11 +6,15 @@ must be added there, or listed here with the reason it cannot return an erased m
 
 from __future__ import annotations
 
+import asyncio
+from types import SimpleNamespace
+
 import pytest
 
 from menhir.api.routes import router
 from menhir.mcp.resources import RESOURCE_TYPES
 from menhir.mcp.tools import ALL_TOOLS
+from tests._erasure_read_paths import settle_recall
 from tests._erasure_read_paths_readers import MCP_READERS
 from tests._erasure_read_paths_resources import RESOURCE_READERS
 from tests._erasure_read_paths_rest import REST_READERS
@@ -114,3 +118,25 @@ def test_every_route_is_read_or_excused() -> None:
 def test_not_applicable_names_only_readers() -> None:
     readers = {f"{prefix}{name}" for prefix, table in READER_TABLES for name in table}
     assert set(NOT_APPLICABLE) <= readers
+
+
+async def test_settling_recall_ends_when_a_finished_task_is_still_listed() -> None:
+    class Pending(set):
+        reads = 0
+
+        def __iter__(self):
+            self.reads += 1
+            assert self.reads < 10, "settle_recall never let the event loop run"
+            return super().__iter__()
+
+    task = asyncio.create_task(asyncio.sleep(0))
+    pending = Pending({task})
+    await task
+    task.add_done_callback(pending.discard)
+    recall = SimpleNamespace(_rehydration_tasks=pending)
+
+    await settle_recall(
+        SimpleNamespace(ctx=SimpleNamespace(built=SimpleNamespace(recall_service=recall)))
+    )
+
+    assert not pending
