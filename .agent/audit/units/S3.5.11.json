@@ -29,7 +29,8 @@
     "tests/test_cf247_adjacency_edge_types.py",
     "tests/test_recall_future_replacement.py",
     "tests/test_recall_no_strong_match_note.py",
-    "tests/infrastructure/test_future_replacement_backend_parity.py"
+    "tests/infrastructure/test_future_replacement_backend_parity.py",
+    "tests/test_erase_in_progress_reads_online.py"
   ],
   "invariants": [
     {
@@ -55,6 +56,10 @@
     {
       "id": "I6",
       "text": "ADJACENCY_EDGE_TYPES in domain/recall.py is exactly ('RELATES_TO', 'MENTIONS') and adjacency_edge_pattern reads the module global at call time, so a swapped ruling reaches the emitted pattern."
+    },
+    {
+      "id": "I7",
+      "text": "Both return paths of _run_recall recheck what was read early (source memories, observations, scalar Views and the assertions a computed row states) with readable_ids against the erase epochs read before the first lane. A covered row, its verdict and its trace entry are dropped; when the check fails, every row it asked about is dropped."
     }
   ],
   "audits": [

@@ -62,7 +62,8 @@
     "tests/test_high_wave4_pin_scope.py",
     "tests/test_object_ownership_at_load.py",
     "tests/test_secret_scrub_writers.py",
-    "tests/test_context_todo_namespace_live.py"
+    "tests/test_context_todo_namespace_live.py",
+    "tests/test_erase_in_progress_reads_online.py"
   ],
   "invariants": [
     {
@@ -104,6 +105,10 @@
     {
       "id": "I10",
       "text": "Facade composition and strays: Neo4j TodoRepository composes the five todo mixins (src/menhir/infrastructure/todo_repository.py:78-85). FalkorTodoRepository composes only the three todo mixins (src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py:108-113) but the facade also imports FalkorArtifactRepository/FalkorWorkArtifactRepository from non-owned modules (:50-51) and re-exports _ARTIFACT_TRUSTED_CONFIDENCE and _ARTIFACT_RECONCILIATION_CONSTRAINTS (:66-67). In _core, _ARTIFACT_TRUSTED_CONFIDENCE=0.9 (src/menhir/infrastructure/falkor_backend/todos_and_artifacts_core.py:71) and _ARTIFACT_RECONCILIATION_CONSTRAINTS maps four names to (label,properties) tuples asserted equal to ARTIFACT_RECONCILIATION_REQUIRED_CONSTRAINTS (:78-89); these _ARTIFACT_* constants and the reconciliation constraint map are strays belonging to S4.3.2/S4.3.4/S4.3.7, not todo lifecycle behaviour."
+    },
+    {
+      "id": "I11",
+      "text": "While an erase covers a todo, get_todo returns it without its text and with 'withheld' set; the list, the context search and the reminder window leave it out."
     }
   ],
   "audits": [

@@ -49,7 +49,9 @@
     "tests/test_regression_conflicts.py",
     "tests/test_scoped_fact_fetch_live.py",
     "tests/test_cf120b_conflict_created_at_live.py",
-    "tests/test_cf120_stale_conflict_starvation.py"
+    "tests/test_cf120_stale_conflict_starvation.py",
+    "tests/test_erase_in_progress_reads_online.py",
+    "tests/test_erase_in_progress_sent_text.py"
   ],
   "invariants": [
     {
@@ -83,6 +85,10 @@
     {
       "id": "I8",
       "text": "Possible-issue #1293: the Falkor member operations have no direct test. set_conflict_member_status_falkor, remove_conflict_member_falkor and auto_resolve_settled_conflict_group_falkor are defined at falkor_backend/_consolidation_cypher_conflicts.py:128-163, :166-258 and :261-284, but tests/infrastructure/test_falkor_tier3.py:383-388 only exercises set_conflict, list_conflict_groups and resolve_conflict_group; a repo-wide grep found no direct test reference to the three Falkor member-operation names."
+    },
+    {
+      "id": "I9",
+      "text": "Consolidation reads the erase epochs before the SESSION rows and asks readable_ids again before using a row's text. A row an erase covers is not embedded, named in progress, promoted or deleted in that pass."
     }
   ],
   "audits": [

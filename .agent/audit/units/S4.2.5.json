@@ -27,7 +27,8 @@
   "tests": [
     "tests/test_review_inbox_tool.py",
     "tests/test_tool_policy_and_inbox_followups.py",
-    "tests/test_candidate_review_431.py"
+    "tests/test_candidate_review_431.py",
+    "tests/test_erase_in_progress_reads_online.py"
   ],
   "invariants": [
     {
