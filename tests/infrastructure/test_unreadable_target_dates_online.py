@@ -18,7 +18,8 @@ from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 
 pytestmark = pytest.mark.online
 
-_OLD = "2024-01-01T00:00:00Z"
+#: The spelling FalkorDB stores, which its readers compare as text. Neo4j reads it too.
+_OLD = "2024-01-01T00:00:00+00:00"
 
 #: Texts that name no day. None may count as past while the reminder is open: a passed day lets decay
 #: delete it.
