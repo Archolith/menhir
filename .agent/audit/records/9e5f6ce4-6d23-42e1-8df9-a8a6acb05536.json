@@ -1,0 +1,346 @@
+{
+ "audits": [
+  "A01",
+  "A02",
+  "A03",
+  "A04",
+  "A05",
+  "A06",
+  "A07",
+  "A08",
+  "A09",
+  "A10",
+  "A11",
+  "A12",
+  "A13",
+  "A14",
+  "A15",
+  "X01",
+  "X02",
+  "X03"
+ ],
+ "end_to_end_path": null,
+ "evidence": {
+  "configurations": [
+   "Neo4j 2026.11.0 community, throwaway container",
+   "embedded FalkorDB, private store per process",
+   "stub embedding and model server"
+  ],
+  "contracts_checked": [],
+  "files": [
+   {
+    "blob": "2ad2b0f8465d6ad8a164399c1cfdc548f4c69da4",
+    "path": "src/menhir/domain/entity_split.py"
+   },
+   {
+    "blob": "b9ff4d5678f676a29b67136cc364d8015ee71916",
+    "path": "src/menhir/domain/erasure.py"
+   },
+   {
+    "blob": "bc75ca174c66ac213467968cf7fb763801103721",
+    "path": "src/menhir/domain/merge_eligibility.py"
+   },
+   {
+    "blob": "24c59cf3c5a3dd34d9bde929ad188c107c7d34a4",
+    "path": "src/menhir/domain/merge_snapshot.py"
+   },
+   {
+    "blob": "69156d5acbeca4db50c2e57201bd2c341531b23b",
+    "path": "src/menhir/domain/retirement_marker.py"
+   },
+   {
+    "blob": "263fc5c2d373ad3f56cde63fe106f6ce2737a941",
+    "path": "src/menhir/infrastructure/correlation_queries_split.py"
+   },
+   {
+    "blob": "788333a799bd60f03c0ccbfc33afc7cabcee3033",
+    "path": "src/menhir/infrastructure/departed_subjects.py"
+   },
+   {
+    "blob": "6ad21b0ea13df71b30e36de9a9a6df1c13eba241",
+    "path": "src/menhir/infrastructure/graph_operations.py"
+   },
+   {
+    "blob": "ed5ccae2f9d4305111ea15deae4348a64087fe9d",
+    "path": "src/menhir/infrastructure/graph_operations_erasure_watermark.py"
+   },
+   {
+    "blob": "b6dabaf685036f505aa7a4f0559ff372b55e84c8",
+    "path": "src/menhir/infrastructure/graph_operations_transitions.py"
+   },
+   {
+    "blob": "68fd1ff6bc5e4ade2cd9dd5d3ff2e791b953d700",
+    "path": "src/menhir/infrastructure/live_visibility_cypher.py"
+   },
+   {
+    "blob": "ac0520d902c9bff8ec24bf39bb5d6669c6c797b1",
+    "path": "src/menhir/infrastructure/merge_pair_decisions.py"
+   },
+   {
+    "blob": "58e4644e834134e4ce7b094026170aeb2189f293",
+    "path": "src/menhir/infrastructure/operation_owner.py"
+   },
+   {
+    "blob": "4e106a4ea397481be0b1f3961c6d2c56f335190f",
+    "path": "src/menhir/infrastructure/saga_timeout.py"
+   },
+   {
+    "blob": "f13a08e68103654e59233c4809abcd90a84dbf9f",
+    "path": "src/menhir/mcp/tools/ingest/review_split.py"
+   },
+   {
+    "blob": "9064f77f2dfbfe65f12bb14ac60e0667c25e82fc",
+    "path": "src/menhir/services/entity_split_service.py"
+   },
+   {
+    "blob": "92ec62e25644d5ee4bdd16edf4a46dfc03a79d53",
+    "path": "src/menhir/services/merge_coordinator.py"
+   },
+   {
+    "blob": "cfd61bd8863024af1c2654a1df7dd28c2011246b",
+    "path": "src/menhir/services/name_embedding.py"
+   },
+   {
+    "blob": "a058cfcfaf7e5dd1914d84ea94a705ed0809d37b",
+    "path": "src/menhir/services/saga_reconcile_outcomes.py"
+   },
+   {
+    "blob": "d21f587708ab62b65cf394d1caadb62a80b20c0a",
+    "path": "src/menhir/services/saga_writer_heartbeat.py"
+   },
+   {
+    "blob": "7c333110d3d93b392e4cbc1c2e1bfb72fa12970c",
+    "path": "src/menhir/services/saga_writer_outcomes.py"
+   },
+   {
+    "blob": "7d903f58c1ea8988dbc64df9be42072cf91e9ee7",
+    "path": "src/menhir/services/split_coordinator.py"
+   },
+   {
+    "blob": "bb393b5d9684e4e892f25a5e5a5dedfdbd56801d",
+    "path": "src/menhir/services/split_unmerge_guard.py"
+   },
+   {
+    "blob": "be21f0285430bc03af11a00f8ef6640c7c6b9a79",
+    "path": "tests/infrastructure/test_entity_split_backend_parity.py"
+   },
+   {
+    "blob": "5cffa367d139c9f810f7aa0ddb32ed959ff65f16",
+    "path": "tests/infrastructure/test_entity_split_reads.py"
+   },
+   {
+    "blob": "42bda79a54bdeb3a7ecd529f9114bd8bf50e1c25",
+    "path": "tests/test_departed_subjects.py"
+   },
+   {
+    "blob": "8fb90b2d8874655cd30acb9c95f0e708a584e68c",
+    "path": "tests/test_departed_subjects_backfill.py"
+   },
+   {
+    "blob": "5e39dc794ce1fc951e9344ef8437ac28bd770952",
+    "path": "tests/test_entity_split.py"
+   },
+   {
+    "blob": "ed922c1cb750bf4700617021fbdf5286fbd424e3",
+    "path": "tests/test_entity_split_service.py"
+   },
+   {
+    "blob": "f6ef50cf0421d0a2849df445d8b5a99e62a4a78f",
+    "path": "tests/test_review_split_tool.py"
+   },
+   {
+    "blob": "acd344a5ec764634f7410d71bc9c13c4b397b605",
+    "path": "tests/test_split_coordinator.py"
+   },
+   {
+    "blob": "795001517fe82ee49be2683e58eaacb95aac2bd9",
+    "path": "tests/test_split_coordinator_live.py"
+   },
+   {
+    "blob": "d06fff0511ab0544e914a63179007af627f780a6",
+    "path": "tests/test_split_unmerge_guard_live.py"
+   }
+  ],
+  "observed_callers": [
+   "src/menhir/core/backend_runtime_admin_ops.py",
+   "src/menhir/infrastructure/correlation_queries.py",
+   "src/menhir/infrastructure/memory_graph_adapter_merge.py",
+   "src/menhir/services/saga_preflight.py"
+  ],
+  "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+  "test_results": [
+   {
+    "command": "pytest --run-online on the 10 registered test files at 26c59bdf, Neo4j and FalkorDB [519 passed, 0 skipped]",
+    "result": "pass"
+   },
+   {
+    "command": "reproduction scripts of 2026-12-31 (L8/b1, L8/c1, L8/c7, L8/e1, L8/g2, L8/h1, M4/g7), old code (f8801301) against the code of 2027-01-01, both engines",
+    "result": "pass"
+   }
+  ],
+  "unit_definition_digest": "d2a8f7c0d98e840ffd058d0594679a526dc46e91f2ba2a5c052b07c0fc62fcd1"
+ },
+ "exclusions": [],
+ "findings": [
+  {
+   "audit": "A05",
+   "finding_id": "a1ff5726-795b-4f66-aaaa-bc7395c0f1ea/F01",
+   "status": "open",
+   "summary": "Claims of a split stay on the original for good when the new person is merged away before the scalar step finished [P2]"
+  },
+  {
+   "audit": "A06",
+   "finding_id": "a1ff5726-795b-4f66-aaaa-bc7395c0f1ea/F02",
+   "status": "open",
+   "summary": "The new person made by a split has no entity_kind, so every person-only read and tool leaves it out [P2]"
+  },
+  {
+   "audit": "A02",
+   "finding_id": "a1ff5726-795b-4f66-aaaa-bc7395c0f1ea/F03",
+   "status": "open",
+   "summary": "review_split accepts execute=\"yes\" over MCP as a real execute [P3]"
+  },
+  {
+   "audit": "A14",
+   "finding_id": "a1ff5726-795b-4f66-aaaa-bc7395c0f1ea/F04",
+   "status": "open",
+   "summary": "After a split, current values of the new person still read with the original's name [P3]"
+  },
+  {
+   "audit": "A15",
+   "finding_id": "a1ff5726-795b-4f66-aaaa-bc7395c0f1ea/F05",
+   "status": "open",
+   "summary": "A split refused because another operation holds the entity does not say which one [P3]"
+  },
+  {
+   "audit": "A15",
+   "finding_id": "a1ff5726-795b-4f66-aaaa-bc7395c0f1ea/F06",
+   "status": "open",
+   "summary": "Undo preview succeeds although the undo will be refused after an erase [P3]"
+  }
+ ],
+ "linked_review_path": ".agent/reviews/menhir-section-audit-S4-recheck-2027-01-01.md",
+ "method_version": 1,
+ "prior_review_uuid": "a1ff5726-795b-4f66-aaaa-bc7395c0f1ea",
+ "repository": "Archolith/menhir",
+ "review_uuid": "9e5f6ce4-6d23-42e1-8df9-a8a6acb05536",
+ "reviewed_at": "2027-01-01T18:51:25Z",
+ "reviewed_commit": "92e41e8ca703bc541353287a98a09757c7776ed2",
+ "reviewer": "claude-code",
+ "schema": 1,
+ "scope_notes": "Recheck of a1ff5726-795b-4f66-aaaa-bc7395c0f1ea, not a second full review. Of the files this unit relies on, 1 changed since f8801301; their diff was read against the invariants and open findings. The registered tests and the reproduction scripts were run again, as the test results say. Findings run again on 2027-01-01: F01, F02, F03, F04, F05. Read on 2026-12-31, not run: F06. Each verdict note ends with what it rests on. A verdict is fail whenever a finding on that check is open, also a P3.",
+ "supersedes_review_uuid": "a1ff5726-795b-4f66-aaaa-bc7395c0f1ea",
+ "unit": "S4.4.3",
+ "unknowns": [
+  "Whether the undo succeeds after the scheduled re-derive job has cleared the erase flag: not run.",
+  "Whether scalar Views with the old name reach recall answers with a real model."
+ ],
+ "unwired_code": [
+  {
+   "disposition": "undecided",
+   "evidence": "grep over src and tests: only the definition and three calls in tests/test_entity_split.py. The undo statement removes the audit entry in Cypher.",
+   "reachability": "TEST_ONLY",
+   "reason": "Owner to say whether the pure helper should stay as a reference for the Cypher or go.",
+   "symbol": "src/menhir/domain/entity_split.py#without_split_audit_entry"
+  },
+  {
+   "disposition": "undecided",
+   "evidence": "grep for .reconcile( over src and scripts finds no caller; tests/test_split_coordinator.py:1123 calls it. Production recovery goes through the dispatcher and replay_prepared_row.",
+   "reachability": "TEST_ONLY",
+   "reason": "Merge and unmerge coordinators have the same method; decide for all three together.",
+   "symbol": "src/menhir/services/split_coordinator.py#SplitCoordinator.reconcile"
+  }
+ ],
+ "verdicts": [
+  {
+   "audit": "A01",
+   "notes": "Tool, backend ops, client, runtime, coordinator, adapter and statement traced; run live on both engines. One helper has only test callers. Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A02",
+   "notes": "P3: the MCP tool edge turns execute=\"yes\" into True (I1). Open here: F03. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A03",
+   "notes": "I2-I6 exercised live on both engines: preview writes nothing, all/no/foreign/retired episodes refused, cites-both and unsourced facts stay and are reported, ban recorded first, undo refuses each gain tried. Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A04",
+   "notes": "Three concurrent splits and three concurrent undos of one entity: one wins, others PREPARE_FAILED, no duplicate mentions, graph equal after undo (k1.py). Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A05",
+   "notes": "Crash after ban, PREPARE, mutation and commit, for split and undo, recovers to the right state on both engines (c6.py). Fails on the stranded-claims P2. Open here: F01. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A06",
+   "notes": "P2: new entity has no entity_kind. Otherwise the split/undo relationship and property comparison is exact. Open here: F02. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A07",
+   "notes": "Erase of the new person, of an undone split's new uuid, and of the namespace removes the operator-typed name from the journal snapshot and the graph (c3.py, c4.py). Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A08",
+   "notes": "Same normalized results on Neo4j and FalkorDB for every scenario run. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A09",
+   "notes": "See wiring. The remote HTTP client method was read, its REST operation was run. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A10",
+   "notes": "500 of 3005 mentions and 500 of about 2000 facts: Neo4j 3.5 s split, 1.0 s undo; FalkorDB 0.7 s and 0.2 s; statement limit 30 s (g1.py). Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A11",
+   "notes": "No split test covers entity_kind on the new entity: grep of tests/*split* finds the word only in split-suggestion fakes. Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A12",
+   "notes": "Known #769: split_coordinator.py:1235-1302 is a further copy of the prepared-row classify and reconcile sweep that the issue wants shared. Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A13",
+   "notes": "The README and .agent/endpoints.md entries for review_split name decisions that exist and behave as described, apart from \"exactly true\" (P3). Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A14",
+   "notes": "P3: moved values keep the original's name in their text. Open here: F04. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A15",
+   "notes": "P3: PREPARE_FAILED hides the blocking operation; undo preview does not predict the erase refusal. Open here: F05, F06. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "X01",
+   "notes": "Undo with a picked episode erased is refused by the fence (source_rederive_pending) on both engines; the repo's live fence tests pass. Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "X02",
+   "notes": "Pinned client, forged namespace and REST pin all refused not_found for split and undo on both engines. Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "X03",
+   "notes": "g7.py, both engines: a fact from 2099, one that ended in 2020 and a withdrawn one move to the new person with dates unchanged, appear in the right profile section, and undo restores the exact rows. A claim dated 2099 stays out of the current value (g2.py). Basis: run on 2027-01-01, and reading.",
+   "verdict": "pass"
+  }
+ ]
+}

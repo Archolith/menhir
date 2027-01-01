@@ -1,0 +1,375 @@
+{
+ "audits": [
+  "A01",
+  "A02",
+  "A03",
+  "A04",
+  "A05",
+  "A06",
+  "A07",
+  "A08",
+  "A09",
+  "A10",
+  "A11",
+  "A12",
+  "A13",
+  "A14",
+  "A15",
+  "X01",
+  "X02",
+  "X03"
+ ],
+ "end_to_end_path": null,
+ "evidence": {
+  "configurations": [
+   "Neo4j 2026.11.0 community, throwaway container",
+   "embedded FalkorDB, private store per process",
+   "stub embedding and model server"
+  ],
+  "contracts_checked": [],
+  "files": [
+   {
+    "blob": "5e9d086671addbf277c7e5acc80f21925c146dea",
+    "path": "src/menhir/core/runtime_scheduler.py"
+   },
+   {
+    "blob": "3e40bd897bacca0b74995a220ecd7b3e9983bd9f",
+    "path": "src/menhir/domain/recall_visibility.py"
+   },
+   {
+    "blob": "dcca5958884bde40b7de65ad7ab4e36a28107afc",
+    "path": "src/menhir/infrastructure/consolidation_queries.py"
+   },
+   {
+    "blob": "120bee66f29bc4e3794a9c29fef8cef824c56726",
+    "path": "src/menhir/infrastructure/consolidation_queries_conflict_status.py"
+   },
+   {
+    "blob": "667a63f020d3e94096844c9cc75ef3b96091d183",
+    "path": "src/menhir/infrastructure/consolidation_queries_core.py"
+   },
+   {
+    "blob": "68acc329cfd91906b83a0d62e427f10f16e31b34",
+    "path": "src/menhir/infrastructure/consolidation_queries_session.py"
+   },
+   {
+    "blob": "f561f5bed04b58c6b01846296eac03e477425607",
+    "path": "src/menhir/infrastructure/falkor.py"
+   },
+   {
+    "blob": "ae340a99af780deb7542b1d0936a7772e49f0b13",
+    "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py"
+   },
+   {
+    "blob": "13bbbe01dc5bbbf73c463fc0365bd0b7d76e2cf7",
+    "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py"
+   },
+   {
+    "blob": "eee2f24575249d196535ccf1fe9e75e71cfa6117",
+    "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_helpers.py"
+   },
+   {
+    "blob": "7a0ff5a9623aefcda6d286e0a747afbfe1febaa0",
+    "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_session.py"
+   },
+   {
+    "blob": "b40e55c6b95332df91af59842195d8080cbe8934",
+    "path": "src/menhir/infrastructure/falkor_backend/clock.py"
+   },
+   {
+    "blob": "44c568b131b1551861c38421b3ff4682415b060f",
+    "path": "src/menhir/infrastructure/falkor_backend/consolidation.py"
+   },
+   {
+    "blob": "852b568128850c15471e938155c831099d7880bd",
+    "path": "src/menhir/infrastructure/graphiti_client_search.py"
+   },
+   {
+    "blob": "7df365ae4c5ab583d9652396292b35feb24e1ebb",
+    "path": "src/menhir/infrastructure/memory_graph_adapter_conflicts.py"
+   },
+   {
+    "blob": "a31e8218eab41f204fe36ec835711de651bd6ed7",
+    "path": "src/menhir/infrastructure/memory_queries_overview.py"
+   },
+   {
+    "blob": "5dbd77b23d8bb380e1c7708550a2164e7913979e",
+    "path": "src/menhir/mcp/tools/ops/get_memory_stats.py"
+   },
+   {
+    "blob": "b187465425eee068344df5477d047a3b04aa1738",
+    "path": "src/menhir/services/correlation_service.py"
+   },
+   {
+    "blob": "66aa99f804f249e5f79020ebe99876a8bca3ce21",
+    "path": "src/menhir/services/lifecycle_conflicts.py"
+   },
+   {
+    "blob": "795572691b9b5b2f0fdf55d2a12596e97913e04c",
+    "path": "src/menhir/services/lifecycle_consolidation.py"
+   },
+   {
+    "blob": "82455f05f2c9a17e94d5ea075bbbe47a6a87fc57",
+    "path": "tests/test_cf120_stale_conflict_starvation.py"
+   },
+   {
+    "blob": "47f56a6f3e373a81aeb5ea5d4449b438651778b9",
+    "path": "tests/test_cf120b_conflict_created_at_live.py"
+   },
+   {
+    "blob": "e374086761b3754f3e9092cd54f6c45adeb1086e",
+    "path": "tests/test_conflict_history.py"
+   },
+   {
+    "blob": "769013ae9f9cd376a4d36464017404c44b9a1bc9",
+    "path": "tests/test_conflict_lifecycle_654_655.py"
+   },
+   {
+    "blob": "979bb9cde8166e7c1ba9cfe32f0fbf6991aa9c67",
+    "path": "tests/test_conflict_namespace_scope.py"
+   },
+   {
+    "blob": "228a2b7b606b129afa2455263b9a22cfba0aa174",
+    "path": "tests/test_conflict_operator_warning.py"
+   },
+   {
+    "blob": "c6d0080e2e7492a9102239f5f84bb0e51a076b5d",
+    "path": "tests/test_conflict_resolve_tx.py"
+   },
+   {
+    "blob": "d32be91e60d4f5f436377b465e1ac79314711469",
+    "path": "tests/test_conflict_resolve_tx_online.py"
+   },
+   {
+    "blob": "86e48a7fe8b1f4e63b8be0ffa5dbb6988655c221",
+    "path": "tests/test_regression_conflicts.py"
+   },
+   {
+    "blob": "d80662254b379fd5c85d1a9eb88d370df1e2c02f",
+    "path": "tests/test_scoped_fact_fetch_live.py"
+   }
+  ],
+  "observed_callers": [
+   "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py",
+   "src/menhir/infrastructure/consolidation_queries_decay.py",
+   "src/menhir/infrastructure/consolidation_queries_resolve.py",
+   "src/menhir/infrastructure/falkor_backend/factories.py",
+   "src/menhir/infrastructure/memory_queries_overview.py",
+   "src/menhir/infrastructure/neo4j_backend/factories.py",
+   "src/menhir/services/lifecycle_decay.py"
+  ],
+  "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+  "test_results": [
+   {
+    "command": "pytest --run-online on the 10 registered test files at 26c59bdf, Neo4j and FalkorDB [173 passed, 0 skipped]",
+    "result": "pass"
+   },
+   {
+    "command": "reproduction scripts of 2026-12-31 (L3/e4, L3/m2, L3/m3, M3/t1, M3/t3, M3/t4, M3/t5, M3/t6, M3/t8, M3/t9), old code (f8801301) against the code of 2027-01-01, both engines",
+    "result": "pass"
+   },
+   {
+    "command": "n2.py: consolidation with an unknown similar count, automatic deletion on, old code against new, both engines",
+    "result": "pass"
+   }
+  ],
+  "unit_definition_digest": "42c7d4df4cef68639cbbfac72d83a81676453590aab454c9f52ffd67440b2a06"
+ },
+ "exclusions": [],
+ "findings": [
+  {
+   "audit": "A03",
+   "finding_id": "5c034a13-6336-40b2-a0e4-0d316c88cc25/F03",
+   "status": "open",
+   "summary": "set_conflict_group_status/auto_resolve_settled_conflict_group take no namespace; auto_resolve counts protected members then skips them in the write (:327-360) (src/menhir/infrastructure/consolidation_queries_conflict_status.py:159-171,327-360; src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py:111-125,261-284) [P3]"
+  },
+  {
+   "audit": "A01",
+   "finding_id": "5c034a13-6336-40b2-a0e4-0d316c88cc25/F04",
+   "status": "open",
+   "summary": "bulk set_conflict_group_status has no caller and no timestamp maintenance (src/menhir/infrastructure/consolidation_queries_conflict_status.py:159-171,173-210; src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py:111-125,128-163) [P3]"
+  },
+  {
+   "audit": "A05",
+   "finding_id": "5c034a13-6336-40b2-a0e4-0d316c88cc25/F05",
+   "status": "open",
+   "summary": "Falkor remove+dissolve are two statements, requeue two statements (src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py:178-258; src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py:31-65) [P3]"
+  },
+  {
+   "audit": "A15",
+   "finding_id": "5c034a13-6336-40b2-a0e4-0d316c88cc25/F06",
+   "status": "open",
+   "summary": "not-found/protected/skipped collapse to (gid,0)/[] (src/menhir/infrastructure/consolidation_queries_conflict_status.py:152-157,358-360; src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py:106-108,282-284) [P3]"
+  },
+  {
+   "audit": "A08",
+   "finding_id": "5c034a13-6336-40b2-a0e4-0d316c88cc25/F07",
+   "status": "open",
+   "summary": "Falkor captures `now` before the fence; no group size bound (src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py:25-26,159; src/menhir/infrastructure/consolidation_queries_conflict_status.py:88-103) [P3]"
+  },
+  {
+   "audit": "A03",
+   "finding_id": "095ebb82-daa9-4875-a5fd-00d7e0119d64/F08",
+   "status": "open",
+   "summary": "A memory removed by resolve_conflict comes back as a live, durable memory at the next consolidation [P1]"
+  },
+  {
+   "audit": "A03",
+   "finding_id": "095ebb82-daa9-4875-a5fd-00d7e0119d64/F09",
+   "status": "open",
+   "summary": "A memory removed by resolve_conflict is put into a new conflict group by the next similar memory; the live memory then drops out of recall, and following the suggested resolution removes it too [P1]"
+  },
+  {
+   "audit": "X01",
+   "finding_id": "095ebb82-daa9-4875-a5fd-00d7e0119d64/F10",
+   "status": "open",
+   "summary": "Consolidation sends the names of memories covered by an unfinished erase to the embedding provider [P2]"
+  },
+  {
+   "audit": "A04",
+   "finding_id": "095ebb82-daa9-4875-a5fd-00d7e0119d64/F11",
+   "status": "open",
+   "summary": "On Neo4j a review or requeue that overlaps a resolve leaves a member with a pending or unresolved status but no group; it can then never be merged or split and no tool can clear it [P3]"
+  },
+  {
+   "audit": "A10",
+   "finding_id": "095ebb82-daa9-4875-a5fd-00d7e0119d64/F12",
+   "status": "open",
+   "summary": "Consolidation loads every SESSION entity with full text, without a limit, and embeds each one again on every daily run until its 14 day TTL ends [P3]"
+  }
+ ],
+ "linked_review_path": ".agent/reviews/menhir-section-audit-S4-recheck-2027-01-01.md",
+ "method_version": 1,
+ "prior_review_uuid": "095ebb82-daa9-4875-a5fd-00d7e0119d64",
+ "repository": "Archolith/menhir",
+ "review_uuid": "cddb6002-8483-4841-8cd8-55382344b5a7",
+ "reviewed_at": "2027-01-01T18:51:25Z",
+ "reviewed_commit": "92e41e8ca703bc541353287a98a09757c7776ed2",
+ "reviewer": "claude-code",
+ "schema": 1,
+ "scope_notes": "Recheck of 095ebb82-daa9-4875-a5fd-00d7e0119d64, not a second full review. Of the files this unit relies on, 2 changed since f8801301; their diff was read against the invariants and open findings. The registered tests and the reproduction scripts were run again, as the test results say. Findings run again on 2027-01-01: F08, F09, F10, F11, F12. Read on 2026-12-31, not run: F03, F04, F05, F06, F07. Each verdict note ends with what it rests on. A verdict is fail whenever a finding on that check is open, also a P3.",
+ "supersedes_review_uuid": "095ebb82-daa9-4875-a5fd-00d7e0119d64",
+ "unit": "S4.2.2",
+ "unknowns": [
+  "v0.3.22 judged by reading: promote_to_persistent and fetch_session_entities there have the same filters.",
+  "Concurrent joins and removals were covered only by the repo online tests on Neo4j; none were written for FalkorDB.",
+  "v0.3.22 and 0.4.0 were judged by reading only: v0.3.22 refuses to start against this environment's schema on both engines, and 0.4.0 needs another graphiti version for enrichment.",
+  "Watched file not fully read: src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py and consolidation.py were not re-read in this pass (facades; read by the first pass, consolidation.py in part)",
+  "A memory with more than 50 look-alikes, most of them no longer in use, stays undecided on every pass. That is known as S3.1.1 F10 and was not run here."
+ ],
+ "unwired_code": [
+  {
+   "disposition": "undecided",
+   "evidence": "Word search in src/: only the adapter delegate memory_graph_adapter_consolidation.py:216 calls it; 3 test files use it.",
+   "reachability": "UNWIRED",
+   "reason": "Bulk status write without timestamps; superseded in practice by the member-level writes. Owner decides.",
+   "symbol": "src/menhir/infrastructure/consolidation_queries_conflict_status.py#ConflictStatusMixin.set_conflict_group_status"
+  },
+  {
+   "disposition": "undecided",
+   "evidence": "Called only by FalkorConsolidationRepository.set_conflict_group_status, itself without a production caller.",
+   "reachability": "UNWIRED",
+   "reason": "FalkorDB twin of the entry above.",
+   "symbol": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py#set_conflict_group_status_falkor"
+  },
+  {
+   "disposition": "undecided",
+   "evidence": "Word search in src/: adapter delegate and a docstring only; the TTL sweep uses delete_entities_returning_uuids.",
+   "reachability": "UNWIRED",
+   "reason": "Replaced by the journaled delete; 3 test files still use it.",
+   "symbol": "src/menhir/infrastructure/consolidation_queries_session.py#SessionMixin.delete_session_nodes"
+  }
+ ],
+ "verdicts": [
+  {
+   "audit": "A01",
+   "notes": "Every conflict-state method traced to callers on both engines; one has none (unwired_code). Open here: F04. Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A02",
+   "notes": "promote_to_persistent revives removed memories. Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A03",
+   "notes": "GONE is not a terminal state for a SESSION entity: fetch and promote do not exclude it. Open here: F03, F08, F09. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A04",
+   "notes": "25 rounds each on both engines: remove against join, auto-resolve against join and three joins never left a half group. On Neo4j confirm or requeue against keep_both leaves a stray status (P3 finding), and a join after a removal takes a GONE node into a group (P1 finding). Open here: F11. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A05",
+   "notes": "Each Neo4j write is one transaction. FalkorDB remove and dissolve are two statements (known 1581 F05): with the second made to fail, one member stays alone in the group and the next review clears it as single_member (t4.py). A pair whose decision was not recorded comes back for review. Open here: F05. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A06",
+   "notes": "The removed memory and its absorbed copy both become live. Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A07",
+   "notes": "No owned conflict method returns text. t6.py on both engines: in a mixed group the refusal names no foreign uuid and remaining_uuids lists only the caller's member. fetch_session_entities returns text, used only inside the server; its use during an erase is X01. Basis: run on 2027-01-01, and reading.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A08",
+   "notes": "set_conflict, requeue, member status, member removal, auto-resolve and session promotion gave the same results on both engines in m2.py, m3.py, g1.py. Open here: F07. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A09",
+   "notes": "No settings owned; methods exist on both backends. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A10",
+   "notes": "P3: the session fetch has no limit and demoted nodes are embedded daily (counts in the finding). Conflict writes are one to three statements; requeue is clamped to 1000 groups. Open here: F12. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A11",
+   "notes": "No test promotes a GONE SESSION node; the suites pass with the defect present. Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A12",
+   "notes": "The rule \"a removed memory takes no part\" is absent from _active_conflict_member_cypher, fetch_session_entities and promote_to_persistent while other queries spell it by hand; both P1s of this unit come from that. #1293 (two lock names) stands. Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A13",
+   "notes": "set_conflict_member_status promises compare-and-set, \"a concurrent review or resolution wins\"; on Neo4j it does not (P3 finding). Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A14",
+   "notes": "A group says \"these two memories conflict now\" with a removed member (P1 finding); promotion marks a removed memory ACTIVE (P1). Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A15",
+   "notes": "Known 1581 S4.2.2 F06, still open: set_conflict returns (group_id, 0) for missing, protected, retired and cross-namespace pairs alike, auto-resolve returns []. Open here: F06. Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "X01",
+   "notes": "Consolidation embeds covered names (finding). Conflict writes carry no text; members with an erase marker are excluded. Open here: F10. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "X02",
+   "notes": "Cross-namespace set_conflict refused; requeue and member writes stayed in the caller namespace on both engines. Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "X03",
+   "notes": "t5.py on both engines: with a 24 hour limit only a node 25 hours old is eligible, not 23 hours, future or undated ones; only a past ttl_expires is selected as expired. The delete statement re-checks the TTL (read). Basis: run on 2027-01-01, and reading.",
+   "verdict": "pass"
+  }
+ ]
+}

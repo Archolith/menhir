@@ -1,0 +1,396 @@
+{
+ "audits": [
+  "A01",
+  "A02",
+  "A03",
+  "A04",
+  "A05",
+  "A06",
+  "A07",
+  "A08",
+  "A09",
+  "A10",
+  "A11",
+  "A12",
+  "A13",
+  "A14",
+  "A15",
+  "X01",
+  "X02",
+  "X03"
+ ],
+ "end_to_end_path": null,
+ "evidence": {
+  "configurations": [
+   "Neo4j 2026.11.0 community, throwaway container",
+   "embedded FalkorDB, private store per process",
+   "stub embedding and model server"
+  ],
+  "contracts_checked": [],
+  "files": [
+   {
+    "blob": "882a4feb0a6a153ab7145a68fce4cff25453ac96",
+    "path": "docs/your-data.md"
+   },
+   {
+    "blob": "a6a12fb2f6e8b68cd18ac703abee8356228a1d73",
+    "path": "src/menhir/core/backend_client_ops_candidates.py"
+   },
+   {
+    "blob": "18a65cc56775fbfdf6eb56ec19b9fb31887bf9a9",
+    "path": "src/menhir/core/tenancy.py"
+   },
+   {
+    "blob": "d98967befb8585bb461abe00c7e98d9e7eea5f11",
+    "path": "src/menhir/domain/candidate_write.py"
+   },
+   {
+    "blob": "d0341a1cc58e970f6326c4c5f3c0388fb401c8f5",
+    "path": "src/menhir/domain/erased_keys.py"
+   },
+   {
+    "blob": "2bba242b8fcfe83b410998e7a0d4a2ef28ec7e73",
+    "path": "src/menhir/domain/erased_write.py"
+   },
+   {
+    "blob": "c36158284ff91ac08e85b45d00a8e7a8d240a323",
+    "path": "src/menhir/domain/namespace.py"
+   },
+   {
+    "blob": "b4dd7276dca5e5b99ba03b1d890c7ee33bf1297b",
+    "path": "src/menhir/domain/structured_candidate.py"
+   },
+   {
+    "blob": "e31e02b3552abdcf2c33ff7f05fec4cc984eadae",
+    "path": "src/menhir/infrastructure/candidate_repository.py"
+   },
+   {
+    "blob": "788333a799bd60f03c0ccbfc33afc7cabcee3033",
+    "path": "src/menhir/infrastructure/departed_subjects.py"
+   },
+   {
+    "blob": "bc68362c69190bafa03e412d8dd311e5a0a8568a",
+    "path": "src/menhir/infrastructure/episode_lifecycle_twins.py"
+   },
+   {
+    "blob": "c04115770381af0a773abd6b5323e0b0f5fd6c22",
+    "path": "src/menhir/infrastructure/erase_refusal.py"
+   },
+   {
+    "blob": "2c3c569bb9430383e9acba5002a80d73fcc37aa8",
+    "path": "src/menhir/infrastructure/erasure_fence_attempts.py"
+   },
+   {
+    "blob": "023028e752cebb382ab687d0f71091421352a632",
+    "path": "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py"
+   },
+   {
+    "blob": "c0831ebc3bf9ebb3c296ac931da1fe945bc26a76",
+    "path": "src/menhir/infrastructure/graph_repository_contracts.py"
+   },
+   {
+    "blob": "4bd22202fd131ca64fbe80eadf43fed2be270801",
+    "path": "src/menhir/infrastructure/memory_graph_adapter_temporal_candidates.py"
+   },
+   {
+    "blob": "78e351c791a24649be2182ea3fdeb46c34bdfe9d",
+    "path": "src/menhir/infrastructure/memory_queries_candidate.py"
+   },
+   {
+    "blob": "937d50c9dd898d7fecb19f4373acc5150e72c4ef",
+    "path": "src/menhir/infrastructure/preference_scopes.py"
+   },
+   {
+    "blob": "c546e5227dbcd3cbcc9fb37b05dc30bfc44d35f7",
+    "path": "src/menhir/infrastructure/withheld_memory.py"
+   },
+   {
+    "blob": "92187232193650ea8d8fe0a2a9b68faa05ad366b",
+    "path": "src/menhir/mcp/tools/ingest/add_candidate.py"
+   },
+   {
+    "blob": "a069c63421aea8ebae3f8c555619f624a2e3fca6",
+    "path": "src/menhir/mcp/tools/ingest/list_candidates.py"
+   },
+   {
+    "blob": "2f5fe217a79786ee2f6f6fa83e7c5d96021d96c6",
+    "path": "src/menhir/mcp/tools/ingest/review_candidate.py"
+   },
+   {
+    "blob": "eb53dfd1d57a52dbc00373f2600d013e7a5d3ff6",
+    "path": "src/menhir/mcp/tools/ops/review_inbox.py"
+   },
+   {
+    "blob": "8fce3c0f53b3d9f59215346d9ef1beaf8cd46144",
+    "path": "src/menhir/services/candidate_approval.py"
+   },
+   {
+    "blob": "24a95d1b8582114ffc465c4efa26f02e657c0f7f",
+    "path": "src/menhir/services/candidate_service.py"
+   },
+   {
+    "blob": "d9577bcb4f715846e706a66ab1a4ec299b557dcd",
+    "path": "src/menhir/services/lifecycle_service.py"
+   },
+   {
+    "blob": "cfd61bd8863024af1c2654a1df7dd28c2011246b",
+    "path": "src/menhir/services/name_embedding.py"
+   },
+   {
+    "blob": "1d9905ce483f04cb4a4612cecbabd507cdd7a40a",
+    "path": "tests/test_add_candidate_tool.py"
+   },
+   {
+    "blob": "90bf266f6422de0fbf810dd5a34771d45ff52a4e",
+    "path": "tests/test_candidate_namespace_scope.py"
+   },
+   {
+    "blob": "752ac4e31710e28c4add4e64793c960b3adf231c",
+    "path": "tests/test_candidate_repository.py"
+   },
+   {
+    "blob": "38e2256f8d31cf47f0be475e41741f8f6937221d",
+    "path": "tests/test_candidate_review_431.py"
+   },
+   {
+    "blob": "b12aa31f2997c570240bad4b41eeb87b1fd64018",
+    "path": "tests/test_candidate_service.py"
+   },
+   {
+    "blob": "ed922c1cb750bf4700617021fbdf5286fbd424e3",
+    "path": "tests/test_entity_split_service.py"
+   },
+   {
+    "blob": "9d62be7205637270acb3d8278024200772aacaae",
+    "path": "tests/test_issue_926_candidate_merge_key.py"
+   }
+  ],
+  "observed_callers": [
+   "src/menhir/infrastructure/candidate_approval_repository.py",
+   "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+   "src/menhir/infrastructure/neo4j_backend/factories.py",
+   "src/menhir/mcp/tools/ingest/__init__.py",
+   "src/menhir/services/entity_split_service.py"
+  ],
+  "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+  "test_results": [
+   {
+    "command": "pytest --run-online on the 7 registered test files at 26c59bdf, Neo4j and FalkorDB [146 passed, 0 skipped]",
+    "result": "pass"
+   },
+   {
+    "command": "reproduction scripts of 2026-12-31 (L1/t2, L1/t3, L1/t6, L1/t7, L1/t9, M1/c1, M1/g2), old code (f8801301) against the code of 2027-01-01, both engines",
+    "result": "pass"
+   }
+  ],
+  "unit_definition_digest": "6be467f34f7493c52e7e3b574437830484891114e08873ce3d40c997346b4775"
+ },
+ "exclusions": [],
+ "findings": [
+  {
+   "audit": "A11",
+   "finding_id": "bf16893d-0922-42de-b35a-a309929661f1/F06",
+   "resolution_review_uuid": "ac9be50d-d7eb-4871-ba3e-f7606d484e09",
+   "status": "resolved",
+   "summary": "service test fake lacks namespace kwarg (tests/test_candidate_service.py:23-37,122-133) [P3]"
+  },
+  {
+   "audit": "A12",
+   "finding_id": "bf16893d-0922-42de-b35a-a309929661f1/F07",
+   "status": "open",
+   "summary": "Cypher duplicated across backends (src/menhir/infrastructure/candidate_repository.py:233-296,327-367 vs src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py:80-196) [P3]; related #1225"
+  },
+  {
+   "audit": "A13",
+   "finding_id": "bf16893d-0922-42de-b35a-a309929661f1/F08",
+   "status": "open",
+   "summary": "stale docstrings (key, namespace stamping, sequencing) (src/menhir/infrastructure/candidate_repository.py:12-13,172,187-188,316-317; src/menhir/mcp/tools/ingest/add_candidate.py:27-40,95-108; src/menhir/services/candidate_service.py:12-14) [P3]"
+  },
+  {
+   "audit": "X03",
+   "finding_id": "bf16893d-0922-42de-b35a-a309929661f1/F09",
+   "status": "open",
+   "summary": "future-dated first_seen/last_seen stored verbatim (src/menhir/infrastructure/candidate_repository.py:133-134,408) [P3]"
+  },
+  {
+   "audit": "A05",
+   "finding_id": "7d179e55-6cdd-4c79-91b8-16aac79e1327/F12",
+   "status": "open",
+   "summary": "A candidate whose contradiction check did not run is never checked later, although the code says the next scheduled scan does it [P2]; #869"
+  },
+  {
+   "audit": "A06",
+   "finding_id": "7d179e55-6cdd-4c79-91b8-16aac79e1327/F13",
+   "status": "open",
+   "summary": "Refreshing a pending preference replaces its content but keeps the old name and label [P2]"
+  },
+  {
+   "audit": "A15",
+   "finding_id": "7d179e55-6cdd-4c79-91b8-16aac79e1327/F14",
+   "status": "open",
+   "summary": "review_candidate says a refreshed, still pending candidate \"was already approved\" [P2]; #826"
+  },
+  {
+   "audit": "X01",
+   "finding_id": "7d179e55-6cdd-4c79-91b8-16aac79e1327/F15",
+   "status": "open",
+   "summary": "Pending candidates are shown and can be approved while an erase covers their namespace or their own uuid [P2]"
+  },
+  {
+   "audit": "A02",
+   "finding_id": "7d179e55-6cdd-4c79-91b8-16aac79e1327/F16",
+   "status": "open",
+   "summary": "Blank content, label, source or cluster_id is accepted [P3]"
+  },
+  {
+   "audit": "A02",
+   "finding_id": "7d179e55-6cdd-4c79-91b8-16aac79e1327/F17",
+   "status": "open",
+   "summary": "list_candidates cuts content at 300 characters and no tool shows the rest [P3]"
+  },
+  {
+   "audit": "A07",
+   "finding_id": "7d179e55-6cdd-4c79-91b8-16aac79e1327/F18",
+   "status": "open",
+   "summary": "cluster_id is stored without secret scrubbing [P3]"
+  },
+  {
+   "audit": "A09",
+   "finding_id": "7d179e55-6cdd-4c79-91b8-16aac79e1327/F19",
+   "status": "open",
+   "summary": "A repeated preference candidate is reported \"Refreshed\" but its evidence is dropped, and update_only always answers \"Candidate changed\" [P3]"
+  },
+  {
+   "audit": "A10",
+   "finding_id": "7d179e55-6cdd-4c79-91b8-16aac79e1327/F20",
+   "status": "open",
+   "summary": "Every add_candidate looks up its merge key without a matching index [P3]"
+  },
+  {
+   "audit": "A14",
+   "finding_id": "7d179e55-6cdd-4c79-91b8-16aac79e1327/F21",
+   "status": "open",
+   "summary": "An approved scanner candidate carries no said-by label and no receipt [P3]"
+  }
+ ],
+ "linked_review_path": ".agent/reviews/menhir-section-audit-S4-recheck-2027-01-01.md",
+ "method_version": 1,
+ "prior_review_uuid": "7d179e55-6cdd-4c79-91b8-16aac79e1327",
+ "repository": "Archolith/menhir",
+ "review_uuid": "ac9be50d-d7eb-4871-ba3e-f7606d484e09",
+ "reviewed_at": "2027-01-01T18:51:25Z",
+ "reviewed_commit": "92e41e8ca703bc541353287a98a09757c7776ed2",
+ "reviewer": "claude-code",
+ "schema": 1,
+ "scope_notes": "Recheck of 7d179e55-6cdd-4c79-91b8-16aac79e1327, not a second full review. Of the files this unit relies on, 2 changed since f8801301; their diff was read against the invariants and open findings. The registered tests and the reproduction scripts were run again, as the test results say. Findings run again on 2027-01-01: F12, F13, F14, F15, F16, F18, F19, F20, F21. Read on 2026-12-31, not run: F07, F08, F09, F17. Each verdict note ends with what it rests on. A verdict is fail whenever a finding on that check is open, also a P3.",
+ "supersedes_review_uuid": "7d179e55-6cdd-4c79-91b8-16aac79e1327",
+ "unit": "S4.1.1",
+ "unknowns": [
+  "v0.3.22 already has erasing_ops but not the withheld reads; whether F01 counts as a defect there was not tested",
+  "A merge drops the absorbed preference_json (no reference in correlation_queries_merge.py); auto merge is off by default and this was not run",
+  "Release 0.4.0 and v0.3.22 were read for F01, not run.",
+  "Watched file not fully read: partly read: infrastructure/falkor_backend/lifecycle_and_repairs.py (candidate class), infrastructure/erasure_fence_attempts.py (head), infrastructure/publish_fence.py (admission), services/lifecycle_consolidation.py, mcp/tools/ops/review_inbox.py (grep)",
+  "Watched file not fully read: not read: infrastructure/graph_repository_contracts.py, infrastructure/memory_queries_candidate.py, infrastructure/memory_graph_adapter_temporal_candidates.py, services/lifecycle_service.py"
+ ],
+ "unwired_code": [
+  {
+   "disposition": "undecided",
+   "evidence": "grep of src and tests for .list_candidates( : the runtime calls graph_adapter.list_candidates directly (core/backend_runtime_admin_ops.py:1038); only tests/test_candidate_service.py calls the service method.",
+   "reachability": "TEST_ONLY",
+   "reason": "Module docstring says the MCP list tool calls this service; it does not. Owner to remove it or route the read through it.",
+   "symbol": "src/menhir/services/candidate_service.py#CandidateService.list_candidates"
+  }
+ ],
+ "verdicts": [
+  {
+   "audit": "A01",
+   "notes": "every entry point traced and run on both engines. Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A02",
+   "notes": "Open here: F16, F17. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A03",
+   "notes": "approve/reject transitions, scope guard and merge key held live; 8 concurrent adds on one key made one node on each engine. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A04",
+   "notes": "8 concurrent adds live; approve/reject races through the repo online tests. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A05",
+   "notes": "F12. Live faults on both engines: promote fails, promote commits but the reply is lost, contradiction check fails, embedder down, reject fails before or after the delete. Every graph step is one statement and a retry ends in the right state; only the contradiction check is never made up. Open here: F12. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A06",
+   "notes": "Open here: F13. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A07",
+   "notes": "Open here: F18. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A08",
+   "notes": "both engines gave the same outcome in all scripts; remote client traced and run. Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A09",
+   "notes": "F19: update_only cannot refresh a preference candidate through MCP. Open here: F19. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A10",
+   "notes": "F20. Read and review statements use an index and stay flat to 20,000 entities (Neo4j PROFILE: list 25, fetch 25, stuck 9 dbHits; Falkor under 1 ms). list_candidates grows with the number of pending candidates (9,000 pending: 18 ms Neo4j, 14 ms Falkor), and replies are capped at 100 rows. Notes and names are capped; content is not (P3). Open here: F20. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A11",
+   "notes": "No test for list or approve under an erase fence, a name after refresh, or a stale review handle. The test double of F06 takes a namespace now. Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A12",
+   "notes": "Known #869, still true at this commit: candidate_service.py calls the private LifecycleService._check_contradictions_batch and reads graphiti_client with getattr. The two create statements (candidate_repository.py, falkor_backend/lifecycle_and_repairs.py) were diffed: identical except for the clock form, so the known duplicate (S4.1.1 F07, wont fix in #1581) has not drifted. Open here: F07. Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A13",
+   "notes": "docs/your-data.md:158-181 list of withheld reads omits candidates. Open here: F08. Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A14",
+   "notes": "F21; #1292 confidence bound still stands (5.0 and -3.0 stored). Open here: F21. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A15",
+   "notes": "F14; failed contradiction check still reads as 0 conflicts (#869). Open here: F14. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "X01",
+   "notes": "Open here: F15. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "X02",
+   "notes": "pinned client list/approve/reject of a foreign candidate refused or empty, both engines. Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "X03",
+   "notes": "2099 and \"zzz\" last_seen stored and sorted first (S4.1.1 F09, open in #1581). Open here: F09. Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  }
+ ]
+}
