@@ -1,0 +1,413 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "595f6d5d172492b40f8c5ebcfb0da3342c1bcefb",
+        "path": "src/menhir/core/bootstrap.py"
+      },
+      {
+        "blob": "e5f78fc81a29574eec1e7d484fb6171884aaca43",
+        "path": "src/menhir/domain/keyword_ranking.py"
+      },
+      {
+        "blob": "bc75ca174c66ac213467968cf7fb763801103721",
+        "path": "src/menhir/domain/merge_eligibility.py"
+      },
+      {
+        "blob": "c36158284ff91ac08e85b45d00a8e7a8d240a323",
+        "path": "src/menhir/domain/namespace.py"
+      },
+      {
+        "blob": "5a785cd9a24584af440da59642b406ce705eadf8",
+        "path": "src/menhir/domain/query_privacy.py"
+      },
+      {
+        "blob": "3e40bd897bacca0b74995a220ecd7b3e9983bd9f",
+        "path": "src/menhir/domain/recall_visibility.py"
+      },
+      {
+        "blob": "3fe1f650bbc78058a5906eda49a9019e7a0a111f",
+        "path": "src/menhir/domain/retrieval_tuning.py"
+      },
+      {
+        "blob": "80d5f92a212dfcf8a44df136f403fcd3143b3869",
+        "path": "src/menhir/domain/structural_memory.py"
+      },
+      {
+        "blob": "ca8b05ff461074609078efaa5d3c97ad2563926f",
+        "path": "src/menhir/domain/temporal.py"
+      },
+      {
+        "blob": "1873eda222d097d6021ed6b97aacb22d45eb97a7",
+        "path": "src/menhir/infrastructure/base/graph_reads.py"
+      },
+      {
+        "blob": "e31e02b3552abdcf2c33ff7f05fec4cc984eadae",
+        "path": "src/menhir/infrastructure/candidate_repository.py"
+      },
+      {
+        "blob": "bca68347ad5d1066e0082c3e577933189353f7ec",
+        "path": "src/menhir/infrastructure/circuit_breaker.py"
+      },
+      {
+        "blob": "4de5bdac31f1973a74e265addfbf86ce27cc378f",
+        "path": "src/menhir/infrastructure/correlation_queries_vetoes.py"
+      },
+      {
+        "blob": "9c9c64bb0050311133813a56a9b711dbcfa304cb",
+        "path": "src/menhir/infrastructure/cypher_dialect.py"
+      },
+      {
+        "blob": "44cc9dfe97dc3028f5e12b9a1e9fdaba37b9c800",
+        "path": "src/menhir/infrastructure/episode_lifecycle_self.py"
+      },
+      {
+        "blob": "2940ebf03812d0bfe652f121f7eaed6990dadda5",
+        "path": "src/menhir/infrastructure/falkor_backend/memory_reads.py"
+      },
+      {
+        "blob": "32340350c4db7047efe5834003f042101ce0994b",
+        "path": "src/menhir/infrastructure/graphiti_client_breakers.py"
+      },
+      {
+        "blob": "01f35933ea2b642cf07ad594f514b9ef357f4e77",
+        "path": "src/menhir/infrastructure/graphiti_client_core.py"
+      },
+      {
+        "blob": "852b568128850c15471e938155c831099d7880bd",
+        "path": "src/menhir/infrastructure/graphiti_client_search.py"
+      },
+      {
+        "blob": "fb16f3ad5542c1d38d036f39c37593690bce6a23",
+        "path": "src/menhir/infrastructure/graphiti_keyword_search.py"
+      },
+      {
+        "blob": "bddd778ac373c52f93f49edddc860cd48c59ce1a",
+        "path": "src/menhir/infrastructure/graphiti_replay_serving.py"
+      },
+      {
+        "blob": "85fba0b9a4e36d6e66701562f8f10941df531f48",
+        "path": "src/menhir/infrastructure/graphiti_request_log.py"
+      },
+      {
+        "blob": "de53b3f23185ea7932a05654be67ca4342e929d0",
+        "path": "src/menhir/infrastructure/graphiti_vector_search.py"
+      },
+      {
+        "blob": "75255cd1cf7655057e2ea7044418e65f7752cb4a",
+        "path": "src/menhir/infrastructure/keyword_statistics.py"
+      },
+      {
+        "blob": "78e351c791a24649be2182ea3fdeb46c34bdfe9d",
+        "path": "src/menhir/infrastructure/memory_queries_candidate.py"
+      },
+      {
+        "blob": "5d6f3939ed1fe06f1f03d6baef0202b448225436",
+        "path": "src/menhir/infrastructure/memory_queries_episode_search.py"
+      },
+      {
+        "blob": "04e9b3e0bacd8b449c382ea29638ef2a561c1271",
+        "path": "src/menhir/infrastructure/memory_queries_timeline.py"
+      },
+      {
+        "blob": "11030bc7456ffa8cc5d39d083d104765463e2be5",
+        "path": "src/menhir/infrastructure/scalar_read_guards.py"
+      },
+      {
+        "blob": "c2279be1c1f715e48002bed4786cc06975b73e7e",
+        "path": "src/menhir/infrastructure/search_step_records.py"
+      },
+      {
+        "blob": "6a97066bb49c5422d12ac3dd8e9afe25e727c8e2",
+        "path": "src/menhir/infrastructure/structure_publication.py"
+      },
+      {
+        "blob": "6af6b0de7c3b28953d1475d929cb79db4594d209",
+        "path": "src/menhir/infrastructure/structure_queries_project.py"
+      },
+      {
+        "blob": "78ef37c46f8bf86e79de0d14eb3697a38ff9624f",
+        "path": "src/menhir/infrastructure/structure_queries_writes.py"
+      },
+      {
+        "blob": "b187465425eee068344df5477d047a3b04aa1738",
+        "path": "src/menhir/services/correlation_service.py"
+      },
+      {
+        "blob": "3f3919b220f29811df83bef1deb7b6fdf592e250",
+        "path": "src/menhir/services/correlation_service_checks.py"
+      },
+      {
+        "blob": "795572691b9b5b2f0fdf55d2a12596e97913e04c",
+        "path": "src/menhir/services/lifecycle_consolidation.py"
+      },
+      {
+        "blob": "c1350abb90f627a85abbc82ce53d4498b6170888",
+        "path": "src/menhir/services/lifecycle_decay.py"
+      },
+      {
+        "blob": "2f80abe6440dbb27dd5ab697172d8cff3f2ce379",
+        "path": "src/menhir/services/recall_pipeline_history.py"
+      },
+      {
+        "blob": "089b9363336ba9446c051bd99a414a8977a9043f",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "9c1e87514452a5f1a646b92d1754845002f50de8",
+        "path": "src/menhir/services/recall_service.py"
+      },
+      {
+        "blob": "fb57672be4c82ef1088a1e2f7f04a4cb91f2f300",
+        "path": "src/menhir/services/scoring_service.py"
+      },
+      {
+        "blob": "28fadfdf20328814bc72b16d8d73588bd34e89e7",
+        "path": "tests/infrastructure/test_breaker_gaps_639_642.py"
+      },
+      {
+        "blob": "0946e78c84916dce48f1fc96233c9cde90c673e9",
+        "path": "tests/test_graphiti_client.py"
+      },
+      {
+        "blob": "1d3a05dbbe2cef6a804873b067fbf0d0157f1302",
+        "path": "tests/test_recall_breaker_note.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/graphiti_client.py",
+      "src/menhir/infrastructure/memory_queries.py",
+      "src/menhir/services/oracle_executor.py",
+      "src/menhir/services/recall_pipeline_run.py",
+      "src/menhir/services/recall_pipeline_sources.py",
+      "src/menhir/services/recall_support_adjacency.py",
+      "src/menhir/services/recall_support_frontier.py",
+      "src/menhir/services/recall_support_pending.py",
+      "src/menhir/services/value_change_labels.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_breaker_gaps_639_642.py tests/test_graphiti_client.py tests/test_recall_breaker_note.py [67 passed]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "c9ecca4f55fd21c3b08b3fd9654fb9fd3ca90b2ff9b0aeed12c2c486cf0010d0"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A09",
+      "finding_id": "7fef3e22-fc54-4a09-bba2-5be9cd4009c2/F02",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Raw search() skips the admission checks and has no caller. GraphitiClient.search (src/menhir/infrastructure/graphiti_client_search.py) returns Graphiti's results without the admission read. No production caller was found."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "7fef3e22-fc54-4a09-bba2-5be9cd4009c2/F03",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Every count failure is logged as 'cosine index unavailable'. count_similar_by_cosine (src/menhir/infrastructure/graphiti_client_search.py) logs the same cause for a timeout, a breaker refusal and a dimension mismatch."
+    },
+    {
+      "audit": "A14",
+      "finding_id": "7fef3e22-fc54-4a09-bba2-5be9cd4009c2/F04",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Code-index rows take candidate slots before they are refused. File, folder and symbol rows are :Entity with the default silo's group_id. The entity keyword lane (src/menhir/infrastructure/graphiti_keyword_search.py) ranks them, and the admission read refuses them only after the cut, so an unscoped or default recall can start from fewer memories. On a production copy with 43,718 code rows and 16,426 memories, code rows took 16 of 1000 places in the fused top 50 for unscoped recall (worst search 8%) and 50 of 2000 for default (worst 18%); named namespaces are not affected. A project-heavy database with few memories is hit harder: offline, a one-word query with embeddings down returned no memory."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "7fef3e22-fc54-4a09-bba2-5be9cd4009c2/F05",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A lost keyword lane is not reported. When the fused search fails and the isolated BM25 lane fails too, _search_scored_isolated (src/menhir/infrastructure/graphiti_client_search.py) returns a plain list. Recall adds no note, and single-lane scores fall under the 0.15 floor from rank 7."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "7fef3e22-fc54-4a09-bba2-5be9cd4009c2/F06",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A failed vector lane leaves the keyword search running. Graphiti's gather does not cancel the sibling, so the first keyword search keeps one of four slots while src/menhir/infrastructure/graphiti_client_search.py starts a second."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "7fef3e22-fc54-4a09-bba2-5be9cd4009c2/F07",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The isolated vector lane embeds a different text for a multi-line query. The fused search replaces newlines with spaces before embedding; search_ranked_by_method (src/menhir/infrastructure/graphiti_client_search.py) embeds the raw query. The retry misses the cache, pays again and can rank differently."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "7fef3e22-fc54-4a09-bba2-5be9cd4009c2/F08",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A rejected embedding key is logged at INFO. Any OpenAI or HTTP error attributed to the embed breaker counts as a provider outage (src/menhir/infrastructure/graphiti_client_search.py), including a 400 or 401 that never opens the breaker."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "7fef3e22-fc54-4a09-bba2-5be9cd4009c2/F09",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Correlation treats a keyword-only search as a complete one. scan_node (src/menhir/services/correlation_service_checks.py) ignores KeywordOnlyEntityHits, so during an embedding outage a memory is marked checked with no semantic comparison."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "305e2d92-47be-4a39-a365-8f4ca71242b2/F10",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A memory with many look-alikes that are no longer in use can stay undecided. When the nearest 51 hold rows that do not count and fewer than 10 that do, count_similar_by_cosine (src/menhir/infrastructure/graphiti_client_search.py) returns -1 on every run, so the memory is kept but never promoted. A wider second search would settle it."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-recheck-issue1499-self-tiers-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": "305e2d92-47be-4a39-a365-8f4ca71242b2",
+  "repository": "Archolith/menhir",
+  "review_uuid": "dea17ab7-247f-4ee1-9614-892c29d55864",
+  "reviewed_at": "2027-01-01T03:54:24Z",
+  "reviewed_commit": "6d87b58e7f5f4b17fbdd651d2a7cf7be891ded6e",
+  "reviewer": "Claude Code (orchestrator)",
+  "schema": 1,
+  "scope_notes": "Recheck of 305e2d92-47be-4a39-a365-8f4ca71242b2 after the self-tier fix for recall without a namespace (#1499), not a second full review. The diff since 555b7f86f in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "305e2d92-47be-4a39-a365-8f4ca71242b2",
+  "unit": "S3.1.1",
+  "unknowns": [
+    "For #2020 the operation parity tests, including the similar-memory count, passed on live Neo4j and FalkorDB. The other searches of this unit were not run live for this review.",
+    "graphiti_request_log.py (watched) was not read.",
+    "Unconfirmed (X02): default correlation misses rows stored with group_id 'default'. namespace_to_group_ids('default') is [''], while recall reads both spellings. Current writers store ''. Whether any release wrote such entities was not established.",
+    "Unconfirmed (X01): assertion search returns too few rows. Rows with an unreadable valid_at are dropped after LIMIT (src/menhir/infrastructure/memory_queries_candidate.py).",
+    "Unconfirmed (A15): a blank query with trace on pays for an embedding. The fused search returns nothing for a blank query, but the trace call embeds it (src/menhir/services/recall_pipeline_run.py, src/menhir/infrastructure/graphiti_client_search.py)."
+  ],
+  "unwired_code": [
+    {
+      "disposition": "remove",
+      "evidence": "Searched src, scripts and tests for calls on the client. Only tests/test_degraded_startup.py calls it; recall uses search_scored and search_ranked_by_method.",
+      "reachability": "TEST_ONLY",
+      "reason": "It returns results without the admission checks, so a new caller would bypass them. See finding F02.",
+      "symbol": "src/menhir/infrastructure/graphiti_client_search.py#SearchMixin.search"
+    },
+    {
+      "disposition": "remove",
+      "evidence": "The only references in src are pass-through wrappers: the graph adapter, the backend interface and the Neo4j and FalkorDB backends. No service, route or tool calls the adapter method; only tests do.",
+      "reachability": "TEST_ONLY",
+      "reason": "Recall builds observation candidates from the rows search_assertion_embeddings returns, so this second read is not needed. Remove the wrappers with it.",
+      "symbol": "src/menhir/infrastructure/memory_queries_candidate.py#CandidateHydrationMixin.fetch_assertion_candidate_metadata"
+    }
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "F01 fixed by #2020.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F05, F07, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F06, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F04, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F03, F05, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}
