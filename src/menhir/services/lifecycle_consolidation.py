@@ -228,6 +228,7 @@ class LifecycleConsolidationMixin:
         promote_uuids: list[str] = []
         demote_uuids: list[str] = []
         promote_candidates_for_conflict_check: list[dict[str, Any]] = []
+        undecided: list[str] = []  # similar count unknown: neither promoted nor demoted
 
         for idx, node in enumerate(candidates):
             uuid = str(node["uuid"])
@@ -256,7 +257,8 @@ class LifecycleConsolidationMixin:
                 namespace=str(node.get("namespace") or "default"),
             )
             if similar_count < 0:
-                logger.warning("Skipping node %s - similarity search unavailable", uuid)
+                undecided.append(uuid)
+                logger.warning("Skipping node %s - similar count unavailable", uuid)
                 if on_progress:
                     await on_progress(idx + 1, total, node_name)
                 continue
@@ -321,10 +323,10 @@ class LifecycleConsolidationMixin:
 
         # Phase 4b: TTL-expiry delete AFTER promotion — promotion wins. promote_to_persistent
         # cleared ttl_expires on rescued nodes, so they no longer match the expired query.
-        # A candidate whose contradiction check raised was neither promoted nor checked; it must not
-        # be TTL-deleted in the same pass either (#938). The next pass decides it.
+        # A candidate whose contradiction check raised (#938) or whose similar count is unknown
+        # (#2019) was not decided this pass; it must not be TTL-deleted in the same pass either.
         deleted = await self._expire_demoted_session_nodes(
-            session_id, exclude=frozenset(merge_error_log)
+            session_id, exclude=frozenset([*merge_error_log, *undecided])
         )
 
         # Count pending/enriching episodes (informational — they are not consolidated)

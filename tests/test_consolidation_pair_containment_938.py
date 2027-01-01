@@ -105,6 +105,26 @@ async def test_a_candidate_whose_check_raised_is_not_ttl_deleted_in_the_same_pas
 
 
 @pytest.mark.asyncio
+async def test_a_candidate_whose_similar_count_is_unknown_is_not_ttl_deleted_in_the_same_pass(
+    stub_memory_graph_adapter, stub_graphiti_client, monkeypatch,
+):
+    # #2019: "a" has an expired TTL from an earlier demotion and its count cannot be decided now.
+    stub_memory_graph_adapter.ttl_expired_uuids = [{"uuid": "a"}, {"uuid": "z"}]
+    svc = _svc(stub_memory_graph_adapter, stub_graphiti_client, _Correlation({}), monkeypatch)
+
+    async def count(_query, *, exclude_uuid, namespace):
+        return -1 if exclude_uuid == "a" else 0
+
+    monkeypatch.setattr(svc, "_count_similar_nodes", count)
+
+    await svc.consolidate_session("session-1")
+
+    assert "a" not in stub_memory_graph_adapter.promoted_nodes
+    assert "a" not in stub_memory_graph_adapter.deleted_session_nodes
+    assert "z" in stub_memory_graph_adapter.deleted_session_nodes
+
+
+@pytest.mark.asyncio
 async def test_saga_pause_still_propagates(
     stub_memory_graph_adapter, stub_graphiti_client, monkeypatch,
 ):

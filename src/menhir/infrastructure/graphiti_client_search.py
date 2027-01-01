@@ -42,6 +42,7 @@ from menhir.infrastructure.graphiti_client_core import (
     logger,
     _is_vector_dimension_mismatch_error,
 )
+from menhir.infrastructure.live_visibility_cypher import similar_count_admission_query
 from menhir.infrastructure.search_step_records import (
     SearchStepRecord,
     emit_search_step,
@@ -51,6 +52,11 @@ from menhir.infrastructure.search_step_records import (
     search_step_sink,
     text_sha256,
 )
+
+
+# Every sharpness gate reads 1/(1+count); the lowest is 0.1, so 10 neighbors already decide
+# all of them and a larger true count changes nothing.
+_DECISIVE_SIMILAR_COUNT = 10
 
 
 def _real_graphiti_clients(client: object) -> GraphitiClients | None:
@@ -396,13 +402,20 @@ class SearchMixin:
         self, uuids: Iterable[str], group_ids: list[str] | None,
     ) -> dict[str, str]:
         """One backend admission read over returned IDs. Never return pre-check names."""
+        rows = await self._admitted_entity_rows(ENTITY_SEARCH_ADMISSION_QUERY, uuids, group_ids)
+        return {uuid: str(row.get("name") or uuid) for uuid, row in rows.items()}
+
+    async def _admitted_entity_rows(
+        self, admission_query: str, uuids: Iterable[str], group_ids: list[str] | None,
+    ) -> dict[str, Any]:
+        """Run one admission query over ``uuids``; keep requested rows with a readable date."""
         candidates = list(dict.fromkeys(uuids))
         if not candidates:
             return {}
         records, _, _ = await self.client.driver.execute_query(
-            ENTITY_SEARCH_ADMISSION_QUERY, uuids=candidates, **graphiti_search_scope_params(group_ids),
+            admission_query, uuids=candidates, **graphiti_search_scope_params(group_ids),
         )
-        eligible: dict[str, str] = {}
+        eligible: dict[str, Any] = {}
         requested = set(candidates)
         for row in records:
             uuid = row.get("uuid")
@@ -410,7 +423,7 @@ class SearchMixin:
                 continue
             if not search_valid_at_allows(row.get("valid_at")):
                 continue
-            eligible[uuid] = str(row.get("name") or uuid)
+            eligible[uuid] = row
         return eligible
 
     async def search_scored(
@@ -564,12 +577,18 @@ class SearchMixin:
 
         Cosine-only search with sim_min_score as a genuine cosine floor (applied in the vector
         search, strict `>`, before reranking). Returns the count of qualifying neighbors — distinct
-        by uuid, excluding `exclude_uuid` and Episodic nodes. Returns -1 if the similarity search is
-        unavailable (advisory, not critical — mirrors the -1 contract _count_similar_nodes has today).
+        by uuid, excluding `exclude_uuid`, Episodic nodes, and memories no longer in use (GONE,
+        retired, or a replaced View version). Returns -1 if the similarity search is
+        unavailable or cannot decide (advisory, not critical — mirrors the -1 contract
+        _count_similar_nodes has today).
 
         The cap (limit+1 requested, up to limit counted) is intentional: compute_sharpness =
-        1/(1+count) saturates below 0.1 by ~9 neighbors and below 0.2 by ~4, so any cap >= ~10
+        1/(1+count) is below 0.1 from 10 neighbors and below 0.2 from 5, so any cap >= 10
         cannot change a decision — the cap is immaterial to the gates.
+
+        A full probe that held rows not in use, unverified or repeated may have hidden live
+        neighbors beyond the cap. Its live count is then a lower bound: returned when it already
+        decides every gate, otherwise reported as -1.
         """
         if group_ids == [] or limit <= 0:
             return 0
@@ -613,17 +632,22 @@ class SearchMixin:
             discovered = dict.fromkeys(
                 uuid for node in results.nodes if (uuid := _search_entity_uuid(node)) is not None
             )
-            present_self = exclude_uuid in discovered
             discovered.pop(exclude_uuid, None)
-            verified = await self._verified_entity_names(discovered, group_ids)
-            # The extra slot is reserved for a known self exclusion. Losing any other
-            # slot in a full probe (including malformed or duplicate rows) leaves the
-            # neighborhood size uncertain unless the verified count already meets the cap.
-            if len(verified) >= limit:
+            from menhir.infrastructure.keyword_statistics import dialect_for_provider
+
+            dialect = dialect_for_provider(getattr(_search_driver(self), "provider", None))
+            verified = await self._admitted_entity_rows(
+                similar_count_admission_query(dialect), discovered, group_ids,
+            )
+            live = sum(row.get("live") is not False for row in verified.values())
+            # The extra slot is reserved for a known self exclusion. Losing any other slot in
+            # a full probe (not in use, unverified, malformed or duplicate) leaves the
+            # neighborhood size uncertain unless the live count already decides every gate.
+            if live >= limit:
                 return limit
-            if len(results.nodes) >= config.limit and len(verified) + present_self != len(results.nodes):
+            if len(results.nodes) >= config.limit and live < _DECISIVE_SIMILAR_COUNT:
                 return -1
-            return len(verified)
+            return live
         except Exception as exc:
             logger.warning("Graphiti cosine count visibility unavailable: %s", type(exc).__name__)
             return -1
@@ -640,8 +664,7 @@ class SearchMixin:
 
         Unlike :meth:`search_scored` -- which fuses BM25 + cosine into one opaque
         RRF score and discards which method found what -- this keeps each method
-        separate so the caller can attribute a candidate's source and blend on
-        rank (see ``services/hybrid_retrieval.py``).
+        separate so the caller can attribute a candidate's source.
 
         Returns a dict keyed by the method name (``"cosine_similarity"`` /
         ``"bm25"``); each value is a list of ``(node_uuid, node_name)`` tuples in

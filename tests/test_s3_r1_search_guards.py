@@ -7,7 +7,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from menhir.infrastructure.base.graph_reads import ENTITY_SEARCH_ADMISSION_QUERY
+from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J, CypherDialect
 from menhir.infrastructure.graphiti_client import GraphitiClient
+from menhir.infrastructure.live_visibility_cypher import similar_count_admission_query
 from menhir.infrastructure.memory_queries import MemoryQueryRepository
 
 pytestmark = pytest.mark.unit
@@ -100,6 +103,51 @@ async def test_cosine_count_reports_uncertain_saturated_probe_as_unavailable(
     assert wrapper.client.driver.execute_query.await_args.kwargs == {
         "uuids": ["a", "b"], "tenant_namespaces": ["named"],
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("live", "dead", "limit", "expected"), [
+    (0, 2, 50, 0),   # only look-alikes no longer in use: the memory is unique
+    (2, 3, 50, 2),
+    (9, 3, 11, -1),  # full probe: live neighbors may lie beyond the cap
+    (10, 2, 11, 10),  # full probe, but ten already decide every sharpness gate
+    (11, 1, 11, 11),
+])
+async def test_cosine_count_leaves_out_memories_no_longer_in_use(
+    live: int, dead: int, limit: int, expected: int,
+) -> None:
+    rows = [{"uuid": f"dead{i}", "live": False} for i in range(dead)]
+    rows += [{"uuid": f"live{i}", "live": True} for i in range(live)]
+    wrapper = _wrapper([], rows)
+    wrapper.client.search_.return_value = SimpleNamespace(
+        nodes=[_node(row["uuid"]) for row in rows], node_reranker_scores=[0.9] * len(rows),
+    )
+    assert await wrapper.count_similar_by_cosine(
+        "fixture", exclude_uuid="self", min_cosine=0.5, limit=limit, group_ids=["named"],
+    ) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("live", "expected"), [(9, -1), (10, 10)])
+async def test_cosine_count_full_probe_with_self_dead_and_unverified_rows(live: int, expected: int) -> None:
+    rows = [{"uuid": f"live{i}", "live": True} for i in range(live)] + [{"uuid": "dead", "live": False}]
+    wrapper = _wrapper([], rows)
+    returned = [*(row["uuid"] for row in rows), "unverified", "self"]
+    wrapper.client.search_.return_value = SimpleNamespace(
+        nodes=[_node(uuid) for uuid in returned], node_reranker_scores=[0.9] * len(returned),
+    )
+    assert await wrapper.count_similar_by_cosine(
+        "fixture", exclude_uuid="self", min_cosine=0.5, limit=len(returned) - 1, group_ids=["named"],
+    ) == expected
+
+
+@pytest.mark.parametrize("dialect", [NEO4J, FALKOR])
+def test_similar_count_admits_the_same_rows_as_entity_search(dialect: CypherDialect) -> None:
+    count, search = (
+        " ".join(query.split("RETURN n.uuid")[0].split())
+        for query in (similar_count_admission_query(dialect), ENTITY_SEARCH_ADMISSION_QUERY)
+    )
+    assert count == search
 
 
 @pytest.mark.asyncio

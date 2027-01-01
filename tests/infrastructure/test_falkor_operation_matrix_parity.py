@@ -1695,6 +1695,88 @@ def test_publish_fence_coverage_maintenance_and_rederive_parity(
 
 
 @pytest.mark.online
+def test_similar_count_leaves_out_memories_no_longer_in_use(
+    matrix_store: Neo4jRepository | FalkorLiteRepository,
+) -> None:
+    """Retired, GONE and replaced look-alikes do not count; live and protected ones do (#2019)."""
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from graphiti_core.driver.driver import GraphProvider
+
+    from menhir.domain.namespace import graphiti_search_scope_params
+    from menhir.infrastructure.base.graph_reads import ENTITY_SEARCH_ADMISSION_QUERY
+    from menhir.infrastructure.cypher_dialect import dialect_for
+    from menhir.infrastructure.graphiti_client import GraphitiClient
+    from menhir.infrastructure.live_visibility_cypher import similar_count_admission_query
+
+    tag = f"similar-live-{uuid4().hex}"
+    expected = {
+        "plain": True, "one-live-source": True, "flagged": True, "view-current": True,
+        "retention-source": True, "view-legacy-current": True, "counter-current": True,
+        "gone": False, "retired": False, "sources-retired": False,
+        "view-replaced": False, "view-retired": False, "counter-replaced": False,
+    }
+    dialect = dialect_for(matrix_store)
+    try:
+        matrix_store.execute(
+            """
+            CREATE (:Entity {uuid: $tag + '-plain', namespace: $tag, test_tag: $tag})
+            CREATE (a:Entity {uuid: $tag + '-one-live-source', namespace: $tag, test_tag: $tag})
+            CREATE (b:Entity {uuid: $tag + '-flagged', namespace: $tag, user_flagged: true, test_tag: $tag})
+            CREATE (c:Entity {uuid: $tag + '-sources-retired', namespace: $tag, test_tag: $tag})
+            CREATE (:Entity {uuid: $tag + '-gone', namespace: $tag, freshness: 'GONE', test_tag: $tag})
+            CREATE (:Entity {uuid: $tag + '-retired', namespace: $tag, memory_retired: true, test_tag: $tag})
+            CREATE (:Entity {uuid: $tag + '-view-current', namespace: $tag, is_view: true,
+                             view_current: true, test_tag: $tag})
+            CREATE (:Entity {uuid: $tag + '-view-replaced', namespace: $tag, is_view: true,
+                             view_current: false, test_tag: $tag})
+            CREATE (:Entity {uuid: $tag + '-view-legacy-current', namespace: $tag, is_view: true,
+                             qs_current: true, test_tag: $tag})
+            CREATE (:Entity {uuid: $tag + '-counter-current', namespace: $tag, is_view: false,
+                             is_quantstate: true, qs_current: true, test_tag: $tag})
+            CREATE (:Entity {uuid: $tag + '-counter-replaced', namespace: $tag, is_view: false,
+                             is_quantstate: true, qs_current: false, test_tag: $tag})
+            CREATE (d:Entity {uuid: $tag + '-retention-source', namespace: $tag, test_tag: $tag})
+            CREATE (kept:Episodic {uuid: $tag + '-kept', namespace: $tag, user_flagged: true, test_tag: $tag})
+            CREATE (:Entity {uuid: $tag + '-view-retired', namespace: $tag, is_view: true,
+                             view_current: true, retired: true, test_tag: $tag})
+            CREATE (old:Episodic {uuid: $tag + '-old', namespace: $tag, memory_retired: true, test_tag: $tag})
+            CREATE (now:Episodic {uuid: $tag + '-now', namespace: $tag, test_tag: $tag})
+            CREATE (old)-[:MENTIONS]->(a), (now)-[:MENTIONS]->(a),
+                   (old)-[:MENTIONS]->(b), (old)-[:MENTIONS]->(c),
+                   (old)-[:MENTIONS]->(d), (kept)-[:RETENTION_SOURCE]->(d)
+            """,
+            {"tag": tag},
+        )
+        ids = [f"{tag}-{name}" for name in expected]
+        params = {"uuids": ids, **graphiti_search_scope_params([tag])}
+        rows = matrix_store.execute(similar_count_admission_query(dialect), params)
+        assert {row["uuid"].removeprefix(f"{tag}-"): row["live"] for row in rows} == expected
+        # Entity search admission is unchanged: it still returns every one of them.
+        searched = matrix_store.execute(ENTITY_SEARCH_ADMISSION_QUERY, params)
+        assert {row["uuid"] for row in searched} == set(ids)
+
+        async def execute_query(query: str, **kwargs: object) -> tuple[list[dict], None, None]:
+            return matrix_store.execute(query, kwargs), None, None
+
+        provider = GraphProvider.FALKORDB if dialect.native else GraphProvider.NEO4J
+        nodes = [SimpleNamespace(uuid=uid, name="hit", labels=["Entity"]) for uid in ids]
+        client = GraphitiClient(client=SimpleNamespace(
+            driver=SimpleNamespace(provider=provider, execute_query=execute_query),
+            search_=AsyncMock(return_value=SimpleNamespace(
+                nodes=nodes, node_reranker_scores=[0.9] * len(nodes),
+            )),
+        ))
+        assert asyncio.run(client.count_similar_by_cosine(
+            "hit", exclude_uuid=f"{tag}-plain", min_cosine=0.8, group_ids=[tag],
+        )) == 6
+    finally:
+        matrix_store.execute("MATCH (n {test_tag: $tag}) DETACH DELETE n", {"tag": tag})
+
+
+@pytest.mark.online
 def test_r1_bounded_search_admission_and_assertion_visibility_parity(
     matrix_store: Neo4jRepository | FalkorLiteRepository,
 ) -> None:

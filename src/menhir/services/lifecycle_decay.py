@@ -432,7 +432,7 @@ class LifecycleDecayMixin:
                 query, exclude_uuid=uuid, namespace=str(candidate.get("namespace") or "default")
             )
             if similar_count < 0:
-                logger.warning("Skipping decay sharpness update for %s - similarity search unavailable", uuid)
+                logger.warning("Skipping decay sharpness update for %s - similar count unavailable", uuid)
                 continue
             sharpness = self.compute_sharpness(similar_count)
             await asyncio.to_thread(self.graph_adapter.update_sharpness, uuid, sharpness)

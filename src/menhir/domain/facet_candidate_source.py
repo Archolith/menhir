@@ -5,7 +5,7 @@ Composes the pure pieces (facet derivation + overlap index + meet-point rerank) 
 prefetch** to derive each candidate's facets, indexes them, generates facet-overlap
 candidates from the pool, and meet-point reranks — with the scope/stale **discipline
 deferred to the warden chain** (``defer_discipline_to_wardens=True``), because menhir's
-``ScopeWarden``/``CurrentnessWarden`` already own that. FACET's net-new value here is
+wardens (``ScopeWarden`` and its peers) already own that. FACET's net-new value here is
 **candidate generation + convergence** (surfacing overlap a similarity ranker misses).
 
 No recall wiring in this module (Phase 3 shadow / Phase 4 active). The real

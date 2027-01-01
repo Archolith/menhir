@@ -7,13 +7,16 @@ import cycle. ``MemoryProvenanceMixin`` delegates here, so the rendered text is 
 
 from __future__ import annotations
 
-from menhir.domain.namespace import tenant_scope_cypher
+from menhir.domain.namespace import tenant_scope_cypher, verified_memory_scope_cypher
 from menhir.domain.recall_visibility import (
     default_recall_visibility_cypher,
     memory_retired_cypher,
 )
 from menhir.domain.structural_memory import non_structural_memory_cypher
-from menhir.infrastructure.base.graph_reads import entity_not_withheld_cypher
+from menhir.infrastructure.base.graph_reads import (
+    entity_not_withheld_cypher,
+    entity_read_fence_cypher,
+)
 from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.cypher_dialect import CypherDialect
 from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
@@ -41,6 +44,27 @@ def visible_entity_match(predicate: str, *, dialect: CypherDialect) -> str:
     else:
         visible = default_recall_visibility_cypher("n", include_retired=False, native=False)
     return f"{base}{visible}\n{row_erasure_gate_cypher('n', 'n')}"
+
+
+def similar_count_admission_query(dialect: CypherDialect) -> str:
+    """Admit rows for the similar-memory count and say which are still in use.
+
+    Same admission as ``ENTITY_SEARCH_ADMISSION_QUERY``. ``live`` is false for a GONE or retired
+    memory and for a View version that was replaced or retired. They are returned, not filtered,
+    so the caller can tell "not in use" from "could not be verified".
+    """
+    return f"""
+MATCH (n:Entity) WHERE n.uuid IN $uuids
+    AND {verified_memory_scope_cypher("n")}
+    AND {entity_not_withheld_cypher("n")}
+    AND {non_structural_memory_cypher("n")}
+{entity_read_fence_cypher("n")}
+RETURN n.uuid AS uuid, n.name AS name, toString(n.valid_at) AS valid_at,
+    (coalesce(n.freshness, 'ACTIVE') <> 'GONE'
+     AND (({non_derived_view_cypher("n")}) OR (
+         coalesce(n.view_current, n.qs_current, false) AND NOT coalesce(n.retired, false)))
+     AND NOT {memory_retired_cypher("n", native=dialect.native)}) AS live
+"""
 
 
 def live_mentions_where(predicate: str, *, dialect: CypherDialect, episode: str = "e") -> str:

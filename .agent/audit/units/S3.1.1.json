@@ -55,7 +55,7 @@
     },
     {
       "id": "I6",
-      "text": "count_similar_by_cosine runs cosine-only search with sim_min_score=min_cosine requesting limit+1 rows and counts distinct admitted uuids without exclude_uuid, at most limit. It returns 0 for group_ids=[] or limit <= 0, and -1 when the search or the admission read fails, or when a full probe lost rows to admission and the count is below limit."
+      "text": "count_similar_by_cosine runs cosine-only search with sim_min_score=min_cosine requesting limit+1 rows and counts distinct admitted uuids without exclude_uuid, at most limit. Rows that are GONE, retired (by the memory itself or by all its sources), or a View version that was replaced or retired do not count; flagged, protected and CANDIDATE rows do. It returns 0 for group_ids=[] or limit <= 0, and -1 when the search or the admission read fails, or when a full probe lost rows and fewer than 10 live ones were counted (and fewer than limit)."
     }
   ],
   "audits": [

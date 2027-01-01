@@ -14,7 +14,7 @@ One mechanism, two fashions (only the facet *population* differs):
 
 Integration note: the reranker's scope/stale *penalties* below reproduce the
 bench-validated behavior for standalone testing, but in recall integration that
-discipline is owned by the ``ScopeWarden``/``CurrentnessWarden`` chain — the wiring
+discipline is owned by the warden chain (``ScopeWarden`` and its peers) — the wiring
 layer defers to the wardens rather than double-penalizing. This module is the
 candidate-generation + convergence engine; the wardens keep the discipline.
 """
