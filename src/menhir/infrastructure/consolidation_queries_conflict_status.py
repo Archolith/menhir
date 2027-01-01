@@ -11,7 +11,7 @@ from menhir.domain.namespace import (
     tenant_scope_cypher,
     tenant_scope_params,
 )
-from menhir.domain.recall_visibility import memory_retired_cypher
+from menhir.domain.recall_visibility import memory_removed_cypher, memory_retired_cypher
 from menhir.domain.retention import same_tenant_cypher
 from menhir.infrastructure.consolidation_queries_core import (
     CONFLICT_RESOLVE_LOCK,
@@ -21,19 +21,20 @@ from menhir.infrastructure.erasure_fence import marker_absent_cypher
 
 
 def _counted_conflict_member_cypher(var: str) -> str:
-    """Exclude retired and erasure-marked nodes from conflict member counts.
+    """Exclude removed (GONE), retired and erasure-marked nodes from conflict member counts.
 
     Protected members (derived Views, evidence retained by a live FACT View) are still counted:
     they are visible to review, so an unreviewed one must still refuse a removal.
     """
     return (
-        f"NOT {memory_retired_cypher(var, native=False)}"
+        f"NOT {memory_removed_cypher(var)}"
+        f" AND NOT {memory_retired_cypher(var, native=False)}"
         f" AND {marker_absent_cypher(var)}"
     )
 
 
 def _active_conflict_member_cypher(var: str) -> str:
-    """Exclude protected, retired, and erasure-marked nodes from conflict-status operations."""
+    """Exclude protected, removed, retired and erasure-marked nodes from conflict operations."""
     return (
         f"{automatic_lifecycle_protection_cypher(var)}"
         f" AND {_counted_conflict_member_cypher(var)}"
@@ -67,6 +68,9 @@ class ConflictStatusMixin:
 
         ``a``, ``b`` and every member of either group are write-locked in one transaction before
         the groups are read, so a concurrent resolve, removal or join cannot be overwritten.
+
+        Writes nothing when either node is protected, retired, erasure-marked, or was removed by
+        an earlier resolve (#1976).
 
         Returns (canonical_group_id, nodes_updated).
         """

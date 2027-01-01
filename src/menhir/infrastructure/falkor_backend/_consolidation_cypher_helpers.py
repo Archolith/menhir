@@ -6,7 +6,7 @@ Part of menhir.infrastructure.falkor_backend._consolidation_cypher; re-exported 
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from menhir.domain.recall_visibility import memory_retired_cypher
+from menhir.domain.recall_visibility import memory_removed_cypher, memory_retired_cypher
 from menhir.domain.retention import destructive_retention_allowed_cypher
 from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.falkor import encode_instant
@@ -34,6 +34,11 @@ def _harmful_allowed_scalar(var: str) -> str:
 
 def _lifecycle_mutation_protection_scalar(var: str) -> str:
     return f"{non_derived_view_cypher(var)} AND NOT {memory_retired_cypher(var, native=True)}"
+
+
+def _conflict_member_in_use_scalar(var: str) -> str:
+    """Neither removed by a resolve (GONE) nor retired; project it, FalkorDB rejects it in WHERE."""
+    return f"(NOT {memory_removed_cypher(var)} AND NOT {memory_retired_cypher(var, native=True)})"
 
 
 def _today_iso() -> str:

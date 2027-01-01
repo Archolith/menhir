@@ -457,6 +457,19 @@ class TestAutoResolveAfterTimeout:
         assert call["action"] == "keep_both"
         assert call["resolution_status"] == "auto-resolved"
 
+    async def test_a_lone_member_is_left_to_review(
+        self, stub_memory_graph_adapter, stub_graphiti_client,
+    ):
+        """#1976: its partner was removed earlier; ``auto-resolved`` would flag it for good."""
+        _seed_conflict_group(
+            stub_memory_graph_adapter, "lone-group", [{"uuid": "node-A", "name": "A"}],
+            status="unresolved", created_at=datetime.now(timezone.utc) - timedelta(days=20),
+        )
+        svc = _make_lifecycle_service(stub_memory_graph_adapter, stub_graphiti_client)
+
+        assert svc.auto_resolve_stale_conflicts(max_age_days=14) == 0
+        assert stub_memory_graph_adapter.resolve_conflict_calls == []
+
     async def test_recent_unresolved_not_auto_resolved(
         self,
         stub_memory_graph_adapter,

@@ -401,9 +401,16 @@ class SearchMixin:
     async def _verified_entity_names(
         self, uuids: Iterable[str], group_ids: list[str] | None,
     ) -> dict[str, str]:
-        """One backend admission read over returned IDs. Never return pre-check names."""
+        """One backend admission read over returned IDs. Never return pre-check names.
+
+        A memory removed by ``resolve_conflict`` is left out: recall would drop it anyway, and the
+        correlation scan would pair it with a live memory or stop at it (#1976).
+        """
         rows = await self._admitted_entity_rows(ENTITY_SEARCH_ADMISSION_QUERY, uuids, group_ids)
-        return {uuid: str(row.get("name") or uuid) for uuid, row in rows.items()}
+        return {
+            uuid: str(row.get("name") or uuid)
+            for uuid, row in rows.items() if not row.get("removed")
+        }
 
     async def _admitted_entity_rows(
         self, admission_query: str, uuids: Iterable[str], group_ids: list[str] | None,

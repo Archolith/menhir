@@ -141,6 +141,16 @@ async def test_cosine_count_full_probe_with_self_dead_and_unverified_rows(live: 
     ) == expected
 
 
+@pytest.mark.asyncio
+async def test_search_leaves_out_a_memory_a_resolve_removed() -> None:
+    """#1976: the correlation scan would pair a live memory with it, or stop at it."""
+    wrapper = _wrapper([_node("removed"), _node("live")], [
+        {"uuid": "removed", "name": "Removed", "removed": True},
+        {"uuid": "live", "name": "Live", "removed": False},
+    ])
+    assert await wrapper.search_scored("fixture", group_ids=["named"]) == [("live", "Live", 0.8)]
+
+
 @pytest.mark.parametrize("dialect", [NEO4J, FALKOR])
 def test_similar_count_admits_the_same_rows_as_entity_search(dialect: CypherDialect) -> None:
     count, search = (

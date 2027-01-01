@@ -16,8 +16,8 @@ fail every time, so it is neither requeued unbounded nor parked.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from typing import Literal
+from collections.abc import Iterable, Mapping
+from typing import Any, Literal
 
 __all__ = [
     "PERMANENT_FENCE_REASONS",
@@ -25,6 +25,8 @@ __all__ = [
     "REASON_EVIDENCE",
     "fence_reason_class",
     "SEVERAL_NAMESPACES",
+    "refuse_removed_members",
+    "removed_member_uuids",
     "resolve_refusal_detail",
     "several_namespaces_detail",
 ]
@@ -107,6 +109,23 @@ def several_namespaces_detail(fence_keys: Iterable[object]) -> str | None:
         f"the group has members in {len(keys)} namespaces ({', '.join(keys)}); "
         "name one namespace to resolve its members only"
     )
+
+
+def removed_member_uuids(rows: Iterable[Mapping[str, Any]]) -> set[str]:
+    """The conflict members an earlier resolve already removed (freshness GONE)."""
+    return {
+        str(row["uuid"]) for row in rows if row.get("uuid") and row.get("freshness") == "GONE"
+    }
+
+
+def refuse_removed_members(removed: set[str], *, keep_uuid: str, remove_uuid: str | None) -> None:
+    """Refuse a resolve that names a member an earlier resolve already removed (#1976)."""
+    for argument, uuid in (("keep_uuid", keep_uuid), ("remove_uuid", remove_uuid)):
+        if uuid in removed:
+            raise ValueError(
+                f"{argument} {uuid!r} was already removed by an earlier resolve. "
+                "Name a live member, or use keep_both to close the group."
+            )
 
 
 def resolve_refusal_detail(reason: str) -> str:
