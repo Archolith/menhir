@@ -1,0 +1,260 @@
+{
+ "audits": [
+  "A01",
+  "A02",
+  "A03",
+  "A04",
+  "A05",
+  "A06",
+  "A07",
+  "A08",
+  "A09",
+  "A10",
+  "A11",
+  "A12",
+  "A13",
+  "A14",
+  "A15",
+  "X01",
+  "X02",
+  "X03"
+ ],
+ "end_to_end_path": null,
+ "evidence": {
+  "configurations": [
+   "Neo4j 2026.11.0 community, throwaway container",
+   "embedded FalkorDB, private store per process",
+   "stub embedding and model server"
+  ],
+  "contracts_checked": [],
+  "files": [
+   {
+    "blob": "74def9ff9acc475095ef3030e5b1d8b450d5b3f0",
+    "path": ".agent/endpoints.md"
+   },
+   {
+    "blob": "e128b26abe53e88f229f473ac199c3ec67600ace",
+    "path": "src/menhir/api/routes_recall.py"
+   },
+   {
+    "blob": "0f8357bb1d516975225aed90aac48f86e54d51da",
+    "path": "src/menhir/domain/recall.py"
+   },
+   {
+    "blob": "196e44812a716aaf9a919055053b638b25e71465",
+    "path": "src/menhir/domain/recall_provenance.py"
+   },
+   {
+    "blob": "86c6e12400703ec39dca8419741eab87271431a2",
+    "path": "src/menhir/domain/self_identity.py"
+   },
+   {
+    "blob": "f5622ad2d4ef764f76bc70848f74fb209b27ccb3",
+    "path": "src/menhir/infrastructure/falkor_backend/reads_provenance.py"
+   },
+   {
+    "blob": "6becc99664fcb14becc146f0304471a8e1284fd2",
+    "path": "src/menhir/infrastructure/memory_queries_provenance.py"
+   },
+   {
+    "blob": "745a56e0208c94008a72cffb1c83cbcb278e7fcd",
+    "path": "src/menhir/mcp/formatters_memory.py"
+   },
+   {
+    "blob": "57f5c074ce64be416bff5494c41de9e29cc18465",
+    "path": "src/menhir/services/context_builder.py"
+   },
+   {
+    "blob": "ebce86aa47e4b705c754d6fa4fd362aa44c01715",
+    "path": "src/menhir/services/recall_pipeline_run.py"
+   },
+   {
+    "blob": "8ec672c981149c38fcdcfe2e366d7769fe0c84ff",
+    "path": "tests/test_recall_provenance.py"
+   }
+  ],
+  "observed_callers": [
+   "src/menhir/api/routes.py",
+   "src/menhir/api/routes_recall.py",
+   "src/menhir/mcp/formatters.py",
+   "src/menhir/mcp/formatters_memory.py",
+   "src/menhir/mcp/resources.py",
+   "src/menhir/services/context_builder.py",
+   "src/menhir/services/recall_pipeline_run.py"
+  ],
+  "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+  "test_results": [
+   {
+    "command": "pytest --run-online on the 1 registered test files at 26c59bdf, Neo4j and FalkorDB [30 passed, 0 skipped]",
+    "result": "pass"
+   },
+   {
+    "command": "reproduction scripts of 2026-12-31 (L1/t7, M1/g2, M1/r1), old code (f8801301) against the code of 2027-01-01, both engines",
+    "result": "pass"
+   }
+  ],
+  "unit_definition_digest": "1c8fb9d145bd914c2df9ca44b8de2acf6af13be4e4f417d5605bcaa3ebfb3264"
+ },
+ "exclusions": [],
+ "findings": [
+  {
+   "audit": "A08",
+   "finding_id": "73549773-ae62-4d5f-a689-eb2974003a1d/F03",
+   "status": "open",
+   "summary": "domain re-sorts turn ids lexicographically, discarding earliest-first query order; native vs Neo4j branches differ (src/menhir/domain/recall_provenance.py:73, 78; src/menhir/infrastructure/memory_queries_provenance.py:200-205, 242-245, 252-257) [P3]"
+  },
+  {
+   "audit": "A14",
+   "finding_id": "73549773-ae62-4d5f-a689-eb2974003a1d/F05",
+   "status": "open",
+   "summary": "future first_seen_at and blank turn id pass through (src/menhir/domain/recall_provenance.py:69-72, 77) [P3]"
+  },
+  {
+   "audit": "A08",
+   "finding_id": "588a260b-cbf2-4a7e-bf12-fff1105fad91/F06",
+   "status": "open",
+   "summary": "first_seen_at reads \"2026-01-01T00:00:00Z[UTC]\" on Neo4j [P3]"
+  },
+  {
+   "audit": "A13",
+   "finding_id": "588a260b-cbf2-4a7e-bf12-fff1105fad91/F07",
+   "status": "open",
+   "summary": "The labels are not documented for readers [P3]"
+  },
+  {
+   "audit": "A14",
+   "finding_id": "588a260b-cbf2-4a7e-bf12-fff1105fad91/F08",
+   "status": "open",
+   "summary": "The said-by label counts retired episodes [P3]"
+  },
+  {
+   "audit": "A15",
+   "finding_id": "588a260b-cbf2-4a7e-bf12-fff1105fad91/F09",
+   "status": "open",
+   "summary": "When the label read fails, agent memories look like user statements and the reply does not say so [P3]"
+  },
+  {
+   "audit": "X01",
+   "finding_id": "588a260b-cbf2-4a7e-bf12-fff1105fad91/F10",
+   "status": "open",
+   "summary": "The said-by label still counts an episode that carries an erase marker, and returns its turn id [P3]"
+  },
+  {
+   "audit": "X03",
+   "finding_id": "588a260b-cbf2-4a7e-bf12-fff1105fad91/F11",
+   "status": "open",
+   "summary": "A future first_seen_at still passes through, though S4.1.6 F05 is ticked as fixed [P3]; #1581"
+  }
+ ],
+ "linked_review_path": ".agent/reviews/menhir-section-audit-S4-recheck-2027-01-01.md",
+ "method_version": 1,
+ "prior_review_uuid": "588a260b-cbf2-4a7e-bf12-fff1105fad91",
+ "repository": "Archolith/menhir",
+ "review_uuid": "62752dc8-ae9b-4212-a134-22cdeddf58a0",
+ "reviewed_at": "2027-01-01T18:51:25Z",
+ "reviewed_commit": "92e41e8ca703bc541353287a98a09757c7776ed2",
+ "reviewer": "claude-code",
+ "schema": 1,
+ "scope_notes": "Recheck of 588a260b-cbf2-4a7e-bf12-fff1105fad91, not a second full review. Of the files this unit relies on, 5 changed since f8801301; their diff was read against the invariants and open findings. The registered tests and the reproduction scripts were run again, as the test results say. Findings run again on 2027-01-01: F06, F08, F09, F10. Run offline on 2026-12-31 and not repeated: F11. Read on 2026-12-31, not run: F03, F05, F07. Each verdict note ends with what it rests on. A verdict is fail whenever a finding on that check is open, also a P3.",
+ "supersedes_review_uuid": "588a260b-cbf2-4a7e-bf12-fff1105fad91",
+ "unit": "S4.1.6",
+ "unknowns": [
+  "Provenance of fact edges and pending anchors was read, not run",
+  "v0.3.22 was not checked for F01 to F04.",
+  "Watched file not fully read: partly read: infrastructure/memory_queries_provenance.py (both result queries), services/recall_pipeline_run.py (provenance step), services/context_builder.py, mcp/formatters_memory.py, mcp/resources.py, api/routes_recall.py, domain/recall.py, domain/self_identity.py",
+  "Watched file not fully read: not read: infrastructure/falkor_backend/reads_provenance.py beyond the receipt method"
+ ],
+ "unwired_code": [],
+ "verdicts": [
+  {
+   "audit": "A01",
+   "notes": "label seen in MCP recall, REST recall, context text and startup recall. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A02",
+   "notes": "user, manual, agent, mixed and placeholder sources classified as stated, both engines. Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A03",
+   "notes": "I1 to I4 held live. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A04",
+   "notes": "Pure function without shared state, called once per recall on one batched read. An item deleted between ranking and this read gets no row and so no label; nothing is written. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A05",
+   "notes": "No durable step. The label read failing leaves recall working on both engines (r1.py step 6); the lost label is F09. Basis: run on 2027-01-01, and reading.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A06",
+   "notes": "Rows checked live: sources and turn ids are de-duplicated also when FalkorDB returned one source twice (g2.py, 5,000 episodes), a foreign episode does not count, the receipt source wins over the placeholder. Turn ids are the first five by name, not by time (known, S4.1.6 F03 in #1581). Basis: run on 2027-01-01, and reading.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A07",
+   "notes": "foreign episode of an own node does not change the label, both engines. Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A08",
+   "notes": "F06; F03 is known. Open here: F03, F06. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A09",
+   "notes": "traced to four outputs. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A10",
+   "notes": "One statement per recall for all results. For one memory with 100, 1,000 and 5,000 episodes: 20, 46, 175 ms on Neo4j and 2, 9, 43 ms on Falkor, with a 10 s timeout and at most five turn ids. Linear in the episodes of a memory. Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A11",
+   "notes": "tests/test_recall_provenance.py passes and covers the classifier cases. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A12",
+   "notes": "One set of human sources (self_identity), one label function used by all renderers. The other source classifier, evidence_kind_for_source, was run on nine labels and agrees on user and manual; its own duplication is #857. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A13",
+   "notes": "Open here: F07. Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A14",
+   "notes": "F08; F05 is known. Open here: F05, F08. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A15",
+   "notes": "Open here: F09. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "X01",
+   "notes": "F10, P3: names and ids, no text. Open here: F10. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "X02",
+   "notes": "both engines. Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "X03",
+   "notes": "Open here: F11. Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  }
+ ]
+}

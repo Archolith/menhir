@@ -1,0 +1,336 @@
+{
+ "audits": [
+  "A01",
+  "A02",
+  "A03",
+  "A04",
+  "A05",
+  "A06",
+  "A07",
+  "A08",
+  "A09",
+  "A10",
+  "A11",
+  "A12",
+  "A13",
+  "A14",
+  "A15",
+  "X01",
+  "X02",
+  "X03"
+ ],
+ "end_to_end_path": null,
+ "evidence": {
+  "configurations": [
+   "Neo4j 2026.11.0 community, throwaway container",
+   "embedded FalkorDB, private store per process",
+   "stub embedding and model server"
+  ],
+  "contracts_checked": [],
+  "files": [
+   {
+    "blob": "be6569a13a6d25014afa8c1394882b58d5a54b74",
+    "path": "src/menhir/core/backend_protocol.py"
+   },
+   {
+    "blob": "e90c4a6b12bf806426b78e70971a793faa0a2ff1",
+    "path": "src/menhir/domain/entity_profile.py"
+   },
+   {
+    "blob": "3a2caeb8da2b97e19551b52941b9861f09db6ff7",
+    "path": "src/menhir/domain/identity_match.py"
+   },
+   {
+    "blob": "7ba526e185b07c0b06defc70ea8891e5a8d36a1f",
+    "path": "src/menhir/domain/merge_identity.py"
+   },
+   {
+    "blob": "7bc167bf9619ce96e2a43b1afe31541c87eefb0f",
+    "path": "src/menhir/domain/profile_relations.py"
+   },
+   {
+    "blob": "1543b686b45f8cb1a3f9ae2ef223c66a6b22c104",
+    "path": "src/menhir/domain/relation_conflicts.py"
+   },
+   {
+    "blob": "91337f3e927e9d17e230a9551552c67a370acebe",
+    "path": "src/menhir/domain/relation_kinds.py"
+   },
+   {
+    "blob": "86c6e12400703ec39dca8419741eab87271431a2",
+    "path": "src/menhir/domain/self_identity.py"
+   },
+   {
+    "blob": "6ad21b0ea13df71b30e36de9a9a6df1c13eba241",
+    "path": "src/menhir/infrastructure/graph_operations.py"
+   },
+   {
+    "blob": "ac0520d902c9bff8ec24bf39bb5d6669c6c797b1",
+    "path": "src/menhir/infrastructure/merge_pair_decisions.py"
+   },
+   {
+    "blob": "40475bb4dfccdbf5d36b15a4ccdb740e6e0dac36",
+    "path": "src/menhir/infrastructure/pending_actions.py"
+   },
+   {
+    "blob": "7ed71d1b48d9497dd721b0760749d841633fb851",
+    "path": "src/menhir/infrastructure/split_suggestion_decisions.py"
+   },
+   {
+    "blob": "a2d2e67d817020a24dc736aeb34e101d5701c260",
+    "path": "src/menhir/infrastructure/telemetry/erasure_denylist.py"
+   },
+   {
+    "blob": "b79e9e85d4b32c706ee4a929614d0c641893124a",
+    "path": "src/menhir/mcp/tools/ingest/review_merge.py"
+   },
+   {
+    "blob": "f13a08e68103654e59233c4809abcd90a84dbf9f",
+    "path": "src/menhir/mcp/tools/ingest/review_split.py"
+   },
+   {
+    "blob": "78bab1644c0a2e1cdb1e7b43cb4ef3872b70c78e",
+    "path": "src/menhir/services/auto_mutation_policy.py"
+   },
+   {
+    "blob": "8a4a2ecfb2c6d09b47acd1c4d13892ac0aeadb73",
+    "path": "src/menhir/services/entity_profile_service.py"
+   },
+   {
+    "blob": "92ec62e25644d5ee4bdd16edf4a46dfc03a79d53",
+    "path": "src/menhir/services/merge_coordinator.py"
+   },
+   {
+    "blob": "36852d1d3b01e8bcf809bdeec9c3b55726c48120",
+    "path": "src/menhir/services/merge_proposal_service.py"
+   },
+   {
+    "blob": "23bf55e2cfc5e74acb7abf3741dcff757338c89e",
+    "path": "src/menhir/services/split_suggestion_service.py"
+   },
+   {
+    "blob": "42bda79a54bdeb3a7ecd529f9114bd8bf50e1c25",
+    "path": "tests/test_departed_subjects.py"
+   },
+   {
+    "blob": "a90ffd71ba5817819c9abe604d062c3906f2f3b4",
+    "path": "tests/test_merge_pair_decision_gates.py"
+   },
+   {
+    "blob": "7c5028e8466db59c8568e48dba692798a1847421",
+    "path": "tests/test_merge_pair_decisions.py"
+   },
+   {
+    "blob": "e23adbac5c65efbfe57dd12b52abb90f4a0f2145",
+    "path": "tests/test_merge_proposal_decisions.py"
+   },
+   {
+    "blob": "c447704f23287a16be39261f04891c569aeea15d",
+    "path": "tests/test_merge_proposal_listing.py"
+   },
+   {
+    "blob": "a98fa120042dba8ef1da1b089c3ed1175c01690e",
+    "path": "tests/test_relation_conflicts.py"
+   },
+   {
+    "blob": "4ce576f86d85f2fb28398a830eaf312f4193ba0b",
+    "path": "tests/test_review_merge_tool.py"
+   },
+   {
+    "blob": "f6ef50cf0421d0a2849df445d8b5a99e62a4a78f",
+    "path": "tests/test_review_split_tool.py"
+   },
+   {
+    "blob": "ff9ca413ce23df15d7bb4949375dba628d9d6931",
+    "path": "tests/test_sidecar_inventory_coverage.py"
+   },
+   {
+    "blob": "acd344a5ec764634f7410d71bc9c13c4b397b605",
+    "path": "tests/test_split_coordinator.py"
+   },
+   {
+    "blob": "795001517fe82ee49be2683e58eaacb95aac2bd9",
+    "path": "tests/test_split_coordinator_live.py"
+   },
+   {
+    "blob": "8828891cbe77fa86ee72a45a8f6bd29ace1575bf",
+    "path": "tests/test_split_suggestion_decisions.py"
+   },
+   {
+    "blob": "1a217ac42838327048f57b7a221b8012c7c3cd0a",
+    "path": "tests/test_split_suggestion_decisions_service.py"
+   },
+   {
+    "blob": "b919e180da8a603d573da78f12ed89dec7c3c5b5",
+    "path": "tests/test_split_suggestion_listing.py"
+   },
+   {
+    "blob": "d06fff0511ab0544e914a63179007af627f780a6",
+    "path": "tests/test_split_unmerge_guard_live.py"
+   }
+  ],
+  "observed_callers": [
+   "src/menhir/core/backend_runtime_admin_ops.py",
+   "src/menhir/core/backend_runtime_data_ops_recall.py",
+   "src/menhir/mcp/tools/ingest/__init__.py",
+   "src/menhir/services/merge_coordinator.py",
+   "src/menhir/services/split_coordinator.py"
+  ],
+  "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+  "test_results": [
+   {
+    "command": "pytest --run-online on the 15 registered test files at 26c59bdf, Neo4j and FalkorDB [453 passed, 0 skipped]",
+    "result": "pass"
+   },
+   {
+    "command": "reproduction scripts of 2026-12-31 (L8/b1, L8/e1, L8/h1, L8/i1, M4/g4, M4/g5), old code (f8801301) against the code of 2027-01-01, both engines",
+    "result": "pass"
+   }
+  ],
+  "unit_definition_digest": "f15116c5f293155ec4b94c69c502352f2cff38807193c5b98c95d8924bf4410c"
+ },
+ "exclusions": [],
+ "findings": [
+  {
+   "audit": "A09",
+   "finding_id": "d7d17865-71fb-457d-ab2a-17981763d06b/F01",
+   "status": "open",
+   "summary": "With default settings merge proposals are recorded but can never be listed or answered [P2]"
+  },
+  {
+   "audit": "A04",
+   "finding_id": "d7d17865-71fb-457d-ab2a-17981763d06b/F02",
+   "status": "open",
+   "summary": "A second approval of the same merge cancels the first and is refused itself, so nothing is merged [P3]"
+  },
+  {
+   "audit": "A06",
+   "finding_id": "d7d17865-71fb-457d-ab2a-17981763d06b/F03",
+   "status": "open",
+   "summary": "Approving one merge silently drops other open proposals that name the absorbed person [P3]"
+  },
+  {
+   "audit": "A08",
+   "finding_id": "d7d17865-71fb-457d-ab2a-17981763d06b/F04",
+   "status": "open",
+   "summary": "A pair blocked by an ancestor's keep_separate is listed but can never be approved, and the refusal does not name the blocking pair [P3]"
+  },
+  {
+   "audit": "A11",
+   "finding_id": "d7d17865-71fb-457d-ab2a-17981763d06b/F05",
+   "status": "open",
+   "summary": "No test pins that a role fact starting in the future is not split evidence [P3]"
+  }
+ ],
+ "linked_review_path": ".agent/reviews/menhir-section-audit-S4-recheck-2027-01-01.md",
+ "method_version": 1,
+ "prior_review_uuid": "d7d17865-71fb-457d-ab2a-17981763d06b",
+ "repository": "Archolith/menhir",
+ "review_uuid": "ac188004-ac98-4bfa-84b0-6cac8549a4b9",
+ "reviewed_at": "2027-01-01T18:51:25Z",
+ "reviewed_commit": "92e41e8ca703bc541353287a98a09757c7776ed2",
+ "reviewer": "claude-code",
+ "schema": 1,
+ "scope_notes": "Recheck of d7d17865-71fb-457d-ab2a-17981763d06b, not a second full review. No file this unit relies on changed since f8801301. The registered tests and the reproduction scripts were run again, as the test results say. Findings run again on 2027-01-01: F01, F02, F03, F04. Run offline on 2026-12-31 and not repeated: F05. Each verdict note ends with what it rests on. A verdict is fail whenever a finding on that check is open, also a P3.",
+ "supersedes_review_uuid": "d7d17865-71fb-457d-ab2a-17981763d06b",
+ "unit": "S4.4.4",
+ "unknowns": [
+  "How often real ingest with entity types on leaves a person without entity_kind.",
+  "Watched file not fully read: src/menhir/domain/identity_match.py",
+  "Watched file not fully read: src/menhir/domain/relation_kinds.py",
+  "Watched file not fully read: src/menhir/domain/profile_relations.py"
+ ],
+ "unwired_code": [],
+ "verdicts": [
+  {
+   "audit": "A01",
+   "notes": "Both tools, four backend operations and two inbox sections traced and run live on both engines. Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A02",
+   "notes": "Every decision of both tools run, with foreign arguments, bogus decisions, same uuid twice, reversed direction. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A03",
+   "notes": "I1-I4, I6 (labels) and I7 exercised live: cross-silo, organization and kept or unmerged pairs never listed or approved; totals null when capped. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A04",
+   "notes": "Two overlapping approvals usually both fail. Approve against keep_separate gave consistent outcomes and no lost facts (g4.py). Open here: F02. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A05",
+   "notes": "g4.py, both engines: a crash before the snapshot is fixed by a retry; after PREPARE, replay closes the row FAILED with both nodes intact; a crash in keep_separate before the proposal is dropped leaves it unlisted. Basis: run on 2027-01-01, and reading.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A06",
+   "notes": "P3: a proposal that names a person who is merged away is lost. Open here: F03. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A07",
+   "notes": "Decision stores hold uuids, codes and labels only (schemas read); inventory coverage tests pass. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A08",
+   "notes": "P3: lineage refusals drop the blocking pair. Open here: F04. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A09",
+   "notes": "P2: default settings record proposals nobody can see. Open here: F01. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A10",
+   "notes": "Scan caps hold with 5,500 pending rows and 2,100 role mentions; a pair of another silo is still approved by exact lookup behind them. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A11",
+   "notes": "11 of 14 mutations caught; 2 survivors are covered by a second check, 1 is a real gap. Open here: F05. Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A12",
+   "notes": "First-pass finding stands: the list checks only the direct pair and the gate checks the lineage, so a listed pair can be unapprovable. Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A13",
+   "notes": "Same P2: default-features.md does not say that reviewing needs entity types. Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A14",
+   "notes": "brother/coworker conflict raised from disjoint episodes and gone after the split; on this fixture only. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A15",
+   "notes": "Same P2: an exact 0 while the queue holds a proposal. Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "X01",
+   "notes": "g5.py, both engines: during an open namespace erase, both lists and the inbox are empty, also for an unscoped caller, and every decision is refused. An erase marker on an entity hides its proposals. Basis: run on 2027-01-01, and reading.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "X02",
+   "notes": "Pins, forged namespace and unscoped caller checked for list and every decision on both engines. Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "X03",
+   "notes": "A role that starts in 2099, has ended or was withdrawn is no evidence for a split; one that ends in 2099 is (g5.py, both engines). Basis: run on 2027-01-01, and reading.",
+   "verdict": "pass"
+  }
+ ]
+}
