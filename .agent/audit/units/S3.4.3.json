@@ -28,6 +28,7 @@
   "tests": [
     "tests/test_assertion_pipeline.py",
     "tests/test_conflict_recall_flags.py",
+    "tests/test_replaced_label_on_past_questions.py",
     "tests/test_s3_c12_warden.py",
     "tests/test_s3_c9_oracle_intent.py",
     "tests/test_warden_safety_matrix.py"
@@ -59,7 +60,7 @@
     },
     {
       "id": "I7",
-      "text": "Per ranked candidate the chain verdict is bucketed: REFUSE goes to outcome.refused; FLAG, or any other row carrying a label, to outcome.flagged; the rest to outcome.admitted. The score is round(packet.combined_probability * verdict.factor, 6). When an ATTENUATE lowered a score, the non-refused rows are re-sorted by score within the rank slots they already hold; refused rows keep their slots. No warden in the default chain attenuates, so production ranks are the combiner's. Erased ids are appended as REFUSE rows with reason 'erasure:refuse'. _apply_temporal_verdict adds the temporal verdict for a custom chain and changes nothing with the default one. Gating on refused and flagged is the caller's job (enforced in watched recall_support_frontier.py)."
+      "text": "Per ranked candidate the chain verdict is bucketed: REFUSE goes to outcome.refused; FLAG, or any other row carrying a label, to outcome.flagged; the rest to outcome.admitted. The score is round(packet.combined_probability * verdict.factor, 6). When an ATTENUATE lowered a score, the non-refused rows are re-sorted by score within the rank slots they already hold; refused rows keep their slots. No warden in the default chain attenuates, so production ranks are the combiner's. Erased ids are appended as REFUSE rows with reason 'erasure:refuse'. _apply_temporal_verdict adds the temporal verdict for a custom chain and changes nothing with the default one. _label_replaced_history then gives an unlabelled, non-refused row the HISTORICAL label (ADMIT becomes FLAG, ATTENUATE and its factor stay) when the question has no explicit date and the packet holds affirmative HISTORICALITY/SUPPORT evidence, so replaced rows are labelled under the 'historical' lens as under the others; a conflict label set by the chain stays, and a row past its own end date (EXPIRED_WORLD) is left for recall_pipeline_run.py to label. Gating on refused and flagged is the caller's job (enforced in watched recall_support_frontier.py)."
     },
     {
       "id": "I8",

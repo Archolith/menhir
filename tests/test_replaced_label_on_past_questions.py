@@ -45,6 +45,34 @@ async def test_undated_past_question_labels_replaced_memory(query, metadata):
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_label_is_named_in_the_reason():
+    rows = await _run(PAST, {"all_facts_expired": True})
+    assert rows["old"].reason.endswith("replaced memory on a past question")
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fields", [
+    {"text": "what did we believe as of 2025-03-01", "intent": "historical"},
+    {"text": PAST, "as_of_time": "2025-03-01"},
+], ids=["date_in_text", "as_of_time"])
+async def test_dated_question_is_unchanged(fields):
+    pipeline = AssertionPipeline(LogSpaceOracleCombiner(), contradiction_interrupt=True)
+    outcome = await pipeline.run(
+        QueryContext(**fields), [CandidateMemory("old", "drives a civic", {"all_facts_expired": True})])
+    assert [(r.decision, r.label) for r in outcome.ranked] == [(WardenDecision.ADMIT, None)]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_memory_past_its_own_end_date_is_left_to_recall():
+    """Recall labels these itself and clears their authority, which it skips for a labelled row."""
+    rows = await _run(PAST, {"valid_at": "2024-01-01T00:00:00Z", "invalid_at": "2025-01-01T00:00:00Z"})
+    assert (rows["old"].decision, rows["old"].label) == (WardenDecision.ADMIT, None)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("status", "label"), [
     ("unresolved", WardenLabel.CONFLICT),
     ("pending_llm_review", WardenLabel.POSSIBLE_CONFLICT),
