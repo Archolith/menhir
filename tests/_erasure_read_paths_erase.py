@@ -39,6 +39,7 @@ from tests._erasure_read_paths import (
     CANARY_B,
     WAKE_ATTRIBUTE,
     RuntimeHarness,
+    settle_recall,
 )
 from tests._erasure_read_paths_readers import QUERY, flag_holder
 from tests._erasure_read_paths_tables import (
@@ -153,6 +154,7 @@ async def _run_readers(
             key = f"{prefix}{name}"
             try:
                 reply = await reader(harness, ids)
+                await settle_recall(harness)
             except Exception as exc:
                 detail = str(exc)[:120]
                 leaks.append((stage, key, "-", f"raised {type(exc).__name__}: {detail}"))

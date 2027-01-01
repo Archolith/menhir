@@ -26,6 +26,7 @@ from tests._erasure_read_paths import (
     entity_properties,
     episode_contents,
     namespace_facts,
+    settle_recall,
 )
 from tests._erasure_read_paths_erase import run_erase_test
 from tests._erasure_read_paths_readers import flag_holder
@@ -194,6 +195,7 @@ async def sweep(harness: RuntimeHarness, ids: WriteIds, stage: str) -> dict[str,
             key = f"{prefix}{name}"
             try:
                 reply = await reader(harness, ids)
+                await settle_recall(harness)
             except Exception as exc:
                 detail = str(exc)[:300]
                 failures.append(f"{stage} {key}: {type(exc).__name__}: {detail}")

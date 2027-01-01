@@ -77,6 +77,16 @@ class RuntimeHarness:
     record_queries: bool = False
 
 
+async def settle_recall(harness: RuntimeHarness) -> None:
+    """Wait for the rewrite a recall starts in the background for a compressed memory.
+
+    Until it lands the memory shows its compressed text, so the next reader's reply would
+    depend on timing.
+    """
+    while tasks := list(harness.ctx.built.recall_service._rehydration_tasks):
+        await asyncio.gather(*tasks)
+
+
 def configure_environment(
     base_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, record_queries: bool
 ) -> None:
