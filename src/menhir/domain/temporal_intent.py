@@ -105,7 +105,8 @@ _DAY = r"(?:mon|tues|wednes|thurs|fri|satur|sun)day"
 _SPAN = r"(?:day|night|week|weekend|month|quarter|year|decade|spring|summer|fall|autumn|winter)"
 _HOLIDAY = (
     r"(?:christmas|xmas|thanksgiving|easter|halloween|hanukkah|passover|ramadan|eid|diwali|birthday"
-    r"|new\s+year'?s|valentine'?s|(?:fourth|4th)\s+of\s+july)"
+    r"|new\s+year(?:'?s)?|valentine'?s|(?:fourth|4th)\s+of\s+july|yom\s+kippur"
+    r"|(?:labou?r|memorial|independence|boxing|mother'?s|father'?s)\s+day)"
 )
 _PART = r"(?:(?:early|mid|late)[\s-]+)?"
 _PAST_PERIOD_RE = re.compile(
@@ -126,7 +127,8 @@ _YEAR_RE = re.compile(
     re.IGNORECASE,
 )
 _SHORT_YEAR_RE = re.compile(
-    rf"\b(?:in|during|of|by|until)\s+{_PART}(?:(?:{_MONTH}|q[1-4])\s+)?'(\d\d)(?![\w'-])", re.IGNORECASE)
+    rf"\b(?:in|during|of|by|until)\s+{_PART}(?:(?:{_MONTH}|q[1-4])\s+)?'(\d\d)(?![\w'-])"
+    r"(?!\s+\w+'(?!\w))", re.IGNORECASE)  # not the quoted words in "in '10 minutes'"
 _CHANGE_OVER_TIME_RE = re.compile(
     r"\bchang\w*\b.{0,200}?\bover\s+(?:time|the\s+(?:\w+\s+)?(?:days|weeks|months|years))\b",
     re.IGNORECASE,
@@ -230,30 +232,38 @@ def _is_one_question_with_remarks(
     return questions == 1
 
 
-# With no "now" in the question, it must ask about the user and not point back at the remark:
-# "I had a flat last year, what is the address?" is about the old flat.
-_ABOUT_ME_RE = re.compile(r"\b(?:i|we|my|our)\b", re.IGNORECASE)
-_POINTS_BACK_RE = re.compile(
-    r"\b(?:it|its|that|then|there|they|them|their|those|these|he|him|his|she|her|to|back|when)\b", re.IGNORECASE)
-_PRESENT_VERB_RE = re.compile(r"\b(?:do|does|is|are|have|has)\b|'s\b", re.IGNORECASE)
-_ANY_PERIOD_RE = re.compile(
-    "|".join(f"(?:{p.pattern})" for p in (_PAST_PERIOD_RE, _MONTH_OR_DAY_RE, _YEAR_RE, _SHORT_YEAR_RE)),
+# With no "now" in the question, only these plain shapes count as a question about now. Anything else
+# ("how many have I lost", "how many do I have in March") may still ask about the remark's period.
+_PLAIN_WORD = (
+    r"(?:\s+(?!(?:all|each|every|per|this|next|first|initial|start\w*|original|opening|closing|ending|final"
+    r"|extra|additional|average|mean|median|total|record|lifetime|highest|lowest|peak|max\w*|min|minimum|best"
+    r"|worst|earlier|former|history|timeline|progress|trend\w*|growth|hike|delta|gains?|loss|losses|decline"
+    r"|jump|fall|shift|variation|variance|contrast|comparison|years?|months?|weeks?|days?|yesterday|ago|other"
+    r"|at|on|in|by|for|of|over|to|back|when|it|its|that|then|there|they|them|their|those|these|he|him|his|she"
+    r"|her|i|we|my|our|do|does|have|has|is|are|am|will|would|can|could|should|shall|may|might|must)\b)[\w'-]+)")
+_HOLD = r"(?:have|own|owe|pay|earn|weigh)"
+_PLAIN_QUESTION_RE = re.compile(
+    _LEAD_IN + r"(?:(?:can|could|will|would)\s+you\s+)?(?:please\s+)?(?:(?:tell|show|give|remind)\s+me\s+)?"
+    rf"(?:how\s+(?:many|much){_PLAIN_WORD}{{0,3}}\s+(?:do\s+)?(?:i|we)\s+{_HOLD}"
+    rf"|what\s+do\s+(?:i|we)\s+{_HOLD}|where\s+do\s+(?:i|we)\s+(?:live|work)"
+    rf"|(?:what|where|who)(?:'s|\s+is|\s+are)\s+(?:my|our){_PLAIN_WORD}{{1,3}}"
+    rf"|(?<=\bme\s)(?:my|our){_PLAIN_WORD}{{1,3}})\s*", re.IGNORECASE)
+_REMARK_PERIOD_RE = re.compile(
+    r"(?:\b(?:on|at|for|over|by|during|before|after|around)\s+(?:(?:my|our)\s+)?)?(?:"
+    + "|".join(p.pattern for p in (_PAST_PERIOD_RE, _MONTH_OR_DAY_RE, _YEAR_RE, _SHORT_YEAR_RE)) + ")",
     re.IGNORECASE)
 
 
 def _past_period_is_an_aside(text: str) -> bool:
     """True for "Last year I had 10 coins, how many do I have?": the period is only in a remark."""
-    def is_question(clause: str) -> bool:
-        return bool(_ABOUT_ME_RE.search(clause) and _PRESENT_VERB_RE.search(clause)) and not (
-            _POINTS_BACK_RE.search(clause) or _ANY_PERIOD_RE.search(clause))
-
     def is_remark(clause: str, mark: str) -> bool:
-        rest = _ANY_PERIOD_RE.sub(" ", clause)
+        rest = _REMARK_PERIOD_RE.sub(" ", clause)
         if not rest.strip():
             return mark == ","  # "Last year, I had 10 coins."
         return mark != "?" and bool(_PAST_REMARK_RE.fullmatch(rest))
 
-    return _is_one_question_with_remarks(text, is_question, is_remark)
+    return _is_one_question_with_remarks(
+        text, lambda clause: bool(_PLAIN_QUESTION_RE.fullmatch(clause)), is_remark)
 
 
 def _past_word_is_an_aside(text: str) -> bool:

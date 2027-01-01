@@ -35,7 +35,7 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "search_scored and search_ranked_by_method return entity nodes only. Episodic-labelled nodes and nodes with a blank uuid are skipped, and a non-finite or unreadable score skips only its row. Names come from one admission read, which also drops rows that are structural, erased or being erased, waiting for re-derivation or activation, have an unreadable valid_at, or are outside group_ids. Rows dropped there are not replaced, so a result can be shorter than the limit."
+      "text": "search_scored and search_ranked_by_method return entity nodes only. Episodic-labelled nodes and nodes with a blank uuid are skipped, and a non-finite or unreadable score skips only its row. Names come from one admission read, which also drops rows that are structural, erased or being erased, waiting for re-derivation or activation, have an unreadable valid_at, are outside group_ids, or were removed by resolve_conflict (GONE). Rows dropped there are not replaced, so a result can be shorter than the limit, and the rest keep the rank scores they had beside the dropped rows. Only the correlation scan then ranks again without removed memories, and it keeps the first ranks when a lane of that second search fails."
     },
     {
       "id": "I2",

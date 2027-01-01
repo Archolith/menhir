@@ -57,7 +57,7 @@
     },
     {
       "id": "I3",
-      "text": "A counted View never leads, and a previous-value intent never lets the current View lead. Nor does it lead a question that asks_about_past_period recognises as being about a named past period, even when the value has not changed since (#1945); the value is then advisory. A period named only in a plain remark beside one question for the value now does not count. An expiry verdict can still lead such a question."
+      "text": "A counted View never leads, and a previous-value intent never lets the current View lead. Nor does it lead a question that asks_about_past_period recognises as being about a named past period, even when the value has not changed since (#1945); the value is then advisory. A period named only in a plain remark beside one plain question about the present does not count. An expiry verdict can still lead such a question."
     },
     {
       "id": "I4",
