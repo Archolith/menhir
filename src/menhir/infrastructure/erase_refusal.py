@@ -7,10 +7,14 @@ text-writer lint requires.
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from menhir.domain.erased_write import erased_write_refusal
+from menhir.domain.erased_write import (
+    ERASE_IN_PROGRESS_CODE,
+    ErasedWriteRefusedError,
+    erased_write_refusal,
+)
 from menhir.infrastructure.publish_fence import CopyFenced
 
-__all__ = ["refusing_erased_writes"]
+__all__ = ["refusing_erased_promotion", "refusing_erased_writes"]
 
 
 @contextmanager
@@ -23,3 +27,19 @@ def refusing_erased_writes() -> Iterator[None]:
         if refusal is None:
             raise
         raise refusal from None
+
+
+@contextmanager
+def refusing_erased_promotion() -> Iterator[None]:
+    """:func:`refusing_erased_writes` for a write that makes a stored row recallable.
+
+    A row still waiting for an erase to rewrite its text (``source_rederive_pending``) holds the
+    old text, so it is refused as an unfinished erase rather than passed on.
+    """
+    try:
+        with refusing_erased_writes():
+            yield
+    except CopyFenced as fenced:
+        if fenced.reason != "source_rederive_pending":
+            raise
+        raise ErasedWriteRefusedError(ERASE_IN_PROGRESS_CODE, reason=fenced.reason) from None

@@ -34,15 +34,21 @@ from menhir.domain.namespace import (
     tenant_scope_cypher,
     tenant_scope_params,
 )
-from menhir.infrastructure.erase_refusal import refusing_erased_writes
+from menhir.infrastructure.erase_refusal import refusing_erased_promotion, refusing_erased_writes
 from menhir.infrastructure.departed_subjects import (
     KIND_NODE,
     Departure,
     record_departures,
 )
 from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
-from menhir.infrastructure.erasure_fence_cypher import fence_key_cypher
-from menhir.infrastructure.publish_fence import NEW_TEXT, execute_copy_fenced
+from menhir.infrastructure.erasure_fence_cypher import (
+    WITHHELD_REASON,
+    episode_erasure_lookup_cypher,
+    fence_key_cypher,
+    row_erasure_gate_cypher,
+)
+from menhir.infrastructure.publish_fence import NEW_TEXT, CopyFenced, execute_copy_fenced
+from menhir.infrastructure.withheld_memory import withhold_row
 from typing import Any
 from uuid import uuid4
 
@@ -169,6 +175,21 @@ def _with_structured(row: dict[str, Any]) -> dict[str, Any]:
             logger.warning("Candidate %s has an unreadable structured payload", row.get("uuid"))
     row.setdefault("approval_state", None)
     return row
+
+
+#: What a candidate fetched by uuid still says while an erase covers it: which one it is, and what
+#: a reviewer needs to reject it. None of these fields holds its text.
+_WITHHELD_KEEP = frozenset({
+    "uuid", "review_id", "candidate_revision", "namespace", "cluster_id", "approval_state", "created_at",
+})
+
+
+def withheld_candidate(row: dict[str, Any]) -> dict[str, Any]:
+    """``row`` as it may be served; a withheld structured payload keeps only that it exists."""
+    served = withhold_row(row, _WITHHELD_KEEP)
+    if row.get("withheld") and row.get("structured"):
+        served["structured"] = {"withheld": row["withheld"]}
+    return served
 
 
 #: Node name is the (scrubbed) label, falling back to content, truncated for storage.
@@ -516,11 +537,13 @@ class CandidateRepository:
         candidates are created without one, the property vector recall reads (#431). An empty
         ``summary`` takes the candidate's content (first 1000 chars): Graphiti's full-text index
         covers ``name`` and ``summary`` only, and recall shows the summary.
+
+        Runs under the write admission: raises ``ErasedWriteRefusedError``, with nothing changed,
+        while an erase covers the candidate.
         """
         now = datetime.now(timezone.utc).isoformat()
         ns = str(namespace).strip() if namespace is not None else ""
-        rows = self.neo4j.execute(
-            f"""
+        query = f"""
             MATCH (n:Entity {{uuid: $uuid}})
             WHERE n.scope = 'CANDIDATE'
               AND n.candidate_structured IS NULL
@@ -536,9 +559,24 @@ class CandidateRepository:
             FOREACH (_ IN CASE WHEN $emb IS NULL THEN [] ELSE [1] END |
                 SET n.name_embedding = $emb)
             RETURN count(n) AS promoted
-            """,
-            {**review_params(uuid), "now": now, "emb": name_embedding, **tenant_scope_params(ns or None)},
-        )
+            """
+        params = {
+            **review_params(uuid), "now": now, "emb": name_embedding, **tenant_scope_params(ns or None),
+        }
+
+        def work(tx: FenceExecutor) -> list[dict[str, Any]]:
+            return list(tx.execute(query, params=params))
+
+        node_uuid = uuid.partition("@")[0]
+        with refusing_erased_promotion():
+            try:
+                rows = execute_copy_fenced(
+                    self.neo4j, None, NEW_TEXT, (node_uuid,), work, key_from_uuid=node_uuid
+                )
+            except CopyFenced as fenced:
+                if fenced.reason != "key_node_missing":
+                    raise
+                return False
         return bool(rows and int(rows[0].get("promoted", 0)) > 0)
 
     def reject_candidate(
@@ -626,6 +664,7 @@ class CandidateRepository:
               AND ($source IS NULL OR n.source = $source)
               AND coalesce(n.approval_state, '') <> 'done'
               AND {tenant_scope_cypher("n")}
+            {row_erasure_gate_cypher("n", "n")}
             RETURN
                 n.uuid AS uuid,
                 n.name AS name,
@@ -668,7 +707,9 @@ class CandidateRepository:
             WHERE n.scope = 'CANDIDATE'
               AND coalesce(n.candidate_revision, n.uuid) = $review_revision
               AND {tenant_scope_cypher("n")}
+            {episode_erasure_lookup_cypher("n")}
             RETURN
+                {WITHHELD_REASON} AS withheld,
                 n.uuid AS uuid,
                 n.name AS name,
                 n.content AS content,
@@ -694,4 +735,4 @@ class CandidateRepository:
             """,
             {**review_params(uuid), **tenant_scope_params(ns or None)},
         )
-        return _with_structured(dict(rows[0])) if rows else None
+        return withheld_candidate(_with_structured(dict(rows[0]))) if rows else None

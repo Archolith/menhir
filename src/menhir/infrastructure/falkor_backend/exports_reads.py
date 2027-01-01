@@ -10,7 +10,9 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from menhir.infrastructure.project_identity_binding import RootBinding
 
-from menhir.infrastructure.erasure_fence_cypher import ERASED_RETRY_KEY_LABEL
+from menhir.infrastructure.erasure_fence_cypher import (
+    ERASED_RETRY_KEY_LABEL, row_erasure_gate_cypher,
+)
 from menhir.infrastructure.falkor_backend.core import _SUBJECT_EXPORT_NAMESPACE
 
 class ExportsReadsMixin:
@@ -87,6 +89,7 @@ class ExportsReadsMixin:
             .where("n.scope = 'PERSISTENT'", "n.freshness <> 'GONE'", "n.conflict_group_id IS NULL")
             .where_if(cursor is not None, "n.uuid > $cursor")
             .where(tenant_scope_cypher("n"))
+            .raw(row_erasure_gate_cypher("n", "n"))
             .return_raw(
                 "n.uuid AS uuid, n.name AS name, coalesce(n.summary, n.content, '') AS content, "
                 f"{canonical_tenant_cypher('n')} AS namespace"

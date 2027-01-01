@@ -8,6 +8,10 @@ from __future__ import annotations
 
 import pytest
 
+from menhir.infrastructure.scalar_read_guards import (
+    scalar_erasure_lookups,
+    scalar_view_sources_check,
+)
 from menhir.infrastructure.view_repository import (
     ScalarStateKind,
     ViewRepository,
@@ -537,7 +541,10 @@ def test_direct_current_getter_returns_ineligible_view_for_inspection():
     assert row["uuid"] == "counter-operator"
     assert row["recall_eligible"] is False
     # Eligibility is projected as status, never inserted into the authoritative getter's WHERE.
-    where_clause = neo4j.query.split("RETURN", 1)[0]
+    # The erase lookups come first and are optional matches, so they remove no row either.
+    erase_lookups = f"{scalar_view_sources_check('n')} {scalar_erasure_lookups('n')}"
+    assert erase_lookups in neo4j.query
+    where_clause = neo4j.query.replace(erase_lookups, "").split("RETURN", 1)[0]
     assert "view_audience" not in where_clause
     assert "MENTIONS" not in where_clause
 

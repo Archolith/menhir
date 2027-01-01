@@ -53,6 +53,12 @@ TODO_INBOUND_LINKS_CYPHER = f"""
 """
 
 
+#: What a todo fetched by uuid still says while an erase covers it: which todo it is, not its text.
+TODO_WITHHELD_KEEP = frozenset({
+    "uuid", "priority", "status", "created_at", "closed_at", "namespace", "age_days", "stale",
+})
+
+
 _TODO_SUPERSESSION_EDGE = "SUPERSEDED_BY"
 
 

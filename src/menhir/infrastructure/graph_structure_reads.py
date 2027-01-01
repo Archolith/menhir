@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.infrastructure.structure_queries_retire import REMOVED_FILE_ROLE
 from menhir.domain.namespace import TenancyScheme, tenant_scope_cypher, tenant_scope_params, namespace_to_group_ids
@@ -880,6 +881,7 @@ class GraphStructureReads:
                   )
               AND (l.project IS NULL OR l.project = $p)
               AND {tenant_scope_cypher("t", scheme=TenancyScheme.NAMESPACE_PROPERTY)}
+            {row_erasure_gate_cypher("t", "src_path, t")}
             RETURN DISTINCT
                 t.uuid     AS uuid,
                 t.content  AS content,

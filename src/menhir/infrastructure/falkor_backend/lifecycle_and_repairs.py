@@ -26,7 +26,7 @@ from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.domain.preference import Preference, preference_key
 from menhir.domain.structured_candidate import StructuredCandidate
 from menhir.infrastructure.candidate_repository import (
-    normalize_candidate_inputs, pending_candidate_refresh, _with_structured, review_params, preference_result,
+    normalize_candidate_inputs, pending_candidate_refresh, _with_structured, review_params, preference_result, withheld_candidate,
 )
 from menhir.infrastructure.cypher import (
     EPISODE_NOT_ERASED,
@@ -40,9 +40,12 @@ from menhir.infrastructure.departed_subjects import (
     record_departures,
 )
 from menhir.infrastructure.erasure_fence import fence_key_cypher
-from menhir.infrastructure.erase_refusal import refusing_erased_writes
+from menhir.infrastructure.erase_refusal import refusing_erased_promotion, refusing_erased_writes
+from menhir.infrastructure.erasure_fence_cypher import (
+    WITHHELD_REASON, episode_erasure_lookup_cypher, row_erasure_gate_cypher,
+)
 from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
-from menhir.infrastructure.publish_fence import NEW_TEXT, execute_copy_fenced
+from menhir.infrastructure.publish_fence import NEW_TEXT, CopyFenced, execute_copy_fenced
 from menhir.infrastructure.episode_maintenance import _ORPHAN_EPISODE_MIN_AGE_DAYS
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_now
 from menhir.infrastructure.verifier_repository import (
@@ -251,8 +254,7 @@ class FalkorCandidateRepository:
         # process and no per-node review lock (Neo4j's _REVIEW_LOCK) is needed here.
         # vecf32 is required: a list-typed name_embedding fails vec.cosineDistance for the whole
         # name-vector search, not just this node (#1225).
-        rows = self._repo.execute(
-            f"""
+        query = f"""
             MATCH (n:Entity {{uuid: $uuid}})
             WHERE n.scope = 'CANDIDATE'
               AND coalesce(n.candidate_revision, n.uuid) = $review_revision
@@ -267,14 +269,27 @@ class FalkorCandidateRepository:
             FOREACH (_ IN CASE WHEN $emb IS NULL THEN [] ELSE [1] END |
                 SET n.name_embedding = vecf32($emb))
             RETURN count(n) AS promoted
-            """,
-            {
-                **review_params(uuid),
-                "now": now,
-                "emb": name_embedding,
-                **tenant_scope_params(ns or None),
-            },
-        )
+            """
+        params = {
+            **review_params(uuid),
+            "now": now,
+            "emb": name_embedding,
+            **tenant_scope_params(ns or None),
+        }
+
+        def work(tx: FenceExecutor) -> list[dict[str, Any]]:
+            return list(tx.execute(query, params=params))
+
+        node_uuid = uuid.partition("@")[0]
+        with refusing_erased_promotion():
+            try:
+                rows = execute_copy_fenced(
+                    self._repo, None, NEW_TEXT, (node_uuid,), work, key_from_uuid=node_uuid
+                )
+            except CopyFenced as fenced:
+                if fenced.reason != "key_node_missing":
+                    raise
+                return False
         return bool(rows and int(rows[0].get("promoted", 0)) > 0)
 
     def reject_candidate(
@@ -342,6 +357,7 @@ class FalkorCandidateRepository:
               AND ($source IS NULL OR n.source = $source)
               AND coalesce(n.approval_state, '') <> 'done'
               AND {tenant_scope_cypher("n")}
+            {row_erasure_gate_cypher("n", "n")}
             RETURN
                 n.uuid AS uuid,
                 n.name AS name,
@@ -380,7 +396,9 @@ class FalkorCandidateRepository:
             WHERE n.scope = 'CANDIDATE'
               AND coalesce(n.candidate_revision, n.uuid) = $review_revision
               AND {tenant_scope_cypher("n")}
+            {episode_erasure_lookup_cypher("n")}
             RETURN
+                {WITHHELD_REASON} AS withheld,
                 n.uuid AS uuid,
                 n.name AS name,
                 n.content AS content,
@@ -406,7 +424,7 @@ class FalkorCandidateRepository:
             """,
             {**review_params(uuid), **tenant_scope_params(ns or None)},
         )
-        return _with_structured(dict(rows[0])) if rows else None
+        return withheld_candidate(_with_structured(dict(rows[0]))) if rows else None
 
 
 @graph_operations("verifiers")

@@ -13,6 +13,18 @@ from typing import Any
 
 from menhir.domain.namespace import normalize_namespace
 from menhir.domain.work_artifact import DEFAULT_ARTIFACT_NAMESPACE
+from menhir.infrastructure.erasure_fence_cypher import (
+    WITHHELD_REASON,
+    episode_erasure_lookup_cypher,
+    row_erasure_gate_cypher,
+)
+from menhir.infrastructure.withheld_memory import withhold_row
+
+#: What an artifact fetched by uuid still says while an erase covers it: which one it is.
+_WITHHELD_KEEP = frozenset({
+    "artifact_uuid", "artifact_type", "status", "namespace",
+    "created_at", "updated_at", "status_changed_at",
+})
 
 
 class ReadMixin(ABC):
@@ -35,11 +47,14 @@ class ReadMixin(ABC):
             """
             MATCH (a:WorkArtifact {artifact_uuid: $uuid})
             WHERE $namespaces IS NULL OR a.namespace IN $namespaces
+            """ + episode_erasure_lookup_cypher("a", id_prop="artifact_uuid") + """
+            WITH a, """ + WITHHELD_REASON + """ AS withheld
             OPTIONAL MATCH (a)-[:EMBODIED_IN]->(s:ArtifactSource)
-            WITH a, collect(s {.*}) AS embodiments
+            WITH a, withheld, collect(s {.*}) AS embodiments
             OPTIONAL MATCH (a)-[:HAS_LOCATION]->(l:ArtifactLocation)
-            WITH a, embodiments, l ORDER BY l.ordinal ASC
+            WITH a, withheld, embodiments, l ORDER BY l.ordinal ASC
             RETURN
+                withheld            AS withheld,
                 a.artifact_uuid     AS artifact_uuid,
                 a.artifact_type     AS artifact_type,
                 a.title             AS title,
@@ -60,7 +75,7 @@ class ReadMixin(ABC):
             """,
             {"uuid": artifact_uuid, "namespaces": namespaces},
         )
-        return rows[0] if rows else None
+        return withhold_row(rows[0], _WITHHELD_KEEP) if rows else None
 
     def list_artifacts(
         self,
@@ -87,6 +102,7 @@ class ReadMixin(ABC):
             WHERE ($artifact_type IS NULL OR a.artifact_type = $artifact_type)
               AND ($status IS NULL OR a.status = $status)
               AND ($namespaces IS NULL OR a.namespace IN $namespaces)
+            """ + row_erasure_gate_cypher("a", "a", id_prop="artifact_uuid") + """
             RETURN
                 a.artifact_uuid AS artifact_uuid,
                 a.artifact_type AS artifact_type,

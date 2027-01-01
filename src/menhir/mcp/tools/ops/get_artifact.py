@@ -5,6 +5,7 @@ from __future__ import annotations
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseTextTool
 from menhir.mcp.contracts import ToolScope
+from menhir.mcp.withheld import withheld_fields
 
 
 async def get_artifact(artifact_uuid: str, namespace: str = "") -> str:
@@ -43,11 +44,16 @@ class GetArtifactTool(BaseTextTool):
             scope = f" in namespace {namespace}" if namespace else ""
             raise McpToolRefusal(f"Artifact {artifact_uuid} not found{scope}", code="not_found")
 
+        title = "" if row.get("withheld") else f" {row.get('title') or '(untitled)'}"
         lines = [
-            f"[{(row.get('artifact_type') or '?').upper()}] {row.get('title') or '(untitled)'}",
+            f"[{(row.get('artifact_type') or '?').upper()}]{title}",
             f"uuid={row.get('artifact_uuid', artifact_uuid)}  status={row.get('status', '?')}"
             f"  namespace={row.get('namespace', '?')}",
         ]
+
+        if row.get("withheld"):
+            lines.append(withheld_fields(row["withheld"])["withheld_message"])
+            return "\n".join(lines)
 
         # The document's own words about its status, kept when they could not be
         # mapped -- so "nobody could read the header" stays distinguishable from

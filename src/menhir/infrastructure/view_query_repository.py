@@ -23,6 +23,7 @@ from menhir.infrastructure.publish_fence import (
 )
 from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
+from menhir.infrastructure.scalar_read_guards import scalar_view_erasure_gate
 
 try:  # neo4j is a hard runtime dep; guard the import so unit imports without the driver still load.
     from neo4j.exceptions import ConstraintError as _Neo4jConstraintError
@@ -323,7 +324,7 @@ class ViewQueryRepositoryMixin:
             filters.append("n.source = $source")
         where = ("WHERE " + " AND ".join(filters)) if filters else ""
         rows = self.neo4j.execute(
-            f"MATCH (n:Metric {{view_kind:'counter'}}) {where} "
+            f"MATCH (n:Metric {{view_kind:'counter'}}) {where} {row_erasure_gate_cypher('n', 'n')}"
             "RETURN n.uuid AS uuid, n.view_subject AS subject, n.qs_counter AS counter, "
             "n.view_value AS value, n.source AS source, toString(n.valid_at) AS valid_at, "
             "n.metric_last_receipt_op_id AS receipt_op_id "
@@ -366,7 +367,7 @@ class ViewQueryRepositoryMixin:
         )
         rows = self.neo4j.execute(
             f"{head}"
-            f"{kind_filter} {ns_filter} "
+            f"{kind_filter} {ns_filter} {scalar_view_erasure_gate('n', 'n')}"
             "RETURN n.uuid AS uuid, n.view_kind AS kind, n.view_subject AS subject, "
             "n.view_value AS value, coalesce(n['view_name'], n.name) AS name, "
             "n.group_id AS namespace, "

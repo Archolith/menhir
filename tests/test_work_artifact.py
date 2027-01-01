@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 from menhir.domain.namespace import tenant_scope_cypher
 from menhir.domain.work_artifact import (
     ARTIFACT_RELATIONS,
@@ -578,6 +579,10 @@ def test_todo_reference_uses_a_distinct_edge_type() -> None:
     assert repo.link_todo("a", "t1")["edge_type"] == "REFERENCES_TODO"
 
 
+def _artifact_gate(var: str, bindings: str) -> str:
+    return " ".join(row_erasure_gate_cypher(var, bindings, id_prop="artifact_uuid").split())
+
+
 @pytest.mark.unit
 def test_artifact_relationships_reads_and_groups_all_four_relationship_surfaces() -> None:
     outgoing = {
@@ -630,6 +635,7 @@ def test_artifact_relationships_reads_and_groups_all_four_relationship_surfaces(
             "MATCH (a:WorkArtifact {artifact_uuid: $uuid})-[r]->(t:WorkArtifact) "
             "WHERE type(r) IN $edge_types AND t.artifact_uuid IS NOT NULL "
             f"AND {tenant_scope_cypher('a')} AND {tenant_scope_cypher('t')} "
+            f"{_artifact_gate('a', 'a, r, t')} {_artifact_gate('t', 'r, t')} "
             "RETURN type(r) AS relation, t.artifact_uuid AS target_uuid, "
             "t.title AS target_title, t.artifact_type AS target_type"
         ),
@@ -637,6 +643,7 @@ def test_artifact_relationships_reads_and_groups_all_four_relationship_surfaces(
             "MATCH (s:WorkArtifact)-[r]->(a:WorkArtifact {artifact_uuid: $uuid}) "
             "WHERE type(r) IN $edge_types AND s.artifact_uuid IS NOT NULL "
             f"AND {tenant_scope_cypher('a')} AND {tenant_scope_cypher('s')} "
+            f"{_artifact_gate('a', 's, r, a')} {_artifact_gate('s', 's, r')} "
             "RETURN type(r) AS relation, s.artifact_uuid AS source_uuid, "
             "s.title AS source_title, s.artifact_type AS source_type"
         ),
@@ -644,6 +651,7 @@ def test_artifact_relationships_reads_and_groups_all_four_relationship_surfaces(
             "MATCH (a:WorkArtifact {artifact_uuid: $uuid})-[:ABOUT]->(e:Entity) "
             "WHERE e.uuid IS NOT NULL "
             f"AND {tenant_scope_cypher('a')} AND {tenant_scope_cypher('e')} "
+            f"{_artifact_gate('a', 'a, e')} {' '.join(row_erasure_gate_cypher('e', 'e').split())} "
             "RETURN e.uuid AS entity_uuid, e.name AS name"
         ),
         (

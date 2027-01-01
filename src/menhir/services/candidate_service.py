@@ -28,6 +28,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
+from menhir.domain.erased_write import ErasedWriteRefusedError
 from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
@@ -116,10 +117,14 @@ class CandidateService:
         Returns a status dict. The contradiction check is best-effort - if semantic
         search is unavailable the promotion still stands and conflicts are caught by
         the next scheduled conflict scan. ``namespace`` (opt-in) confines the fetch and the
-        promotion to that silo; a candidate in another silo reads as not_found.
+        promotion to that silo; a candidate in another silo reads as not_found. One that an erase
+        covers is not promoted and answers ``erase_in_progress`` or ``erased``.
         """
         scope = _namespace_scope(namespace)
         candidate = await asyncio.to_thread(self.graph_adapter.fetch_candidate, uuid, **scope)
+        if candidate is not None and candidate.get("withheld"):
+            # An erase covers it: its name must not reach the embedder, nor its facts the graph.
+            return {"status": candidate["withheld"], "uuid": uuid}
         if candidate is None or candidate.get("structured"):
             # ``fetch_candidate`` filters scope='CANDIDATE', and an approved structured candidate
             # stays CANDIDATE with approval_state='done', so it is still returned here; the
@@ -142,9 +147,12 @@ class CandidateService:
         promote_kwargs = dict(scope)
         if embedding is not None:
             promote_kwargs["name_embedding"] = embedding
-        promoted = await asyncio.to_thread(
-            self.graph_adapter.promote_candidate, uuid, **promote_kwargs
-        )
+        try:
+            promoted = await asyncio.to_thread(
+                self.graph_adapter.promote_candidate, uuid, **promote_kwargs
+            )
+        except ErasedWriteRefusedError as refused:  # the erase began after the fetch above
+            return {"status": refused.code, "uuid": uuid}
         if not promoted:
             # Lost a race (already promoted/rejected) - treat as not found.
             return {"status": "not_found", "uuid": uuid}

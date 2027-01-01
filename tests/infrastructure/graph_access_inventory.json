@@ -651,7 +651,7 @@
     "query": 5
   },
   "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_lifecycle.py": {
-    "query": 4
+    "query": 5
   },
   "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py": {
     "query": 9

@@ -34,6 +34,7 @@ from menhir.mcp.tools.ingest.list_candidates import ListCandidatesTool
 from menhir.mcp.tools.ingest.review_candidate import ReviewCandidateTool
 from menhir.services.candidate_service import CandidateService
 from tests._erasure_fence_fakes import admit_copies
+from tests._erasure_fence_fakes import FenceAnswering
 
 _OPS = ("fetch_candidate", "promote_candidate", "reject_candidate", "approve_candidate")
 
@@ -55,6 +56,9 @@ class _RecordingNeo4j:
             return [{"fence_key": "default"}]
         self.calls.append((query, params or {}))
         return self.rows
+
+    def execute_write(self, work: Any, **_kwargs: Any) -> Any:
+        return work(FenceAnswering(self.execute))
 
 
 @pytest.mark.unit

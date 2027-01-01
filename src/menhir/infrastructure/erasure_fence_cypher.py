@@ -91,6 +91,20 @@ def row_erasure_gate_cypher(var: str, bindings: str, *, id_prop: str = "uuid") -
     )
 
 
+def row_marker_gate_cypher(var: str, bindings: str, *, id_prop: str) -> str:
+    """The marker half of :func:`row_erasure_gate_cypher`, for a node that stores no namespace.
+
+    Such a node would be read as belonging to the default silo, so the caller gates the node that
+    owns it for the running-erase half.
+    """
+    return (
+        f"OPTIONAL MATCH (_row_marker:{ERASURE_MARKER_LABEL})\n"
+        f"WHERE _row_marker.subject_uuid = {var}.{id_prop}\n"
+        f"WITH {bindings}, _row_marker WHERE _row_marker IS NULL\n"
+        f"WITH {bindings}\n"
+    )
+
+
 def fence_idle_cypher(fence_var: str = "_ef") -> str:
     """True when no erase holds the fence matched by :func:`fence_idle_match_cypher`."""
     return f"coalesce(size({fence_var}.erasing_ops), 0) = 0"

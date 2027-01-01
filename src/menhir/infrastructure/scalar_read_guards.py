@@ -150,3 +150,14 @@ def scalar_view_sources_check(variable: str) -> str:
                               THEN 1 END) AS withheld_view_sources
         }}
     """
+
+
+def scalar_view_erasure_gate(variable: str, bindings: str) -> str:
+    """Drop a View that an erase covers, or one of whose sources is withheld, from a list read."""
+    return f"""
+        {scalar_view_sources_check(variable)}
+        {scalar_erasure_lookups(variable)}
+        WITH {bindings}, _r6_marker, _r6_fence, withheld_view_sources
+        WHERE {SCALAR_ERASURE_CLEAR} AND withheld_view_sources = 0
+        WITH {bindings}
+        """

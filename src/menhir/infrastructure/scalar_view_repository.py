@@ -43,6 +43,7 @@ from menhir.infrastructure.scalar_read_guards import (
     scalar_erasure_lookups,
     scalar_row_visible,
     scalar_source_lookup,
+    scalar_view_erasure_gate,
     scalar_view_sources_check,
     scalar_view_visible,
 )
@@ -129,7 +130,8 @@ class ScalarViewRepositoryMixin:
 
         Direct getters remain authoritative inspection surfaces: an ineligible row is returned, not
         hidden. ``recall_eligible`` is an attached read-side decision for context callers; it is false
-        for OPERATOR, retired, unstamped, noncurrent, or provenance-invalid Views.
+        for OPERATOR, retired, unstamped, noncurrent, or provenance-invalid Views, and while an erase
+        covers the View or one of its sources.
         """
         kind = self.KINDS[kind_name]
         label = _label_for(view_class)
@@ -143,8 +145,10 @@ class ScalarViewRepositoryMixin:
         )
         rows = self._execute(
             f"MATCH (n:{label} {{view_kind:$kind}}) WHERE n.view_key=$k AND coalesce(n.view_current, true) "
-            f"{lookup} RETURN {kind.read_fields}, "
-            f"CASE WHEN {visibility} THEN true ELSE false END AS recall_eligible LIMIT 1",
+            f"{lookup} {scalar_view_sources_check('n')} {scalar_erasure_lookups('n')} "
+            f"RETURN {kind.read_fields}, "
+            f"CASE WHEN {visibility} AND {SCALAR_ERASURE_CLEAR} AND withheld_view_sources = 0 "
+            "THEN true ELSE false END AS recall_eligible LIMIT 1",
             {"k": key, "kind": kind_name},
         )
         if not rows:
@@ -748,6 +752,7 @@ class ScalarViewRepositoryMixin:
             MATCH (n:Entity {{view_kind:'scalar_history', view_subject_uuid:$u}})
             WHERE coalesce(n.view_current, true) AND {tenant_scope_cypher('n')}
             {self._view_visibility_filter}
+            {scalar_view_erasure_gate("n", "n")}
             RETURN DISTINCT n.uuid AS uuid, n.view_key AS view_key, n.ss_attribute AS attribute,
                    n.ss_scope AS scope, n.ss_kind AS value_kind, n.ss_unit AS unit,
                    n.group_id AS namespace, {memory_scope_projection_cypher('n')}
@@ -772,6 +777,7 @@ class ScalarViewRepositoryMixin:
               // Both persisted spellings of the default silo ('' and 'default') match.
               AND {tenant_scope_cypher('n')}
             {self._view_visibility_filter}
+            {scalar_view_erasure_gate("n", "n")}
             RETURN n.uuid AS uuid, n.view_subject AS subject,
                    n.view_subject_uuid AS subject_uuid,
                    n.ss_attribute AS attribute, n.ss_scope AS scope,

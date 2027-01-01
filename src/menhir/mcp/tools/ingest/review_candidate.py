@@ -84,7 +84,7 @@ async def _reject(
 
 
 def _approval_refusal(uuid: str, result: dict[str, Any]) -> McpToolRefusal | None:
-    """Map an unsupported, in-progress or failed approval onto its refusal."""
+    """Map an unsupported, in-progress, erase-covered or failed approval onto its refusal."""
     status = result.get("status")
     if status == "unsupported":
         reason = str(result.get("reason") or "structured candidate approval is unsupported here")
@@ -102,6 +102,16 @@ def _approval_refusal(uuid: str, result: dict[str, Any]) -> McpToolRefusal | Non
             else f"Candidate {uuid} is being approved by another caller; retry shortly."
         )
         return McpToolRefusal(detail, code="approval_in_progress")
+    if status == "erase_in_progress":
+        return McpToolRefusal(
+            f"Candidate {uuid} was not approved: an erase is running in its namespace; "
+            "try again when it has finished.",
+            code="erase_in_progress",
+        )
+    if status == "erased":
+        return McpToolRefusal(
+            f"Candidate {uuid} was not approved: it was erased or is being erased.", code="erased"
+        )
     if status == "failed":
         reason = str(result.get("reason") or "unknown error")
         return McpToolRefusal(

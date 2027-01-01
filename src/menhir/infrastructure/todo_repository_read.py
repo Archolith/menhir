@@ -10,14 +10,21 @@ from typing import Any
 from menhir.domain.namespace import DEFAULT_NAMESPACE, normalize_namespace
 from menhir.domain.todo_location import DEFAULT_TODO_NAMESPACE
 from menhir.infrastructure.todo_repository_core import (
-    _VALID_STATUSES, TODO_AGE_DAYS_CYPHER, TODO_STALE_AFTER_DAYS, _TODO_SUPERSESSION_EDGE,
+    _VALID_STATUSES, TODO_AGE_DAYS_CYPHER, TODO_STALE_AFTER_DAYS, TODO_WITHHELD_KEEP,
+    _TODO_SUPERSESSION_EDGE,
 )
 from menhir.infrastructure.departed_subjects import (
     KIND_NODE,
     departures_for_todo_rows,
     record_departures,
 )
-from menhir.infrastructure.erasure_fence_cypher import fence_key_cypher
+from menhir.infrastructure.erasure_fence_cypher import (
+    WITHHELD_REASON,
+    episode_erasure_lookup_cypher,
+    fence_key_cypher,
+    row_erasure_gate_cypher,
+)
+from menhir.infrastructure.withheld_memory import withhold_row
 
 class TodoReadMixin:
     """Todo closing, deletion, listing, and fetch."""
@@ -115,6 +122,7 @@ class TodoReadMixin:
             MATCH (n:Todo)
             WHERE n.status = $status
               AND ($namespaces IS NULL OR n.namespace IN $namespaces)
+            {row_erasure_gate_cypher("n", "n")}
             WITH n, {TODO_AGE_DAYS_CYPHER} AS age_days
             OPTIONAL MATCH (pred:Todo)-[:{_TODO_SUPERSESSION_EDGE}]->(n)
             WITH n, age_days, collect(pred.namespace) AS pred_namespaces
@@ -187,18 +195,21 @@ class TodoReadMixin:
             """
             MATCH (n:Todo {uuid: $uuid})
             WHERE $namespaces IS NULL OR n.namespace IN $namespaces
+            """ + episode_erasure_lookup_cypher("n") + """
+            WITH n, """ + WITHHELD_REASON + """ AS withheld
             OPTIONAL MATCH (n)-[:REFERENCES_FILE]->(f:Entity)
-            WITH n, collect(DISTINCT f {.uuid, .structure_path, .structure_project}) AS linked_files
+            WITH n, withheld, collect(DISTINCT f {.uuid, .structure_path, .structure_project}) AS linked_files
             OPTIONAL MATCH (n)-[:CREATED_FROM]->(ep:Episodic)
-            WITH n, linked_files, head(collect(DISTINCT ep.uuid)) AS episode_uuid,
+            WITH n, withheld, linked_files, head(collect(DISTINCT ep.uuid)) AS episode_uuid,
                  """ + TODO_AGE_DAYS_CYPHER + """ AS age_days
             OPTIONAL MATCH (n)-[:HAS_LOCATION]->(loc:TodoLocation)
-            WITH n, linked_files, episode_uuid, age_days, loc ORDER BY loc.ordinal ASC
-            WITH n, linked_files, episode_uuid, age_days,
+            WITH n, withheld, linked_files, episode_uuid, age_days, loc ORDER BY loc.ordinal ASC
+            WITH n, withheld, linked_files, episode_uuid, age_days,
                  collect(loc {.project, .path, .kind, .line_start, .line_end,
                               .symbol, .ordinal, .resolution_status,
                               .unresolved_reason}) AS locations
             RETURN
+                withheld     AS withheld,
                 n.uuid       AS uuid,
                 n.content    AS content,
                 n.code_ref   AS code_ref,
@@ -233,7 +244,7 @@ class TodoReadMixin:
         # above: that chain already collects locations and concerns, and a third
         # collect over an independent relationship multiplies the intermediate
         # rows before aggregation.
-        todo = dict(rows[0])
+        todo = withhold_row(rows[0], TODO_WITHHELD_KEEP)
         linked_files = sorted(
             todo.get("linked_files") or [],
             key=lambda item: (

@@ -27,6 +27,7 @@ from menhir.infrastructure.erasure_fence import (
     warn_if_on_event_loop,
     marker_absent_for_param_cypher,
 )
+from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 from menhir.infrastructure.episode_lifecycle_core import (
     RETRY_PARK_RECHECK_S,
     TRANSIENT_RETRY_CAP,
@@ -467,8 +468,9 @@ class EvidenceProjectionMixin:
         """
         safe_limit = max(1, min(limit, 200))
         return self._execute(
-            """
+            f"""
             MATCH (e:Episodic) WHERE e.processing_state = 'FAILED'
+            {row_erasure_gate_cypher("e", "e")}
             WITH coalesce(e.processing_error, '(no error recorded)') AS error,
                  count(*) AS count,
                  min(coalesce(e.processing_completed_at, e.created_at)) AS oldest

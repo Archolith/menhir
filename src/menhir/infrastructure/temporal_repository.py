@@ -24,6 +24,7 @@ from menhir.domain.namespace import (
 from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.erase_refusal import refusing_erased_writes
 from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
+from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.infrastructure.publish_fence import (
     NEW_TEXT,
@@ -304,7 +305,8 @@ class TemporalRepository:
               AND n.status = 'open'
               AND n.target_date IS NOT NULL
               AND {date_predicate}
-{scope}            RETURN
+{scope}            {row_erasure_gate_cypher("n", "n")}
+            RETURN
                 n.uuid        AS uuid,
                 n.name        AS name,
                 n.content     AS content,
