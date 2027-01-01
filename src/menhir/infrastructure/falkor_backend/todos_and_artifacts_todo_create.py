@@ -15,6 +15,7 @@ from menhir.domain.namespace import (
     tenant_scope_cypher,
     tenant_scope_params,
 )
+from menhir.domain.reminder_date import normalize_due_date
 from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.domain.todo_location import code_ref_file_predicate, parse_code_ref
 from menhir.infrastructure.erase_refusal import refusing_erased_writes
@@ -146,6 +147,7 @@ class FalkorTodoCreateMixin:
         source = str(ensure_scrubbed(source) or "claude-code")
         if not clean:
             raise ValueError("Todo content must be non-empty")
+        due_date = normalize_due_date(due_date)
         prio = priority if priority in _VALID_PRIORITIES else "normal"
         ns = normalize_namespace(namespace)
         uid = str(uuid4())

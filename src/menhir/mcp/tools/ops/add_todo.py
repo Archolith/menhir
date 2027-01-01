@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from menhir.domain.erased_write import ErasedWriteRefusedError
+from menhir.domain.reminder_date import normalize_due_date
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseTextTool
 from menhir.mcp.tools.ingest.add_memory import erase_write_refusal
@@ -22,6 +23,17 @@ def _provenance_lines(todo: dict[str, Any]) -> list[str]:
     if todo.get("episode_linked", True):
         return [f"  → provenance: episode {episode_uuid}"]
     return [f"  → provenance not linked: no episode {episode_uuid} in this todo's namespace"]
+
+
+def _checked_due_date(due_date: str | None) -> str | None:
+    """Refuse a due date that names no day: one "next friday" failed every client's reminders (#1979)."""
+    try:
+        return normalize_due_date(due_date)
+    except ValueError as exc:
+        raise McpToolRefusal(
+            f"Cannot add todo: {exc}. Nothing was stored.",
+            hint="Pass the day alone, like 2027-01-05, or omit due_date for a todo with no reminder.",
+        ) from exc
 
 
 async def add_todo(
@@ -90,6 +102,7 @@ class AddTodoTool(BaseTextTool):
             )
         if not text.strip():
             raise McpToolRefusal("Cannot add todo: the text is empty.")
+        due_date = _checked_due_date(due_date)
         backend = self.get_backend()
         try:
             todo = await backend.create_todo(

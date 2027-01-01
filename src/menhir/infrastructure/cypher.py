@@ -27,6 +27,8 @@ __all__ = [
     "non_derived_view_cypher",
     "memory_timestamp_cypher",
     "memory_recency_cypher",
+    "target_day_cypher",
+    "target_date_passed_cypher",
 ]
 
 
@@ -76,6 +78,44 @@ def memory_recency_cypher(variable: str = "n", *, native: bool) -> str:
     return (
         f"coalesce({memory_timestamp_cypher(variable + '.last_accessed')}, "
         f"{memory_timestamp_cypher(variable + '.created_at')})"
+    )
+
+
+def target_day_cypher(variable: str = "n") -> str:
+    """The day of a stored ``target_date`` as ``YYYY-MM-DD`` text, or null when it names no day.
+
+    Writers refuse anything else, but a to-do's ``due_date`` used to be stored unchecked (#1979),
+    so a reader can still meet "next friday", an ISO datetime or "20270105". Neo4j's ``date()``
+    raises on text it cannot parse and fails the whole query, for every namespace. This never
+    raises, and the same text runs on both engines. The days it returns sort as dates do. A
+    well-formed but impossible day ("2027-02-30") is kept, because it still sorts where it was meant.
+    """
+    raw = f"toStringOrNull({variable}.target_date)"
+    day = "_target_day"
+    return (
+        f"head([{day} IN [CASE WHEN size({raw}) = 8 "
+        f"THEN left({raw}, 4) + '-' + substring({raw}, 4, 2) + '-' + substring({raw}, 6, 2) "
+        f"ELSE left({raw}, 10) END] | CASE WHEN size({day}) = 10 "
+        f"AND substring({day}, 4, 1) = '-' AND substring({day}, 7, 1) = '-' "
+        # Digits are checked one by one: toInteger(' 9') may be 9, and a space sorts below "0".
+        f"AND all(_target_at IN [0, 1, 2, 3, 5, 6, 8, 9] WHERE substring({day}, _target_at, 1) >= '0' "
+        f"AND substring({day}, _target_at, 1) <= '9') AND left({day}, 4) >= '0001' "
+        f"AND substring({day}, 5, 2) >= '01' AND substring({day}, 5, 2) <= '12' "
+        f"AND substring({day}, 8, 2) >= '01' AND substring({day}, 8, 2) <= '31' "
+        f"THEN {day} ELSE null END])"
+    )
+
+
+def target_date_passed_cypher(variable: str = "n", *, today: str = "toString(date())") -> str:
+    """Whether the target day is over, in UTC. False when there is none.
+
+    A stored text that names no day is over only once the reminder is completed: an open one must
+    not be deleted on a guess, and a closed one must not outlive every other closed reminder.
+    ``today`` is a Cypher expression for the current day as text; FalkorDB callers bind ``$today``.
+    """
+    return (
+        f"coalesce({target_day_cypher(variable)} < {today}, "
+        f"{variable}.target_date IS NOT NULL AND coalesce({variable}.status, '') = 'completed')"
     )
 
 
@@ -441,7 +481,7 @@ ENTITY_METADATA_FIELDS = (
     "coalesce(toInteger(n.rehydration_count), 0) AS rehydration_count",
     "n.conflict_group_id AS conflict_group_id",
     "n.conflict_status AS conflict_status",
-    "CASE WHEN n.target_date IS NOT NULL AND date(n.target_date) < date() THEN true ELSE false END AS target_date_passed",
+    f"{target_date_passed_cypher('n')} AS target_date_passed",
     f"{effective_memory_namespace_cypher('n')} AS namespace",
     # View(kind) supersession: view_current is false only on superseded View versions; unset on
     # every normal memory. Recall uses it to keep stale Views from competing with current state.
