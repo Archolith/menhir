@@ -353,6 +353,49 @@ def test_same_texts_with_different_uuids_and_reversed_insertion_order(
         assert neo4j_texts
 
 
+def test_code_index_rows_take_no_places_from_memories(
+    stores: tuple[Any, Any], ns: str
+) -> None:
+    """Better-matching file, symbol and legacy project-scan rows never fill a small limit."""
+    for store in stores:
+        _entity(
+            store,
+            uuid=f"memory-{ns}",
+            name="ledger export",
+            summary="the quarterly export of the ledger was moved to Friday evenings",
+            group_id=ns,
+            tag=ns,
+        )
+        for role in ("file", "symbol", "legacy"):
+            for index in range(4):
+                _entity(
+                    store,
+                    uuid=f"{role}-{index}-{ns}",
+                    name="ledger",
+                    summary="ledger",
+                    group_id=ns,
+                    tag=ns,
+                )
+            store.execute(
+                "MATCH (n:Entity) WHERE n.test_tag = $tag AND n.uuid STARTS WITH $prefix "
+                + (
+                    "SET n.source = 'project-scan', n.content = 'File: src/ledger.py'"
+                    if role == "legacy"
+                    else "SET n.structure_role = $role"
+                ),
+                params={"tag": ns, "prefix": f"{role}-", "role": role},
+            )
+    _native_instants(stores[0], ns)
+    results = _assert_same_uuids(
+        _run(
+            stores,
+            _spec("node", "ledger", group_ids=[ns], limit=3),
+            _spec("node", "ledger", group_ids=[ns]),
+        )
+    )
+    assert results == [[f"memory-{ns}"], [f"memory-{ns}"]]
+
+
 def test_unrelated_namespace_records_added_to_one_database_only(
     stores: tuple[Any, Any], ns: str
 ) -> None:

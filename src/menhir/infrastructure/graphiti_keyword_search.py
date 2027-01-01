@@ -17,6 +17,8 @@ B. the rows for the ranked uuids, over the same match and filters, so a uuid who
    scope between the two reads is dropped rather than returned.
 
 Everything a search returns is scoped. Only the row count and the statistics pages read unscoped.
+The entity lane also leaves out code-index rows (``non_structural_memory_cypher``), which are
+``:Entity`` too; the statistics still count them, as Neo4j's own index does.
 
 Only the string type test differs by provider: ``cypher_dialect.is_string_not_null`` guards
 ``toLower`` so that a stored list or number reads as an empty field instead of failing the query.
@@ -58,6 +60,7 @@ from graphiti_core.search.search_filters import (
 )
 from menhir.domain import keyword_ranking
 from menhir.domain.namespace import TenancyScheme, tenant_scope_cypher
+from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.infrastructure.cypher_dialect import CypherDialect
 from menhir.infrastructure.keyword_statistics import (
     KeywordStatistics,
@@ -127,8 +130,9 @@ class _Lane:
     filters: Callable[[SearchFilters | None, GraphProvider], tuple[list[str], dict[str, object]]]
     return_clause: Callable[[GraphProvider], str]
     hydrate: Callable[[Mapping[str, object], GraphProvider], KeywordItem]
-    #: What is bound, and required, after the indexed conditions and before the filter's.
+    #: What is bound after the indexed conditions, if anything.
     bind: str = ""
+    #: What every row must meet, after the indexed conditions and the bind, before the filter's.
     required: tuple[str, ...] = ()
     #: Whether a query's stop words also select rows (Neo4j's index does for entities).
     match_stop_words: bool = False
@@ -186,6 +190,8 @@ ENTITY_LANE = _Lane(
     filters=_entity_filters,
     return_clause=get_entity_node_return_query,
     hydrate=_hydrate_entity,
+    # Recall refuses code-index rows after the cut, so here they would only use up places.
+    required=(non_structural_memory_cypher("n"),),
     match_stop_words=True,
 )
 
@@ -241,9 +247,10 @@ class _Scope:
         """The lane's match, narrowed by the scope and by further ``indexed`` conditions."""
         lane = self.lane
         first = [*self.indexed, *indexed]
+        rest = [*lane.required, *self.filters]
         if not lane.bind:
-            return f"{lane.match}{_where([*first, *self.filters])}"
-        return f"{lane.match}{_where(first)}{lane.bind}{_where([*lane.required, *self.filters])}"
+            return f"{lane.match}{_where([*first, *rest])}"
+        return f"{lane.match}{_where(first)}{lane.bind}{_where(rest)}"
 
 
 def _scope(
