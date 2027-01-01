@@ -42,6 +42,7 @@
     "src/menhir/services/name_embedding.py#embed_entity_name"
   ],
   "tests": [
+    "tests/test_erase_approved_suggestion_online.py",
     "tests/test_candidate_repository.py",
     "tests/test_candidate_service.py",
     "tests/test_candidate_review_431.py",
