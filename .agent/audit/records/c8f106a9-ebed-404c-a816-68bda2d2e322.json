@@ -1,0 +1,401 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "d92f1d384384a6bf6859ccb91c111b4ba587caad",
+        "path": ".agent/adr/0028-one-write-admission-for-erased-sources.md"
+      },
+      {
+        "blob": "c7de24b98e22e3c897d55f506d4007b1678ea070",
+        "path": "docs/agent-usage.md"
+      },
+      {
+        "blob": "e128b26abe53e88f229f473ac199c3ec67600ace",
+        "path": "src/menhir/api/routes_recall.py"
+      },
+      {
+        "blob": "47f6ad59ac09e16237e79e225370904c855b3d4a",
+        "path": "src/menhir/api/routes_support_recall.py"
+      },
+      {
+        "blob": "83e343bc6302a1da553323c24a85fc4161eb27ea",
+        "path": "src/menhir/config/feature_flags.py"
+      },
+      {
+        "blob": "96ebf26ebab691616420f418cc31c0cf100f1c0b",
+        "path": "src/menhir/config/settings_model.py"
+      },
+      {
+        "blob": "7922117a1a5a25d68ddeedee084c95c0a3b84bc1",
+        "path": "src/menhir/config/settings_model_env.py"
+      },
+      {
+        "blob": "44ebcbac654d0b99a07664fcc2b7cd0aeb8f6b44",
+        "path": "src/menhir/core/backend_client_ops_recall.py"
+      },
+      {
+        "blob": "abad2ad28d73048576653095b0db9348c647dbb1",
+        "path": "src/menhir/core/backend_runtime_data_ops_recall.py"
+      },
+      {
+        "blob": "ce6a8ab70e4fe06678a2611e610cbc63806bb6a8",
+        "path": "src/menhir/domain/count_anchor_hint.py"
+      },
+      {
+        "blob": "64c10295d9d108d8735314ebe1790cc9ae7c30a6",
+        "path": "src/menhir/domain/episode_nodes.py"
+      },
+      {
+        "blob": "c36158284ff91ac08e85b45d00a8e7a8d240a323",
+        "path": "src/menhir/domain/namespace.py"
+      },
+      {
+        "blob": "5a785cd9a24584af440da59642b406ce705eadf8",
+        "path": "src/menhir/domain/query_privacy.py"
+      },
+      {
+        "blob": "0f8357bb1d516975225aed90aac48f86e54d51da",
+        "path": "src/menhir/domain/recall.py"
+      },
+      {
+        "blob": "3e40bd897bacca0b74995a220ecd7b3e9983bd9f",
+        "path": "src/menhir/domain/recall_visibility.py"
+      },
+      {
+        "blob": "3fe1f650bbc78058a5906eda49a9019e7a0a111f",
+        "path": "src/menhir/domain/retrieval_tuning.py"
+      },
+      {
+        "blob": "99eaeb27c5651726053f66c82cc97aec52a0d14f",
+        "path": "src/menhir/domain/source_memory_spread.py"
+      },
+      {
+        "blob": "80d5f92a212dfcf8a44df136f403fcd3143b3869",
+        "path": "src/menhir/domain/structural_memory.py"
+      },
+      {
+        "blob": "ca8b05ff461074609078efaa5d3c97ad2563926f",
+        "path": "src/menhir/domain/temporal.py"
+      },
+      {
+        "blob": "1873eda222d097d6021ed6b97aacb22d45eb97a7",
+        "path": "src/menhir/infrastructure/base/graph_reads.py"
+      },
+      {
+        "blob": "43667c2a1fb2292fbffb2184ff399d58559c9ebe",
+        "path": "src/menhir/infrastructure/cypher.py"
+      },
+      {
+        "blob": "9c9c64bb0050311133813a56a9b711dbcfa304cb",
+        "path": "src/menhir/infrastructure/cypher_dialect.py"
+      },
+      {
+        "blob": "12749de5d29c138eabdef5f3a6fcea9b2742c7f3",
+        "path": "src/menhir/infrastructure/episode_lifecycle_pending.py"
+      },
+      {
+        "blob": "2222812f2f610c8a017b3dc774dba27b2539bf7d",
+        "path": "src/menhir/infrastructure/erasure_fence_cypher.py"
+      },
+      {
+        "blob": "2940ebf03812d0bfe652f121f7eaed6990dadda5",
+        "path": "src/menhir/infrastructure/falkor_backend/memory_reads.py"
+      },
+      {
+        "blob": "4cc1833120dc90dcc7f3e56116ee707fb1e0a34f",
+        "path": "src/menhir/infrastructure/falkor_backend/queries.py"
+      },
+      {
+        "blob": "98db464d89911661ef064fdc9be4d488616851bc",
+        "path": "src/menhir/infrastructure/graph_backend.py"
+      },
+      {
+        "blob": "78e351c791a24649be2182ea3fdeb46c34bdfe9d",
+        "path": "src/menhir/infrastructure/memory_queries_candidate.py"
+      },
+      {
+        "blob": "5459845c4e65054e3c81e9aa05b0539a35012289",
+        "path": "src/menhir/infrastructure/memory_queries_core.py"
+      },
+      {
+        "blob": "5d6f3939ed1fe06f1f03d6baef0202b448225436",
+        "path": "src/menhir/infrastructure/memory_queries_episode_search.py"
+      },
+      {
+        "blob": "04e9b3e0bacd8b449c382ea29638ef2a561c1271",
+        "path": "src/menhir/infrastructure/memory_queries_timeline.py"
+      },
+      {
+        "blob": "ff4abec175c8245aad37fd305216fd05255f7761",
+        "path": "src/menhir/infrastructure/neo4j_backend/memory_reads.py"
+      },
+      {
+        "blob": "8d8cc41809b6e01345fa0b3fe3ef2c7b7c853107",
+        "path": "src/menhir/infrastructure/vector_indexes.py"
+      },
+      {
+        "blob": "745a56e0208c94008a72cffb1c83cbcb278e7fcd",
+        "path": "src/menhir/mcp/formatters_memory.py"
+      },
+      {
+        "blob": "b15787dfb81791b9150c341e2aa7fa805c4c997d",
+        "path": "src/menhir/mcp/tools/recall/recall_memories.py"
+      },
+      {
+        "blob": "57f5c074ce64be416bff5494c41de9e29cc18465",
+        "path": "src/menhir/services/context_builder.py"
+      },
+      {
+        "blob": "65d75fed93bbcaa60ca82b6faa8b8d6a0f8ccd07",
+        "path": "src/menhir/services/embedding_identity.py"
+      },
+      {
+        "blob": "68e69391788a829db6101826427753ca4251463c",
+        "path": "src/menhir/services/recall_pipeline_core.py"
+      },
+      {
+        "blob": "2f80abe6440dbb27dd5ab697172d8cff3f2ce379",
+        "path": "src/menhir/services/recall_pipeline_history.py"
+      },
+      {
+        "blob": "3be82c0841b879cf3bca17ce2a96866d776a1800",
+        "path": "src/menhir/services/recall_pipeline_notes.py"
+      },
+      {
+        "blob": "ebce86aa47e4b705c754d6fa4fd362aa44c01715",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "b74336fa5372e9303514327c732193b8bbe545b2",
+        "path": "src/menhir/services/recall_pipeline_sources.py"
+      },
+      {
+        "blob": "52e89d6e674b7a0422fe286c5585791993958a39",
+        "path": "src/menhir/services/timeline_service.py"
+      },
+      {
+        "blob": "a9d00e0442dbba0c8de1c3e6d72e971608220360",
+        "path": "tests/test_recall_memories_compact_bounds.py"
+      },
+      {
+        "blob": "42b99852ef398fa2b3f0f5e33feb64f36fcf6474",
+        "path": "tests/test_recall_memories_tool.py"
+      },
+      {
+        "blob": "527fc8ab41ab25030f12c20ff411cf79fc89f5ce",
+        "path": "tests/test_s3_r2_defensive_reads.py"
+      },
+      {
+        "blob": "a193e120ffa2a78365db9a216b8dfdd2f416a08c",
+        "path": "tests/test_session_neighbors_erase_fence.py"
+      },
+      {
+        "blob": "ceb4d4df75bd6b6d6c50279d4ecce39b9ab0b431",
+        "path": "tests/test_source_memory_controls_171.py"
+      },
+      {
+        "blob": "be769ffe803cbcf51eaa5e6407ad1b67bc73b21a",
+        "path": "tests/test_source_memory_lane.py"
+      },
+      {
+        "blob": "1cd92f909aac48e5ea1f2c148922f765fbdc9894",
+        "path": "tests/test_source_memory_latency_171.py"
+      },
+      {
+        "blob": "6a817fe197337d61575db29d5cd83d1ccaeea2ef",
+        "path": "tests/test_source_memory_rank_p7.py"
+      },
+      {
+        "blob": "fd4c370b5f07453f741e46220fc925a040f01a44",
+        "path": "tests/test_source_memory_session_window.py"
+      },
+      {
+        "blob": "5d3fc0ef458264a574ac9639c427920b844ba615",
+        "path": "tests/test_source_memory_source_filter.py"
+      },
+      {
+        "blob": "d79d1e759a1c320ff1e065c306ec058cd2464eeb",
+        "path": "tests/test_source_memory_spread.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/memory_queries.py",
+      "src/menhir/mcp/tools/recall/__init__.py",
+      "src/menhir/services/recall_pipeline.py",
+      "src/menhir/services/recall_pipeline_history.py",
+      "src/menhir/services/recall_pipeline_run.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_recall_memories_compact_bounds.py tests/test_recall_memories_tool.py tests/test_source_memory_controls_171.py tests/test_source_memory_lane.py tests/test_source_memory_latency_171.py tests/test_source_memory_rank_p7.py tests/test_source_memory_session_window.py tests/test_source_memory_source_filter.py tests/test_source_memory_spread.py [137 passed, 28 skipped]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "8e2194b1efd8cb4c5f9a399ef09211202892757a668e305dd8dc16a6c400be8c"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A08",
+      "finding_id": "b34d20f0-651f-4202-9123-9a2b8db803e8/F05",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "get_session_episode_neighbors filters n.processing_state <> 'FAILED', contradicting search_episode_embeddings (#662) and its own docstring (memory_queries_episode_search.py:414,424, falkor_backend/queries.py:269)."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "ab16ddd3-5d70-4d24-8a6d-50bf340f2f7f/F01",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Session neighbours are ordered by load time, not by when they were said. The neighbour read orders by created_at first, the search and display by reference_time first (src/menhir/infrastructure/memory_queries_episode_search.py). For history loaded out of order, the 'adjacent' turn is the wrong one."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "ab16ddd3-5d70-4d24-8a6d-50bf340f2f7f/F02",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The FalkorDB mixed-dimension fallback does not round scores. _cosine_similarity_py (src/menhir/infrastructure/memory_queries_episode_search.py) returns an unrounded value, while both engines round to 6 decimals so that near-ties fall to the newer row. The fact search fallback (src/menhir/infrastructure/memory_queries_candidate.py) uses the same helper and is the reachable case. A near-tie can swap, or change at the limit."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "ab16ddd3-5d70-4d24-8a6d-50bf340f2f7f/F04",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. No test takes the neighbour flag through REST or MCP. is_session_neighbor is tested only in the lane builder and the compact helper."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-recheck-adjacency-after-time-fence-2027-01-01.md",
+  "method_version": 1,
+  "prior_review_uuid": "7d3ce97e-c0b7-452e-b806-b72e3781a2a6",
+  "repository": "Archolith/menhir",
+  "review_uuid": "c8f106a9-ebed-404c-a816-68bda2d2e322",
+  "reviewed_at": "2027-01-01T16:10:54Z",
+  "reviewed_commit": "c995f2a4149b8d44535b9ba27748f1acccc7253c",
+  "reviewer": "Claude Code (orchestrator)",
+  "schema": 1,
+  "scope_notes": "Recheck of 7d3ce97e-c0b7-452e-b806-b72e3781a2a6 after recall's adjacency read moved below the time fence (#2036), not a second full review. The diff since 12b66b0de in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "7d3ce97e-c0b7-452e-b806-b72e3781a2a6",
+  "unit": "S3.1.4",
+  "unknowns": [
+    "Nothing was run on a live Neo4j or FalkorDB for this review; the mixed-dimension fallback was not reached on a real FalkorDB.",
+    "query_privacy.py, structural_memory.py, embedding_identity.py and memory_queries_core.py (watched) were not opened.",
+    "Latency and answer quality were not measured."
+  ],
+  "unwired_code": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F02, b34d20f0/F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "F03 fixed by #2020.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}

@@ -1,0 +1,265 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "9c48a69fdca84c0318bb06e87eceacb448fecc68",
+        "path": "src/menhir/domain/oracle_combiner.py"
+      },
+      {
+        "blob": "ce90ea4059ff1bec89292aad9c6e44e635a85712",
+        "path": "src/menhir/domain/oracles.py"
+      },
+      {
+        "blob": "3fe1f650bbc78058a5906eda49a9019e7a0a111f",
+        "path": "src/menhir/domain/retrieval_tuning.py"
+      },
+      {
+        "blob": "b8c322fc8fcc4f4963d3c4847f89cac4df56e236",
+        "path": "src/menhir/domain/temporal_lens.py"
+      },
+      {
+        "blob": "9cb22787529a54cfed51e0794edf18e7e13ab19b",
+        "path": "src/menhir/domain/warden.py"
+      },
+      {
+        "blob": "6bfe48ad93bdf0f8584308b5b1c09291354082d5",
+        "path": "src/menhir/services/assertion_pipeline.py"
+      },
+      {
+        "blob": "ebce86aa47e4b705c754d6fa4fd362aa44c01715",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "bc239013f7382fe8c4235274267c80498788495e",
+        "path": "src/menhir/services/recall_support.py"
+      },
+      {
+        "blob": "96f4843d09b7f90131d7114d2a01582def332d25",
+        "path": "src/menhir/services/recall_support_adjacency.py"
+      },
+      {
+        "blob": "73539cfa490b14625b95d1690a2313ced7ab7cac",
+        "path": "src/menhir/services/recall_support_frontier.py"
+      },
+      {
+        "blob": "b6c9c6011482f616d3c3b06fe09b07dbbaefdec0",
+        "path": "src/menhir/services/rerank_oracle.py"
+      },
+      {
+        "blob": "4f9e1a94bc3e698c5b115aa67a3432a17665eea4",
+        "path": "tests/domain/test_cf59_temporal_lens_vocabulary.py"
+      },
+      {
+        "blob": "94872c49782750098bdf6520c16dd8560eb646a4",
+        "path": "tests/test_oracle_combiner.py"
+      },
+      {
+        "blob": "64f99475f7e2cec967b79b9cc59a148f2b8d7879",
+        "path": "tests/test_recall_ranking_strategies.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/services/recall_support_adjacency.py",
+      "src/menhir/services/recall_support_frontier.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/domain/test_cf59_temporal_lens_vocabulary.py tests/test_oracle_combiner.py tests/test_recall_ranking_strategies.py [69 passed]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "617317bd4de07dc36e03a6eac98a0a0df0e33aacd0715e8ba93c01842648651b"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A05",
+      "finding_id": "0d5e59a8-986d-4106-9f17-aed968b8c2a6/F01",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. One non-finite score drops the ranking for the whole recall. A huge finite rerank logit times a role weight can overflow. rank() then raises, and recall falls back to the input order with no oracle ranking and no warden gate for any candidate. A real reranker's scores are small, so it needs a faulty provider. A test pins the raise."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "0d5e59a8-986d-4106-9f17-aed968b8c2a6/F02",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Penalty and scope values have no exact test. No test checks the number for scope support, for a relevance, scope or currentness contradiction, or for the conflict branch, so a changed constant could pass."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "0d5e59a8-986d-4106-9f17-aed968b8c2a6/F03",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The packet's uncertainty is never read. The combiner computes uncertainty from missing evidence, but its only reader is OraclePacket.to_dict, which nothing calls."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "0d5e59a8-986d-4106-9f17-aed968b8c2a6/F04",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The family cap depends on result order. The cap is shared by all roles and applied in result order, so which role loses depends on order. Reaching it takes about 14 results from one family for one candidate; the default oracles give one each."
+    },
+    {
+      "audit": "A13",
+      "finding_id": "0d5e59a8-986d-4106-9f17-aed968b8c2a6/F05",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A comment says the conflict branch is pending on three old issues. The comment in _combine_one names #566, #579 and #659. No default oracle emits a CONFLICT result, so the branch runs only for test or extension oracles."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "0d5e59a8-986d-4106-9f17-aed968b8c2a6/F06",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The 'inapplicable evidence' line does not say why. It names the oracle but not the target or polarity that was refused."
+    },
+    {
+      "audit": "A12",
+      "finding_id": "0d5e59a8-986d-4106-9f17-aed968b8c2a6/F07",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. SAFETY has no route and role keys mix two styles. A SAFETY result is only reported as inapplicable (#1288). Role keys are plain strings except for rerank, which uses the Role enum."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-recheck-adjacency-after-time-fence-2027-01-01.md",
+  "method_version": 1,
+  "prior_review_uuid": "cdb758b7-8134-4e1f-a6a2-0e5080fa9679",
+  "repository": "Archolith/menhir",
+  "review_uuid": "110dbe9d-0e0f-449d-bbd3-8631bc8d4375",
+  "reviewed_at": "2027-01-01T16:11:21Z",
+  "reviewed_commit": "c995f2a4149b8d44535b9ba27748f1acccc7253c",
+  "reviewer": "Claude Code (orchestrator)",
+  "schema": 1,
+  "scope_notes": "Recheck of cdb758b7-8134-4e1f-a6a2-0e5080fa9679 after recall's adjacency read moved below the time fence (#2036), not a second full review. The diff since 12b66b0de in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "cdb758b7-8134-4e1f-a6a2-0e5080fa9679",
+  "unit": "S3.3.5",
+  "unknowns": [
+    "The numeric range of the real reranker's logits was not measured."
+  ],
+  "unwired_code": [
+    {
+      "disposition": "remove",
+      "evidence": "rank() sums the terms itself; only tests/test_oracle_combiner.py, tests/test_recall_ranking_strategies.py and tests/domain/test_cf59_temporal_lens_vocabulary.py call this wrapper.",
+      "reachability": "TEST_ONLY",
+      "reason": "The tests can sum _ranking_terms, which is what recall uses.",
+      "symbol": "src/menhir/domain/oracle_combiner.py#LogSpaceOracleCombiner._ranking_score"
+    }
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F03, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}
