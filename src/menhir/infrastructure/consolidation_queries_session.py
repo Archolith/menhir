@@ -113,17 +113,23 @@ class SessionMixin:
 
         if not node_uuids:
             return []
-        query = (Cypher()
-            .match("(n:Entity)")
-            .where("n.uuid IN $uuids", "n.scope = 'SESSION'",
-                   f"NOT {memory_removed_cypher('n')}",
-                   lifecycle_mutation_protection_cypher("n"))
-            .set(("n.scope = 'PERSISTENT'",
-                  "n.freshness = 'ACTIVE'",
-                  "n.promoted_at = datetime()",
-                  "n.ttl_expires = null"))
-            .return_raw("collect(n.uuid) AS promoted_uuids")
-            .build())
+        # Lock, then decide: the MATCH reads without a lock and Neo4j does not re-check a WHERE
+        # after a write waits for one, so a resolve committing meanwhile would be undone (#1975).
+        query = f"""
+            MATCH (n:Entity)
+            WHERE n.uuid IN $uuids AND n.scope = 'SESSION'
+            SET n._promote_lock = true
+            REMOVE n._promote_lock
+            WITH n
+            WHERE n.scope = 'SESSION'
+              AND NOT {memory_removed_cypher("n")}
+              AND {lifecycle_mutation_protection_cypher("n")}
+            SET n.scope = 'PERSISTENT',
+                n.freshness = 'ACTIVE',
+                n.promoted_at = datetime(),
+                n.ttl_expires = null
+            RETURN collect(n.uuid) AS promoted_uuids
+            """
         rows = self.neo4j.execute(query, params={"uuids": node_uuids})
         return [str(u) for u in (rows[0].get("promoted_uuids") or [])] if rows else []
 

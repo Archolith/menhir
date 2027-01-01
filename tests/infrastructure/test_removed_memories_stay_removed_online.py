@@ -9,6 +9,7 @@ the live memory from recall, and the suggested resolution then removed it too.
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any
@@ -143,6 +144,34 @@ def test_a_memory_removed_after_the_fetch_is_not_promoted(case: _Case) -> None:
 
     assert case.adapter.promote_to_persistent(fetched) == [kept]
     assert case.nodes()[removed]["freshness"] == "GONE"
+
+
+def test_a_promotion_waiting_on_a_resolve_does_not_undo_it(test_neo4j_repo: Any) -> None:
+    """#1975, Neo4j only: a WHERE is not checked again after the write waited for the node lock."""
+    case = _Case(test_neo4j_repo)
+    removed = case.seed_session("removed")
+    promoted: list[list[str]] = []
+    worker = threading.Thread(
+        target=lambda: promoted.append(case.adapter.promote_to_persistent([removed]))
+    )
+    try:
+        with test_neo4j_repo._get_driver().session(database=test_neo4j_repo.database) as session:
+            tx = session.begin_transaction()
+            tx.run("MATCH (n:Entity {uuid: $u}) SET n.freshness = 'GONE'", u=removed).consume()
+            worker.start()
+            worker.join(timeout=1.0)
+            waited = worker.is_alive()
+            tx.commit()
+        worker.join(timeout=30)
+
+        assert waited, "the promotion did not wait for the node lock"
+        assert promoted == [[]]
+        node = case.nodes()[removed]
+        assert (node["scope"], node["freshness"]) == ("SESSION", "GONE")
+    finally:
+        test_neo4j_repo.execute(
+            "MATCH (n:Entity {namespace: $ns}) DETACH DELETE n", params={"ns": case.ns}
+        )
 
 
 @pytest.mark.parametrize("removed_first", [True, False])
