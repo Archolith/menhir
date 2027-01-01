@@ -512,7 +512,8 @@ The system has a working ingestion pipeline:
      and the fork's `search` refuses `group_ids=None`, so unscoped reads use Menhir's own
      `_unscoped_search` lane (`graphiti_client_search.py`) over every group
    - Optional `file_context` resolves a structural file neighborhood and injects anchored semantic candidates into recall even when vector similarity alone would have missed them
-   - Fetches candidate metadata and adjacency via `MemoryGraphAdapter` Cypher queries
+   - Fetches candidate metadata via `MemoryGraphAdapter` Cypher queries; adjacency is read after the time
+     fence, over the candidates it kept
    - Filters out SESSION-scoped (by default) and GONE-freshness nodes
    - Phase 2: `ScoringService.score_candidates()` applies pure relevance formula:
      `relevance = similarity + α×adjacency + β×recency + γ×prominence`
