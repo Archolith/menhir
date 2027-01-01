@@ -324,7 +324,7 @@ def test_list_in_window_unscoped_has_no_namespace_predicate() -> None:
     repo.list_in_window(window_days=30)
 
     # The erase gate names the row's own silo to find its fence; it is not a scope predicate.
-    gate = row_erasure_gate_cypher("n", "n")
+    gate = row_erasure_gate_cypher("n", "n, target_day")
     assert gate in neo4j.calls[0]["query"]
     query = neo4j.calls[0]["query"].replace(gate, "")
     params = neo4j.calls[0]["params"]
