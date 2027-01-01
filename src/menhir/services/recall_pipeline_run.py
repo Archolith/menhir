@@ -487,7 +487,7 @@ async def _run_recall(
     _t_phases["vector_search"] = int((perf_counter() - _t) * 1000)
 
     # menhir #171: start the source-memory lane now so its episode search overlaps the
-    # metadata and adjacency phases instead of adding to them. Its query embedding is a cache
+    # metadata phase instead of adding to it. Its query embedding is a cache
     # hit (Graphiti's vector search just embedded the same text). Awaited below where it was
     # awaited before, so results, notes and return paths are unchanged. The helper never raises
     # and is read-only. If recall raises before awaiting it, ``run_recall`` cancels it.

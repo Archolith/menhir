@@ -14,7 +14,8 @@ from tests.test_scalar_history_recall import _build_svc, _setup_search_and_metad
 pytestmark = [pytest.mark.unit, pytest.mark.asyncio]
 
 QUERY = "what was the deploy port as of 2026-01-15"
-LATER = "2026-06-01T00:00:00Z"
+BELIEF_QUERY = "what did we believe about the deploy port as of 2026-01-15"
+EARLIER, LATER = "2025-06-01T00:00:00Z", "2026-06-01T00:00:00Z"
 NOTE = "Graph adjacency unavailable"
 
 
@@ -50,8 +51,8 @@ def _provenance(uuid: str, valid_at: str) -> dict[str, Any]:
     }
 
 
-async def _bonuses(client: Any, adapter: Any, **recall_args: Any) -> dict[str, float]:
-    result = await _build_svc(client, adapter).recall(QUERY, preset=QueryPreset.KNOWLEDGE, **recall_args)
+async def _bonuses(client: Any, adapter: Any, query: str = QUERY, **recall_args: Any) -> dict[str, float]:
+    result = await _build_svc(client, adapter).recall(query, preset=QueryPreset.KNOWLEDGE, **recall_args)
     return {row.uuid: row.breakdown.adjacency_bonus for row in result.results}
 
 
@@ -77,6 +78,20 @@ async def test_removed_neighbour_adds_no_weight_and_does_not_set_the_maximum(
     assert await _bonuses(stub_graphiti_client, stub_memory_graph_adapter, **args) == pytest.approx(
         {"entity-1": 1.0, "entity-2": 1.0})
     assert [sorted(read) for read in reads] == [["entity-1", "entity-2"]]
+
+
+@pytest.mark.parametrize(("query", "stamps"), [
+    pytest.param(BELIEF_QUERY, {"created_at": LATER}, id="not-yet-known"),
+    pytest.param(QUERY, {"invalid_at": EARLIER}, id="already-over"),
+    pytest.param(QUERY, {"invalid_at": "someday"}, id="unreadable-date"),
+])
+async def test_every_reason_for_removal_leaves_the_neighbours_alone(
+    stub_graphiti_client, stub_memory_graph_adapter, monkeypatch, query, stamps,
+) -> None:
+    _setup(stub_graphiti_client, stub_memory_graph_adapter, monkeypatch)
+    stub_memory_graph_adapter.candidate_metadata[2].update(stamps)
+    assert await _bonuses(stub_graphiti_client, stub_memory_graph_adapter, query) == pytest.approx(
+        {"entity-1": 1.0, "entity-2": 1.0})
 
 
 async def test_nothing_left_after_the_time_check_reads_no_adjacency(
