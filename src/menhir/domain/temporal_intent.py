@@ -160,6 +160,56 @@ def asks_about_past_period(text: str, *, current_year: int) -> bool:
     return bool(verb["past"]) if verb else named
 
 
+# An explicit "now" question with a past word only in a side remark (S3.6.1 F14).
+_CLAUSE_BREAK_RE = re.compile(
+    r"[.?!;:,](?=\s|$)|[\n()\u2013\u2014]|\s-+\s"
+    # "now before I buy more", but not "the one from before I moved"
+    r"|(?:(?<=\bnow )|(?<=\btoday )|(?<=\bcurrently ))(?=before\s+(?:i|we)\b)", re.IGNORECASE)
+_QUESTION_START_RE = re.compile(
+    r"\W*(?:(?:and|but|so|then|ok|okay|hey|hi|please|also)\W+)*"
+    r"(?:what|how|which|who|whom|whose|where|when|why|is|are|am|do|does|did|was|were|have|has|had"
+    r"|can|could|will|would|should|tell|show|remind|give|list|compare)\b",
+    re.IGNORECASE,
+)
+_STATEMENT_START_RE = re.compile(
+    r"\W*(?!(?:and|or)\W+(?:before|earlier|previously|originally|formerly)\b)"
+    r"(?:(?:and|but|so|because|since|as|though|although|before|earlier|previously|originally|formerly)\W+)*"
+    r"(?:(?:i|we|you|he|she|it|they|that|this|there)\b"
+    r"|(?:my|our|the)\b.*\b(?:is|are|was|were|had|used\s+to)\b)",
+    re.IGNORECASE,
+)
+# "I also want to know what it was before" is worded as a statement but still asks.
+_STILL_ASKS_RE = re.compile(
+    r"\b(?:what|how|which|who|where|when|why|whether|want|need|know|mean|meant|wonder\w*|curious|like|interested"
+    r"|tell|show|history)\b", re.IGNORECASE)
+_COMPARATIVE_RE = re.compile(
+    r"\b(?:more|less|fewer|higher|lower|bigger|larger|smaller|better|worse|older|newer|different|changed?)\b",
+    re.IGNORECASE)
+
+
+def _past_word_is_an_aside(text: str) -> bool:
+    """True when a question asks for the value now and mentions the past only in a side remark.
+
+    "What is my current count? I counted earlier" asks about now. A past word inside the question, a
+    second question about the past, or a comparison keeps it about the past, as does any wording this
+    cannot place."""
+    text = text.replace("\u2019", "'")
+    if _COMPARISON_RE.search(text):
+        return False
+    asks_now = False
+    for clause in _CLAUSE_BREAK_RE.split(text):
+        lowered = clause.lower()
+        past = any(_compile_cue(cue).search(lowered) for cue in _history_cues())
+        if _QUESTION_START_RE.match(clause):
+            verb = _FIRST_VERB_RE.search(_REQUEST_PREFIX_RE.sub(" ", clause))
+            if past or (verb and verb["past"]) or _COMPARATIVE_RE.search(clause):
+                return False
+            asks_now = asks_now or any(_compile_cue(cue).search(lowered) for cue in _current_cues())
+        elif past and (not _STATEMENT_START_RE.match(clause) or _STILL_ASKS_RE.search(clause)):
+            return False
+    return asks_now
+
+
 @dataclass(frozen=True)
 class TemporalIntent:
     query: TemporalQuery
@@ -172,8 +222,8 @@ def classify_temporal_intent(text: str) -> TemporalIntent:
     """Classify a query's temporal lens from transparent keyword cues.
 
     Precedence: an explicit "as of <date>" wins (world-time); else a history cue selects
-    AS_KNOWN_AT + include_invalidated; else default to current-belief. Deterministic and
-    explainable — the matched cue is returned."""
+    AS_KNOWN_AT + include_invalidated, unless it is only an aside to a question about now; else
+    default to current-belief. Deterministic and explainable — the matched cue is returned."""
     lowered = text.lower()
 
     m = _AS_OF_RE.search(text)
@@ -183,6 +233,8 @@ def classify_temporal_intent(text: str) -> TemporalIntent:
 
     for cue in _history_cues():
         if _compile_cue(cue).search(lowered):
+            if _past_word_is_an_aside(text):
+                break
             return TemporalIntent(TemporalQuery.AS_KNOWN_AT, include_invalidated=True, cue=cue)
 
     for cue in _current_cues():

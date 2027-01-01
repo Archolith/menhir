@@ -93,7 +93,10 @@ Still in use:
 - `authority_query_intent`, now in `scalar_view_authority.py`. A question about a previous value keeps
   the View from leading (decision 5), and the same answer helps decide when the history lane runs (it
   also runs for a question about a named past period, `asks_about_past_period`). A bare question is
-  still ambiguous, not current-state (decision 2), and a View may lead it.
+  still ambiguous, not current-state (decision 2), and a View may lead it. Since 2027-01-01, a question
+  that asks for the value now and mentions the past only in a side remark ("What is my current count? I
+  counted earlier") is current-state. A comparison, a question that also asks about the past, and any
+  wording the rule cannot place still count as about the past.
 - `suppressible_provenance` and `replaced_value_match`. The retire judge uses them to nominate
   memories that state only a replaced value. It writes nothing.
 
