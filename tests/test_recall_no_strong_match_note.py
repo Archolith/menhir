@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -92,9 +93,23 @@ async def test_oracle_combined_is_judged_by_the_reranker_not_the_blended_score(
 
 
 @pytest.mark.asyncio
+async def test_the_note_judges_returned_rows_by_logit_after_the_gate_and_reorder(
+    stub_graphiti_client, stub_memory_graph_adapter, monkeypatch,
+):
+    """The frontier step drops the one strong candidate and raises the blended score of the rest."""
+    async def frontier(self, query, namespace, scored, *args, **kwargs):
+        return [replace(s, final_score=0.9) for s in scored if s.uuid != "entity-3"], None
+
+    monkeypatch.setattr(RecallService, "_apply_frontier", frontier)
+    res = await _recall(stub_graphiti_client, stub_memory_graph_adapter, monkeypatch, {**LOW, "Gamma": 5.0})
+    assert [(r.uuid, r.final_score) for r in res.results] == [("entity-2", 0.9), ("entity-1", 0.9)]
+    assert NO_STRONG_MATCH_NOTE in (res.note or "")
+
+
+@pytest.mark.asyncio
 async def test_the_note_joins_the_cap_note(stub_graphiti_client, stub_memory_graph_adapter, monkeypatch):
     res = await _recall(stub_graphiti_client, stub_memory_graph_adapter, monkeypatch, LOW, rerank_max_results=2)
-    assert NO_STRONG_MATCH_NOTE in res.note
+    assert NO_STRONG_MATCH_NOTE in res.note.split(" | ")
     assert "capped the default result limit at 2" in res.note
 
 

@@ -26,6 +26,7 @@
     "tests/test_recall_deterministic_ties_1161.py",
     "tests/test_cf247_adjacency_edge_types.py",
     "tests/test_recall_future_replacement.py",
+    "tests/test_recall_no_strong_match_note.py",
     "tests/infrastructure/test_future_replacement_backend_parity.py"
   ],
   "invariants": [
@@ -35,7 +36,7 @@
     },
     {
       "id": "I2",
-      "text": "An explicit limit above MAX_EXPLICIT_RECALL_RESULTS is clamped to that cap and reported in limit_note. The no-candidate path returns a RecallResult with candidates_evaluated=0, nodes_touched=0 and no results. When the temporal fence removes every candidate there is no early return and no note of its own, and candidates_evaluated counts what is left after the fence."
+      "text": "An explicit limit above MAX_EXPLICIT_RECALL_RESULTS is clamped to that cap and reported in limit_note. The no-candidate path returns a RecallResult with candidates_evaluated=0, nodes_touched=0 and no results. When the temporal fence removes every candidate there is no early return and no note of its own, and candidates_evaluated counts what is left after the fence. When reranking ran and the best returned result with a rerank logit has sigmoid(logit) below NO_STRONG_MATCH_BELOW (0.001), no_strong_match_note in recall_pipeline_notes.py starts the note with the no-strong-match sentence and changes no result; a verdict with status 'leads' silences it."
     },
     {
       "id": "I3",
