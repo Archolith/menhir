@@ -29,6 +29,7 @@
     "tests/test_all_warden_labels.py",
     "tests/test_assertion_pipeline.py",
     "tests/test_conflict_recall_flags.py",
+    "tests/test_conflicts_on_still_true_questions.py",
     "tests/test_replaced_label_on_past_questions.py",
     "tests/test_s3_c12_warden.py",
     "tests/test_s3_c9_oracle_intent.py",
@@ -45,7 +46,7 @@
     },
     {
       "id": "I3",
-      "text": "The lens string is mapped to the warden QueryIntent by _INTENT = {'current': CURRENT, 'historical': HISTORICAL, 'any': CURRENT}; the .get fallback to CURRENT is unreachable because QueryContext validates the lens, and QueryIntent.CONFLICT is never produced. Under 'any' (verify_currentness) the oracles see 'any' while the wardens see CURRENT, so a replaced row is FLAGged HISTORICAL and a row with an unresolved recorded conflict is REFUSEd."
+      "text": "The lens string is mapped to the warden QueryIntent by _INTENT = {'current': CURRENT, 'historical': HISTORICAL, 'any': CURRENT}; the .get fallback to CURRENT is unreachable because QueryContext validates the lens, and QueryIntent.CONFLICT is never produced. Under 'any' (verify_currentness) the oracles see 'any' while the wardens see CURRENT, so a replaced row is FLAGged HISTORICAL. run() also sets checks_currentness under 'any', so a row with an unresolved recorded conflict is FLAGged CONFLICT instead of REFUSEd; under 'current' it is REFUSEd."
     },
     {
       "id": "I4",

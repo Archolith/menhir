@@ -167,7 +167,8 @@ from the earlier all-refused result.
 
 With both master Warden and contradiction interrupt enabled, ranked Entity candidates with an
 existing conflict group and exact `unresolved` status are refused for current queries, or retained
-with a conflict label for historical queries (subject to other guards). This metadata handoff does
+with a conflict label for historical queries and for "is this still true?" queries (subject to
+other guards). This metadata handoff does
 not require the belief gate or alter ranking. Missing/unknown/resolved status supplies no new
 contradiction signal; existing oracle/belief conflicts still apply independently. With contradiction
 off, the existing scoring/context advisory remains. The offline panel covers these transitions;
