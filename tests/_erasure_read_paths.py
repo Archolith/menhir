@@ -85,6 +85,8 @@ async def settle_recall(harness: RuntimeHarness) -> None:
     """
     while tasks := list(harness.ctx.built.recall_service._rehydration_tasks):
         await asyncio.gather(*tasks)
+        # Gathering finished tasks does not yield, and a task leaves the set in a loop callback.
+        await asyncio.sleep(0)
 
 
 def configure_environment(
