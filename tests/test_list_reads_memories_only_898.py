@@ -9,6 +9,7 @@ import pytest
 
 from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 from menhir.domain.structural_memory import non_structural_memory_cypher
+from menhir.infrastructure.cypher import EPISODE_NOT_ERASED
 from menhir.infrastructure.memory_queries import MemoryQueryRepository
 from menhir.infrastructure.memory_queries_flagged import _flagged_twin_exclusion_cypher
 from menhir.infrastructure.startup_memory_reads import (
@@ -110,6 +111,17 @@ def test_by_scope_drops_twins_before_the_page_cut(
     query, _params = _recording_read(store_class, "fetch_memories_by_scope", "PERSISTENT")
 
     _assert_twin_gate_precedes_page(query)
+
+
+@_RECORDING_STORES
+def test_by_scope_drops_erased_rows_before_the_page_cut(
+    store_class: type[_QueryRecordingStore],
+) -> None:
+    """Fails if the blank row of an erased memory can take a by-scope page slot."""
+    query, _params = _recording_read(store_class, "fetch_memories_by_scope", "PERSISTENT")
+
+    assert EPISODE_NOT_ERASED in query
+    assert query.index(EPISODE_NOT_ERASED) < query.index("ORDER BY")
 
 
 @_RECORDING_STORES
