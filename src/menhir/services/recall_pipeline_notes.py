@@ -6,9 +6,12 @@ Part of menhir.services.recall_pipeline; re-exported by that facade.
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from typing import Any
 
 from menhir.domain.count_anchor_hint import count_unavailable_hint
+from menhir.domain.recall import ScalarAuthorityVerdict, ScoredMemory
+from menhir.services.cross_encoder_rerank import sigmoid
 from menhir.services.embedding_identity import comparable_model, embedder_model_name
 from menhir.infrastructure.graphiti_client import _circuit_open_cause
 from menhir.infrastructure.openai_rate_limit import QUOTA_REASON_CODE
@@ -85,3 +88,25 @@ def _count_unavailable_note(service: Any, query: str, authority_layer: Any) -> s
         and not any(getattr(v, "kind", None) in ("current", "as_of") for v in (authority_layer or ()))
     )
     return count_unavailable_hint(query, has_counted_total=not applies)
+
+
+# Best reranked score, as sigmoid(logit), under which recall says nothing matched well. On saved
+# LME questions this held for 85% with the asker's own memories removed and about 7% of answerable ones.
+NO_STRONG_MATCH_BELOW = 0.001
+NO_STRONG_MATCH_NOTE = (
+    "No strong match: the best result scored very low for this query, so these memories may be unrelated."
+)
+
+
+def no_strong_match_note(
+    results: Iterable[ScoredMemory], rerank: dict[str, float] | None,
+    authority_layer: Iterable[ScalarAuthorityVerdict],
+) -> str | None:
+    """Note for a reranked recall whose best returned memory still scored very low.
+
+    Reads the rerank logits, not ``final_score``, which ``oracle_combined`` replaces. A leading
+    verdict states a value the cross-encoder often scores low (#922), so it silences the note."""
+    logits = [rerank[r.uuid] for r in results if r.uuid in rerank] if rerank else []
+    if not logits or any(v.status == "leads" for v in authority_layer):
+        return None
+    return NO_STRONG_MATCH_NOTE if sigmoid(max(logits)) < NO_STRONG_MATCH_BELOW else None

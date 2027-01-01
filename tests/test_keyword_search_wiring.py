@@ -25,6 +25,7 @@ from graphiti_core.driver.operations.search_ops import SearchOperations
 from graphiti_core.search import search_utils
 from graphiti_core.search.search_filters import SearchFilters
 from menhir.domain.keyword_ranking import LaneStatistics, StatisticsBuilder
+from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.infrastructure import graphiti_keyword_search as keyword_search
 from menhir.infrastructure.cypher_dialect import NEO4J
 from menhir.infrastructure.graphiti_candidate_capture import CandidateCapture, capture_candidates
@@ -367,6 +368,23 @@ async def test_node_filters_and_group_scope_every_statement() -> None:
         params["tenant_namespaces"] == ["g"] and "group_ids" not in params
         for params in driver.params()
     )
+
+
+async def test_only_the_entity_lane_leaves_out_code_index_rows_and_statistics_count_them() -> None:
+    rule = non_structural_memory_cypher("n")
+    for group_ids in (["g"], None):
+        driver = _scripted("node")
+        with _step_sink():
+            await _node_search(MenhirSearchOperations(), driver, group_ids=group_ids)
+        assert len(driver.queries()) == 3
+        assert all(rule in query for query in driver.queries())
+    assert rule not in count_query(keyword_search.ENTITY_LANE)
+    assert rule not in page_query(keyword_search.ENTITY_LANE, NEO4J)
+    for lane in sorted(set(_LANES) - {"node"}):
+        driver = _scripted(lane)
+        await _LANES[lane](MenhirSearchOperations(), driver)
+        assert driver.queries()
+        assert all("structure_role" not in query for query in driver.queries())
 
 
 async def test_edge_filters_and_group_scope_every_statement() -> None:

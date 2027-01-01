@@ -25,7 +25,7 @@ from menhir.services.recall_pipeline_core import (
     logger,
 )
 from menhir.services.recall_pipeline_history import _drop_counted_occurrence_observations, _memory_admitted
-from menhir.services.recall_pipeline_notes import _count_unavailable_note, embed_breaker_note
+from menhir.services.recall_pipeline_notes import _count_unavailable_note, embed_breaker_note, no_strong_match_note
 from menhir.services.recall_pipeline_sources import _build_source_memories
 from menhir.services.recall_same_slot_evidence import SameSlotEvidence
 
@@ -1774,8 +1774,8 @@ async def _run_recall(
     else:
         top_results = scored[:scored_room]
 
-    # Signal when all candidates were below the similarity floor
-    note = None
+    # Signal when all candidates were below the similarity floor, or the best returned one scored very low
+    note = no_strong_match_note(top_results, rerank, authority_layer)
     if not scored and len(candidates) > 0:
         note = "No memories matched with sufficient relevance."
     if frontier_note:
