@@ -72,7 +72,7 @@ class _Graph:
         if "fence_epoch" in q:
             return [
                 {"uuid": n["uuid"], "scope": n["scope"], "name": n["name"],
-                 "fence_key": "default", "fence_epoch": 0}
+                 "freshness": n["freshness"], "fence_key": "default", "fence_epoch": 0}
                 for n in sorted(self._group(p), key=lambda n: n["uuid"])
             ]
         if "EvidenceNamespaceFence" in q:
@@ -272,6 +272,32 @@ def test_a_change_seen_only_under_the_lock_is_a_refusal_not_a_bad_request() -> N
         _resolve(graph)
 
     assert refused.value.reason == "member_changed"
+
+
+@pytest.mark.parametrize("named", ["keep_uuid", "remove_uuid"])
+def test_a_member_removed_earlier_cannot_be_named(named: str) -> None:
+    """#1976: keeping a removed member would remove the live one and lose both."""
+    graph = _Graph([_node("keep", "keep text"), _node("t1", "target one", freshness="GONE")])
+    before = graph.snapshot()
+
+    with pytest.raises(ValueError, match=f"{named} 't1' was already removed"):
+        _resolve(graph, **{"keep_uuid": "keep", named: "t1"})
+
+    assert graph.nodes == before
+
+
+def test_a_member_removed_earlier_is_no_implied_target() -> None:
+    """#1976: without remove_uuid only live members are removed and absorbed."""
+    graph = _Graph([
+        _node("keep", "keep text"), _node("t1", "target one"),
+        _node("t2", "withdrawn", freshness="GONE"),
+    ])
+
+    result = _resolve(graph)
+
+    assert result["removed_uuids"] == ["t1"]
+    assert "withdrawn" not in graph.nodes["keep"]["content"]
+    assert graph.nodes["t2"]["conflict_group_id"] is None
 
 
 def test_a_member_promoted_between_the_locked_read_and_gone_rolls_back() -> None:

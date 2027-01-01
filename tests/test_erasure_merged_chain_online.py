@@ -108,7 +108,9 @@ def test_middle_rewritten_then_merged(chain: _Chain) -> None:
     last = chain.props(chain.c)
     assert last["content"] == C_TEXT, last
     assert last["absorbed_from"] == [] and last["absorbed_via"] == [], last
-    assert chain.props(chain.b)["content"] == B_TEXT
+    middle = chain.props(chain.b)
+    # #1975: going back to its own text does not bring the merged-away memory back.
+    assert middle["content"] == B_TEXT and middle["freshness"] == "GONE", middle
 
 
 def test_later_erases_leave_the_clean_text(chain: _Chain) -> None:
@@ -228,6 +230,7 @@ def test_first_memory_reaches_the_last_one_twice(chain: _Chain) -> None:
     canary = new_canary("K902J")
     chain.write(chain.a, f"first: {canary}")
     chain.merge(chain.a, chain.b)
+    chain.come_back(chain.a)
     chain.merge(chain.a, chain.c)
     chain.rewrite_twice(chain.c, f"restating {canary}")
     chain.merge(chain.b, chain.c)

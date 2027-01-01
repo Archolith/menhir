@@ -417,3 +417,42 @@ async def test_scheduler_counts_an_erased_candidate_as_skipped_not_failed() -> N
     counts = await advance_candidate_approvals(service, graph)
 
     assert (counts["skipped"], counts["failed"], counts["errors"]) == (1, 0, 0)
+
+
+@pytest.mark.parametrize("erased_during_first", [True, False])
+async def test_the_second_search_of_a_scan_is_not_sent_once_an_erase_began(erased_during_first) -> None:
+    """A hit list that ranked a removed memory is searched again with the same text (#1976)."""
+    from menhir.services.correlation_service_checks import scan_node
+
+    covered: set[str] = set()
+    sent: list[str] = []
+
+    class _Hits(list):
+        ranked_removed = True
+
+    class _Search:
+        async def search_scored(self, query, **_kwargs):
+            sent.append("first")
+            if erased_during_first:
+                covered.add("n1")
+            return _Hits([("n2", "x", 0.9)])
+
+        async def search_scored_without_removed(self, query, **_kwargs):
+            sent.append("second")
+            return [("n2", "x", 0.9)]
+
+    classified: list[str] = []
+
+    async def classify(_node, other, _score):
+        classified.append(other)
+        return "none", None
+
+    errors: list[str] = []
+    await scan_node(classify, _Search(), "n1", "Alice", group_ids=["g"], num_results=5,
+                    stop_on_drop=False, errors=errors,
+                    readable_ids=lambda ids: set(ids) - covered)
+
+    if erased_during_first:
+        assert (sent, classified, errors) == (["first"], [], ["n1"])
+    else:
+        assert (sent, classified, errors) == (["first", "second"], ["n2"], [])

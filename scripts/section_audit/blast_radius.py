@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 
@@ -49,7 +50,7 @@ def audit_adapter(
     )
 
 
-def audit_impact(inventory: Inventory, path: str) -> dict:
+def _pinned_adapter(inventory: Inventory) -> SnapshotAdapter:
     if not inventory.ref:
         raise ValueError("Pin a Git revision with --ref HEAD before blast-radius")
     registry = load_registry(inventory)
@@ -59,12 +60,25 @@ def audit_impact(inventory: Inventory, path: str) -> dict:
         raise ValueError(
             "Invalid audit registry or evidence. Run validate and report first."
         )
-    adapter = audit_adapter(
+    return audit_adapter(
         inventory.ref,
         inventory.tracked,
         registry.units_by_id,
         (record.data for record in records.records if record.data is not None),
     )
+
+
+def export_impact(inventory: Inventory) -> dict:
+    """Include isolated files so an absent path never implies zero links."""
+    adapter = _pinned_adapter(inventory)
+    files: dict[str, dict[str, list[str]]] = {path: {} for path in inventory.tracked}
+    for edge in adapter.incoming(list(files), sys.maxsize):
+        files[edge.dependency][edge.caller.removeprefix("\0")] = edge.relation.split(", ")
+    return {"schema": 1, "revision": adapter.revision, "files": files}
+
+
+def audit_impact(inventory: Inventory, path: str) -> dict:
+    adapter = _pinned_adapter(inventory)
     answer = reverse_impact(adapter, path, examples=100)
     for witness in answer.get("witnesses", []):
         witness["caller"] = witness["caller"].removeprefix("\0")

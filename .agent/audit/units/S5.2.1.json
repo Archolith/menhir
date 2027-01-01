@@ -6,6 +6,7 @@
   "parent": "S5.2",
   "risk": "high",
   "owns": [
+    "src/menhir/mcp/tools/recall/impact_providers.py",
     "src/menhir/mcp/tools/recall/query_structure.py"
   ],
   "watches": [
@@ -18,6 +19,7 @@
     "src/menhir/mcp/tools/base.py"
   ],
   "entry_points": [
+    "src/menhir/mcp/tools/recall/impact_providers.py#optional_impact",
     "src/menhir/mcp/tools/recall/query_structure.py#query_structure",
     "src/menhir/mcp/tools/recall/query_structure.py#QueryStructureTool",
     "src/menhir/mcp/tools/recall/query_structure.py#QueryStructureTool.endpoint",
@@ -28,6 +30,7 @@
     "src/menhir/mcp/tools/recall/query_structure.py#_format_affected_tests"
   ],
   "tests": [
+    "tests/test_impact_providers.py",
     "tests/test_query_structure_tool.py",
     "tests/test_structure_query_paths.py",
     "tests/test_cf164_structure_query_allowlist.py",

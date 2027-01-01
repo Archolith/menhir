@@ -5,6 +5,7 @@ A query carries temporal intent that should change which facts recall returns:
     "what is X now / currently"            -> CURRENT_BELIEF (expired_at IS NULL)
     "what did we believe / what broke ...  -> AS_KNOWN_AT (include invalidated; belief drift)
        before / used to / originally / was"
+    "what is X now? I had Y before"       -> CURRENT_BELIEF (the past is only a remark)
     "what was true as of <date>"           -> AS_OF_WORLD (world time at as_of)
 
 This is the deterministic keyword baseline that decides the temporal lens + whether to
@@ -160,6 +161,61 @@ def asks_about_past_period(text: str, *, current_year: int) -> bool:
     return bool(verb["past"]) if verb else named
 
 
+# An explicit "now" question with a past word only in a side remark (S3.6.1 F14). Every clause must fit
+# one of these shapes. Anything else leaves the question about the past, so a miss is the old behaviour.
+_CLAUSE_BREAK_RE = re.compile(
+    r"([.?!;:,](?=\s|$)|[\n–—]|\s-+\s"
+    # "now before I buy more", but not "the one from before I moved"
+    r"|(?:(?<=\bnow )|(?<=\btoday )|(?<=\bcurrently ))(?=before\s+(?:i|we)\b))", re.IGNORECASE)
+_LEAD_IN = r"\s*(?:(?:and|but|so|then|ok|okay|hey|hi|please)\s+)?"
+_VALUE_QUESTION_RE = re.compile(
+    _LEAD_IN + r"(?:(?:can|could|will|would)\s+you\s+)?(?:please\s+)?(?:(?:tell|show|give|remind)\s+me\s+)?"
+    r"(?:what(?:'s|\s+is|\s+are|\s+do|\s+does)|how\s+(?:many|much)|where(?:'s|\s+is|\s+are|\s+do|\s+does)"
+    r"|who(?:'s|\s+is|\s+are)|which|(?<=\bme\s)(?:my|our|the))\s", re.IGNORECASE)
+# Words that make a question about now ask about something else as well.
+_MORE_THAN_NOW_RE = re.compile(
+    r"\b(?:and|or|both|same|still|again|old|older|prior|previous|past|last|new|newer|more|less|fewer|higher"
+    r"|lower|bigger|larger|smaller|better|worse|different|difference|chang\w+|change|increase\w*|decrease\w*"
+    r"|drop\w*|rise|rose|gap|instead|up|down|from|since|did|was|were|had|been)\b", re.IGNORECASE)
+_REMARK_TAIL = (
+    r"(?:\s+(?!(?:and|or|but|what|how|which|who|where|when|why|whether|that|one|ones|both|too|also|to|instead"
+    r"|want\w*|need\w*|ask\w*|look\w*|know|wonder\w*|hop\w+|lik\w+|same)\b)[\w$%'.,/-]+){0,8}\s*")
+_PAST_REMARK_RE = re.compile(
+    r"\s*(?:(?:and|but|so|because|since|as|though|although)\s+)?(?:(?:earlier|before|previously|originally)\s+)?"
+    r"(?:(?:i|we)\s+(?:(?:previously|originally|already|only|just)\s+)?"
+    r"(?:counted|had|paid|used|owned|lived|worked|said|thought|bought|checked|mentioned)\b"
+    r"|(?:it|(?:my|our|the)(?:\s+\w+){1,3}?)(?:\s+used\s+to\s+be|\s+was|\s+were|(?:'s|\s+is|\s+are)\s+no\s+longer)\b(?=\s+\w))"
+    + _REMARK_TAIL, re.IGNORECASE)
+_BEFORE_NEXT_STEP_RE = re.compile(
+    _LEAD_IN + r"before\s+(?:i|we)\s+(?:buy|sell|order|add|get|go|pay|renew|sign|decide|start|leave|move|book|trade"
+    r"|spend|make|commit|switch)\b" + _REMARK_TAIL, re.IGNORECASE)
+
+
+def _past_word_is_an_aside(text: str) -> bool:
+    """True when the text is one question for the value now plus plain remarks that mention the past.
+
+    "What is my current count? I counted earlier" asks about now. Every clause has to be recognised: a
+    comparison, a second question, or any other wording keeps the question about the past."""
+    parts = _CLAUSE_BREAK_RE.split(text.replace("’", "'"))
+    questions = 0
+    for clause, mark in zip(parts[::2], [*parts[1::2], ""], strict=True):
+        lowered = clause.lower()
+        if not clause.strip() or _BEFORE_NEXT_STEP_RE.fullmatch(clause):
+            continue
+        if _PAST_REMARK_RE.fullmatch(clause) and mark != "?":
+            continue
+        if (
+            not _VALUE_QUESTION_RE.match(clause)
+            or _MORE_THAN_NOW_RE.search(clause)
+            or _COMPARISON_RE.search(clause)
+            or any(_compile_cue(cue).search(lowered) for cue in _history_cues())
+            or not any(_compile_cue(cue).search(lowered) for cue in _current_cues())
+        ):
+            return False
+        questions += 1
+    return questions == 1
+
+
 @dataclass(frozen=True)
 class TemporalIntent:
     query: TemporalQuery
@@ -172,8 +228,8 @@ def classify_temporal_intent(text: str) -> TemporalIntent:
     """Classify a query's temporal lens from transparent keyword cues.
 
     Precedence: an explicit "as of <date>" wins (world-time); else a history cue selects
-    AS_KNOWN_AT + include_invalidated; else default to current-belief. Deterministic and
-    explainable — the matched cue is returned."""
+    AS_KNOWN_AT + include_invalidated, unless it is only an aside to a question about now; else
+    default to current-belief. Deterministic and explainable — the matched cue is returned."""
     lowered = text.lower()
 
     m = _AS_OF_RE.search(text)
@@ -183,6 +239,8 @@ def classify_temporal_intent(text: str) -> TemporalIntent:
 
     for cue in _history_cues():
         if _compile_cue(cue).search(lowered):
+            if _past_word_is_an_aside(text):
+                break
             return TemporalIntent(TemporalQuery.AS_KNOWN_AT, include_invalidated=True, cue=cue)
 
     for cue in _current_cues():

@@ -8,7 +8,6 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
-from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.erasure_fence_cypher import (
     episode_erasure_lookup_cypher,
@@ -20,6 +19,7 @@ from menhir.infrastructure.falkor_backend._consolidation_cypher_gates import (
     _bridge_neighbor_read, _eligible_bridge_neighbors_falkor, _create_bridges_for_removed_falkor,
 )
 from menhir.infrastructure.falkor_backend._consolidation_cypher_helpers import (
+    _conflict_member_in_use_scalar,
     _erasure_marker_optional,
     _reTAINING_view_optional,
 )
@@ -41,7 +41,7 @@ def requeue_conflicts_for_llm_review_falkor(
           AND n.conflict_status = $from_status
           AND {tenant_scope_cypher("n")}
           AND {non_derived_view_cypher("n")}
-        WITH n, (NOT {memory_retired_cypher("n", native=True)}) AS _n_active
+        WITH n, ({_conflict_member_in_use_scalar("n")}) AS _n_active
         WHERE _n_active
         {_reTAINING_view_optional("n")}
         {_erasure_marker_optional("n")}
@@ -61,7 +61,7 @@ def requeue_conflicts_for_llm_review_falkor(
         WHERE m.conflict_group_id IN $gids
           AND {tenant_scope_cypher("m")}
           AND {non_derived_view_cypher("m")}
-        WITH m, (NOT {memory_retired_cypher("m", native=True)}) AS _m_active
+        WITH m, ({_conflict_member_in_use_scalar("m")}) AS _m_active
         WHERE _m_active
         {_reTAINING_view_optional("m")}
         {_erasure_marker_optional("m")}
@@ -142,7 +142,7 @@ def list_conflict_groups_falkor(
               AND ($status IS NULL OR n.conflict_status = $status)
               AND {tenant_scope_cypher("n")}
               AND {non_derived_view_cypher("n")}
-            WITH n, (NOT {memory_retired_cypher("n", native=True)}) AS _n_active
+            WITH n, ({_conflict_member_in_use_scalar("n")}) AS _n_active
             WHERE _n_active
             {_reTAINING_view_optional("n")}
             {_erasure_marker_optional("n")}
@@ -167,7 +167,7 @@ def list_conflict_groups_falkor(
             WHERE m.conflict_group_id IN $gids
               AND {tenant_scope_cypher("m")}
               AND {non_derived_view_cypher("m")}
-            WITH m, (NOT {memory_retired_cypher("m", native=True)}) AS _m_active
+            WITH m, ({_conflict_member_in_use_scalar("m")}) AS _m_active
             WHERE _m_active
             {_reTAINING_view_optional("m")}
             {_erasure_marker_optional("m")}
@@ -204,7 +204,7 @@ def list_conflict_groups_falkor(
           AND ($status IS NULL OR n.conflict_status = $status)
           AND {tenant_scope_cypher("n")}
           AND {non_derived_view_cypher("n")}
-        WITH n, (NOT {memory_retired_cypher("n", native=True)}) AS _n_active
+        WITH n, ({_conflict_member_in_use_scalar("n")}) AS _n_active
         WHERE _n_active
         {_reTAINING_view_optional("n")}
         {_erasure_marker_optional("n")}

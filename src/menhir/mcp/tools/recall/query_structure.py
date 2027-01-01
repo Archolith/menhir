@@ -14,6 +14,7 @@ from menhir.infrastructure.polyglot_treesitter_core import import_link_gap, symb
 from menhir.infrastructure.project_identity_binding import binding_host
 from menhir.mcp.contracts import ToolScope
 from menhir.mcp.tools.base import BaseTextTool
+from menhir.mcp.tools.recall.impact_providers import optional_impact
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 
 # Read-time existence check on a project's root_path — the structural-graph analogue of
@@ -96,6 +97,27 @@ def _indexed_tag(entry: dict) -> str:
         return ""
     dirty = " +uncommitted" if entry.get("indexed_dirty") else ""
     return f" [indexed: {_attr_value(commit[:8])}{dirty}]"
+
+
+def _import_coverage(query_type: str, raw_path: str, path: str, _meta: dict, coverage: dict) -> list[str]:
+    if query_type in _IMPORT_QUERY_TYPES:
+        if _scripts_may_import(raw_path.split(",")):
+            coverage["files_unfollowed_imports"] = _meta.get("files_unfollowed_imports")
+        paths = [p.strip() for p in path.split(",") if p.strip()]
+        if paths and (link_gap := _link_gap_clause(paths)):
+            coverage["import_link_gap"] = link_gap
+        return paths
+    return []
+
+
+def _project_banner(_meta: dict, project: str, projects: list) -> str:
+    other_host_note = _other_host_note(_meta, project)
+    stale_root = _root_missing(projects, project)
+    return other_host_note or (
+        f"[STALE] {project} {STRUCT_STALE_ADVISORY} (root_path={stale_root})\n\n"
+        if stale_root
+        else ""
+    )
 
 
 def _other_host_note(entry: dict, project: str) -> str:
@@ -334,24 +356,13 @@ class QueryStructureTool(BaseTextTool):
             "partial_index": bool(_meta.get("partial_index")),
             **{key: _meta.get(key) for key in ("folders_total", "folders_pending", "first_scan")},
         }
-        if query_type in _IMPORT_QUERY_TYPES:
-            if _scripts_may_import(raw_path.split(",")):
-                coverage["files_unfollowed_imports"] = _meta.get("files_unfollowed_imports")
-            paths = [p.strip() for p in path.split(",") if p.strip()]
-            if paths and (link_gap := _link_gap_clause(paths)):
-                coverage["import_link_gap"] = link_gap
+        paths = _import_coverage(query_type, raw_path, path, _meta, coverage)
         # Rich answers report their own coverage. Other formats share a single warning,
         # independent of any descriptions or filenames in the returned data.
         warning = _incomplete_warning(coverage)
         neg = "" if warning else _negative_qualifier(coverage)
 
-        other_host_note = _other_host_note(_meta, project)
-        stale_root = _root_missing(projects, project)
-        stale_banner = other_host_note or (
-            f"[STALE] {project} {STRUCT_STALE_ADVISORY} (root_path={stale_root})\n\n"
-            if stale_root
-            else ""
-        )
+        stale_banner = _project_banner(_meta, project, projects)
 
         try:
             text = await self._dispatch(
@@ -374,6 +385,8 @@ class QueryStructureTool(BaseTextTool):
             text += f"\n\nNOTE: {gap}, so files that import or test this may be missing above."
         if query_type in {"overview", "blast_radius", "affected_tests"}:
             warning = ""
+        if query_type == "blast_radius" and ".lean::" not in path:
+            text += await optional_impact(project, paths, _meta)
         return stale_banner + notes + text + warning
 
     async def _dispatch(

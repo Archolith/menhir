@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from menhir.domain.recall_visibility import memory_removed_cypher
 from menhir.domain.retention import canonical_tenant_cypher
 from menhir.infrastructure.cypher import (
     Cypher,
@@ -41,6 +42,8 @@ class SessionMixin:
         ``leave_out_erasing`` drops rows covered by an erasure marker or active
         namespace fence in the same statement before ordering. It defaults to
         False because lifecycle consolidation must not lose a row that may expire.
+        A memory removed by ``resolve_conflict`` (GONE) is never returned (#1975); its TTL, if it
+        has one, is read by ``fetch_ttl_expired_session_uuids``.
         """
 
         params: dict[str, Any] = {}
@@ -51,7 +54,8 @@ class SessionMixin:
 
         builder = (Cypher()
             .match("(n:Entity)")
-            .where("n.scope = 'SESSION'", lifecycle_mutation_protection_cypher("n"))
+            .where("n.scope = 'SESSION'", f"NOT {memory_removed_cypher('n')}",
+                   lifecycle_mutation_protection_cypher("n"))
             .where_if(session_id is not None, "n.session_id = $session_id")
             .where_if(
                 max_age_hours > 0,
@@ -103,21 +107,29 @@ class SessionMixin:
         Clears any pending demotion (ttl_expires) — a rescued node is no longer demoted.
 
         Returns the uuids actually promoted. A requested node that is gone (absorbed by a merge),
-        no longer SESSION, or lifecycle-protected is not in it, so callers audit only real changes.
+        no longer SESSION, removed by ``resolve_conflict`` (freshness GONE), or lifecycle-protected
+        is not in it, so callers audit only real changes.
         """
 
         if not node_uuids:
             return []
-        query = (Cypher()
-            .match("(n:Entity)")
-            .where("n.uuid IN $uuids", "n.scope = 'SESSION'",
-                   lifecycle_mutation_protection_cypher("n"))
-            .set(("n.scope = 'PERSISTENT'",
-                  "n.freshness = 'ACTIVE'",
-                  "n.promoted_at = datetime()",
-                  "n.ttl_expires = null"))
-            .return_raw("collect(n.uuid) AS promoted_uuids")
-            .build())
+        # Lock, then decide: the MATCH reads without a lock and Neo4j does not re-check a WHERE
+        # after a write waits for one, so a resolve committing meanwhile would be undone (#1975).
+        query = f"""
+            MATCH (n:Entity)
+            WHERE n.uuid IN $uuids AND n.scope = 'SESSION'
+            SET n._conflict_group_lock = true
+            REMOVE n._conflict_group_lock
+            WITH n
+            WHERE n.scope = 'SESSION'
+              AND NOT {memory_removed_cypher("n")}
+              AND {lifecycle_mutation_protection_cypher("n")}
+            SET n.scope = 'PERSISTENT',
+                n.freshness = 'ACTIVE',
+                n.promoted_at = datetime(),
+                n.ttl_expires = null
+            RETURN collect(n.uuid) AS promoted_uuids
+            """
         rows = self.neo4j.execute(query, params={"uuids": node_uuids})
         return [str(u) for u in (rows[0].get("promoted_uuids") or [])] if rows else []
 

@@ -290,7 +290,7 @@ Each node represents a memory unit stored in Neo4j. Labels: `Entity` or `Episodi
 | `id` / `uuid` | string | Primary identifier (stable UUID) |
 | `type` | string | `EPISODIC`, `SEMANTIC`, `PROCEDURAL`, `PREFERENCE`, `IDENTITY`, `TEMPORAL`, `SPATIAL` — each type has a `MemoryTypePolicy` in `domain/memory_types.py` that defines its decay thresholds, scoring parameters, and lifecycle rules |
 | `scope` | string | `SESSION`, `PERSISTENT`, `PROMOTED` |
-| `freshness` | string | `ACTIVE`, `COMPRESSED`, optionally `GONE`; post-v1 adds `STALE`, `ARCHIVED`. Not set on `SESSION` nodes |
+| `freshness` | string | `ACTIVE`, `COMPRESSED`, optionally `GONE`; post-v1 adds `STALE`, `ARCHIVED`. Not set on `SESSION` nodes, except `GONE` on one that `resolve_conflict` removed. A `GONE` memory stays out of recall, consolidation never promotes it, and it cannot join a conflict group |
 | `source` | string | `claude-code`, `discord-bot`, `manual`, `system-inferred`. On a merged node this is the single contributor that carries the authority — the LOWEST-tier label in `sources`, ties broken on contributor order — or the placeholder `merged` when the node has no contributors at all. It is not an append log; the pre-`01a10e4` comma-joined form (`'claude-code,project-scan'`) is legacy data that `source_confidence_for` cannot parse. |
 | `sources` | array[string] | Ordered, de-duplicated contributor labels. Written by entity merge (`domain/merge_delta.derive_merged_provenance`): survivor contributors keep their positions, the absorbed node's new ones append. Absent on nodes written before the property existed — readers fall back to splitting the legacy comma-joined `source`, but an explicitly EMPTY list means "no contributors" and must NOT fall back. The placeholder `merged` is never a member. Projected by `MEMORY_RETURN_FIELDS` and read by BOTH halves of structural recognition (`structural_memory.legacy_structural_memory_cypher` and `infer_legacy_structure_role`): a merged legacy structure row's `source` no longer says `project-scan`, so a reader consulting only `source` would surface it in recall as an ordinary memory. |
 | `corroboration` | int | How many INDEPENDENT writers assert this node: distinct source FAMILIES in `sources`, not distinct labels (`claude-code` and `claude-chat` are one writer; see `utils.source_family`). Deliberately separate from `source_confidence` — authority is who said it, corroboration is how much independent observation agrees, and neither is a function of merge count. |
@@ -765,9 +765,13 @@ When `scalar_history_enabled` is true, the recall pipeline runs a dedicated advi
 observation and authority. For slots with history data, it injects a `SCALAR_HISTORY` candidate
 (`similarity=0.85`, `is_scalar_authority=False`) and adds a `ScalarAuthorityVerdict(kind="history",
 status="advisory")` with `HISTORY_ENTRY` contributor IDs. The history lane activates for
-`PREVIOUS_VALUE`/`COMPARISON` query intents; for `CURRENT_STATE` queries it activates only when no
-`scalar_state` View exists (bounded support for unanchored slots). When `scalar_history_enabled` is
-false, stored `scalar_history` Views are excluded during metadata filtering (generic exclusion).
+questions the intent lens reads as historical (`_query_wants_history`), for
+`PREVIOUS_VALUE`/`COMPARISON` query intents, and for questions about a named past period or a change
+over time (`asks_about_past_period`); for other queries it activates only when no `scalar_state` View
+exists (bounded support for unanchored slots). A counted slot is stated by its counted verdict, so
+its history stays off while counting is on. `build_context` prints each list once, in its authority
+block, and leaves out the ranked copy unless that block does not fit. When `scalar_history_enabled` is false, stored
+`scalar_history` Views are excluded during metadata filtering (generic exclusion).
 
 ### Edge: Relation
 

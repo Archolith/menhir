@@ -156,6 +156,107 @@ def test_source_clock_meridiem_is_parsed_without_partial_tokens(source, expected
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("clock", "model", "expected"),
+    [
+        ("7:30 in the evening", "19:30", "19:30"),
+        ("10:30 at night", "22:30", "22:30"),
+        ("2:15 in the afternoon", "02:15", "14:15"),
+        ("6:30 every evening", "18:30", "18:30"),
+        ("5:45 in the evening", "17:45", "17:45"),
+        ("6:45 in the morning", "18:45", "06:45"),
+        ("12:30 in the afternoon", "00:30", "12:30"),
+        ("7:30", "19:30", "07:30"),
+        ("07:30", "19:30", "07:30"),
+        ("12:30", "00:30", "12:30"),
+        ("5:30 at night", "17:30", "17:30"),
+        ("5:45 every night", "17:45", "17:45"),
+        ("5:45 every night", "05:45", "05:45"),
+        ("5:45 at night", "17:46", "05:45"),
+        ("7:30 in the early evening", "07:30", "19:30"),
+        ("6:15 in the evenings", "06:15", "18:15"),
+        ("7:30 this evening", "19:30", "19:30"),
+        ("7:30 tonight", "19:30", "19:30"),
+        ("07:30 tonight", "19:30", "19:30"),
+        ("07:30 tonight", "07:30", "07:30"),
+        ("07:30 tonight", "19:31", "07:30"),
+        ("07:30 every morning", "19:30", "07:30"),
+        ("07:30 in the evening", "19:30", "19:30"),
+        ("7:30 on Friday evening", "19:30", "19:30"),
+        ("7:30 tomorrow evening", "19:30", "19:30"),
+        ("7:30 each evening", "19:30", "19:30"),
+        ("7:30 every Friday evening", "19:30", "19:30"),
+        ("7:30 on weekday evenings", "19:30", "19:30"),
+        ("7:30 tonight", "7:30 PM", "19:30"),
+        ("7:30 tonight", None, "19:30"),
+        ("9:15 on Saturday morning", "21:15", "09:15"),
+        ("3:00 every night", "15:00", "03:00"),
+        ("12:30 at night", "00:30", "00:30"),
+        ("12:30 in the morning", "12:30", "00:30"),
+        ("12:15 in the late morning", "12:15", "12:15"),
+        ("12:30 in the evening", "00:30", "00:30"),
+        ("12:30 in the evening", "12:30", "12:30"),
+        ("11:30 in the afternoon", "11:30", "11:30"),
+        ("7:30 p.m. every morning", "07:30", "19:30"),
+        ("7:30", "19:31", "07:30"),
+        ("7:30 am", "19:30", "07:30"),
+        ("19:30", "07:30", "19:30"),
+    ],
+)
+def test_clock_day_period_and_ambiguous_half_day(clock, model, expected):
+    source = f"My shift starts at {clock}."
+    out = extract_typed_scalars_once(
+        [_Ep(uuid="ep-1", content=source)],
+        _llm([_row(value=model, stated_span=source, when="")]),
+    )
+    assert [p.value for p in out] == [expected]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("source", "model", "expected"),
+    [
+        ("Every evening at 6:30 I walk.", "18:30", "18:30"),
+        ("This morning at 7:15 I ran.", "19:15", "07:15"),
+        ("Tonight at 8:00 I work.", "20:00", "20:00"),
+        ("My class is tomorrow evening at 7:30.", "19:30", "19:30"),
+        ("On Friday evening at 7:30 I have class.", "19:30", "19:30"),
+        ("In the evening, at 7:30, I read.", "19:30", "19:30"),
+        ("I work every evening. My train is at 07:30.", "19:30", "07:30"),
+    ],
+)
+def test_clock_period_before_time(source, model, expected):
+    out = extract_typed_scalars_once(
+        [_Ep(uuid="ep-1", content=source)],
+        _llm([_row(value=model, stated_span=source, when="")]),
+    )
+    assert [p.value for p in out] == [expected]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "source",
+    [
+        "I set my alarm for 6:30 every night.",
+        "I set my alarm for 6:30 every evening before bed.",
+        "I set my alarm for 6:30 at night.",
+        "I changed my alarm to 6:30 tonight.",
+        "I moved my wake-up time to 6:30 this evening.",
+        "I changed my alarm to 6:30 on Friday evening.",
+        "I changed my alarm to 06:30 on Friday evening.",
+        "I set my alarm every night at 6:30.",
+    ],
+)
+def test_period_of_another_event_does_not_move_a_morning_clock(source):
+    """The period says when the alarm is set, not when it rings, and the model read it that way."""
+    out = extract_typed_scalars_once(
+        [_Ep(uuid="ep-1", content=source)],
+        _llm([_row(value="06:30", stated_span=source, when="")]),
+    )
+    assert [p.value for p in out] == ["06:30"]
+
+
+@pytest.mark.unit
 def test_dotted_source_clock_cannot_corrupt_correct_model_value():
     source = "I wake at 7:30 p.m. every day"
     episodes = [_Ep(uuid="ep-1", content=source)]
