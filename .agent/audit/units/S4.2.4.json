@@ -29,7 +29,8 @@
     "src/menhir/infrastructure/falkor_backend/clock.py",
     "src/menhir/infrastructure/memory_queries_core.py",
     "src/menhir/infrastructure/startup_memory_reads.py",
-    "src/menhir/infrastructure/memory_queries_overview.py"
+    "src/menhir/infrastructure/memory_queries_overview.py",
+    "src/menhir/infrastructure/fence_reasons.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py#ConflictBridgesMixin",
@@ -59,7 +60,8 @@
     "tests/infrastructure/test_falkor_pipeline.py",
     "tests/infrastructure/test_falkor_tier3.py",
     "tests/test_cf120b_conflict_created_at_live.py",
-    "tests/test_same_tenant_links_live.py"
+    "tests/test_same_tenant_links_live.py",
+    "tests/infrastructure/test_removed_memories_stay_removed_online.py"
   ],
   "invariants": [
     {
@@ -93,6 +95,10 @@
     {
       "id": "I8",
       "text": "Stray function per R2: requeue_conflicts_for_llm_review_falkor is defined in falkor_backend/_consolidation_cypher_resolution.py:21-65, but it is conflict-state requeue logic, not resolution logic; it is imported and re-exported by falkor_backend/_consolidation_cypher.py:47-49 and falkor_backend/consolidation.py:33 (import) and :352 (the call). Its tenant-scoped requeue semantics are recorded in S4.2.2 I5."
+    },
+    {
+      "id": "I9",
+      "text": "A group stored before #1976 can hold a member an earlier resolve removed (GONE). list_conflict_groups leaves it out; replace and discard_new refuse it as keep_uuid or remove_uuid and never take it as an implied target (removed_member_uuids and refuse_removed_members in infrastructure/fence_reasons.py, called in validated_removals of both backends); it only leaves the group with the other members, and keep_both still closes the group."
     }
   ],
   "audits": [

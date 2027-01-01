@@ -38,6 +38,44 @@ def _note_unchecked(errors: list[str] | None, node_uuid: str) -> None:
         errors.append(node_uuid)
 
 
+async def _erase_covers(readable_ids: ReadableIds | None, node_uuid: str) -> bool:
+    return (readable_ids is not None
+            and node_uuid not in await asyncio.to_thread(readable_ids, [node_uuid]))
+
+
+async def _rank_without_removed(
+    search: Callable[..., Awaitable[list[tuple[str, str, float]] | None]],
+    query: str,
+    search_kwargs: dict[str, Any],
+) -> list[tuple[str, str, float]] | None:
+    """Live hits with their own ranks, or None to keep the ones already found (#1976).
+
+    ``classify_pair`` routes on the rank score, so a removed memory ranked above a live one would
+    hide a contradiction with it.
+    """
+    try:
+        return await search(query, **search_kwargs)
+    except Exception:  # noqa: BLE001 -- the first search already answered
+        logger.warning("Correlation search could not leave out removed memories", exc_info=True)
+        return None
+
+
+async def _search_live(
+    search_client: "GraphitiClient", node_uuid: str, query: str, search_kwargs: dict[str, Any],
+    readable_ids: ReadableIds | None,
+) -> list[tuple[str, str, float]] | None:
+    """The scan's hits, or None when an erase covers the node: each search sends its text."""
+    if await _erase_covers(readable_ids, node_uuid):
+        return None
+    similar = await search_client.search_scored(query, **search_kwargs)
+    if getattr(similar, "ranked_removed", False) is not True:
+        return similar
+    if await _erase_covers(readable_ids, node_uuid):
+        return None
+    return await _rank_without_removed(
+        search_client.search_scored_without_removed, query, search_kwargs) or similar
+
+
 async def scan_node(
     classify: PairClassifier,
     search_client: Any,
@@ -75,22 +113,21 @@ async def scan_node(
     signals always raise.
 
     Erases: ``query`` is the node's own text and the search sends it out, so with ``readable_ids``
-    a node an erase covers is skipped before the search and reported in ``errors``. So is one an
+    a node an erase covers is skipped before each search and reported in ``errors``. So is one an
     erase covers between the search and ``classify_pair``.
     """
     if not query.strip():
-        return CorrelationBatchResult(checked=1, skipped=1)
-    if readable_ids is not None and node_uuid not in await asyncio.to_thread(readable_ids, [node_uuid]):
-        _note_unchecked(errors, node_uuid)
         return CorrelationBatchResult(checked=1, skipped=1)
 
     search_kwargs: dict[str, Any] = {"num_results": num_results}
     if group_ids is not None:
         search_kwargs["group_ids"] = group_ids
     try:
-        similar = await search_client.search_scored(query, **search_kwargs)
+        similar = await _search_live(search_client, node_uuid, query, search_kwargs, readable_ids)
     except Exception:  # noqa: BLE001 -- the check is best-effort; the caller decides what a miss means
         logger.warning("Correlation search failed for node=%s", node_uuid, exc_info=True)
+        similar = None
+    if similar is None:
         _note_unchecked(errors, node_uuid)
         return CorrelationBatchResult(checked=1, skipped=1)
     # #469 D0 (b): the whole result list, excluded hits and empty results included.

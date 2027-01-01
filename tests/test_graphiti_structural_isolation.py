@@ -27,6 +27,23 @@ def test_structure_role_marks_graphiti_candidate_as_ineligible() -> None:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("freshness", "expected"),
+    [("GONE", CandidateFilterDecision.EXCLUDE), ("ACTIVE", CandidateFilterDecision.INCLUDE),
+     ("COMPRESSED", CandidateFilterDecision.INCLUDE)],
+)
+async def test_candidate_filter_excludes_a_memory_a_resolve_removed(
+    freshness: str, expected: CandidateFilterDecision,
+) -> None:
+    """#1975: nothing brings a removed memory back, so a new mention must not be attached to it."""
+    decision = await MenhirCandidateFilterHook().filter_candidate(SimpleNamespace(
+        extracted_node=_node("atlas"), candidate_node=_node("atlas", freshness=freshness),
+    ))
+    assert decision is expected
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_candidate_filter_excludes_structural_and_view_nodes() -> None:
     structural = _node("sample-app", structure_role="project", structure_path=".")
     view = _node("alice's coins: 37", is_view=True)

@@ -22,7 +22,7 @@ from menhir.domain.namespace import (
     tenant_scope_prefilter_cypher,
     verified_memory_scope_cypher,
 )
-from menhir.domain.recall_visibility import memory_retired_cypher
+from menhir.domain.recall_visibility import memory_removed_cypher, memory_retired_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.domain.timeline import timeline_instant
 from menhir.domain.verbatim_skip_status import effective_state_cypher
@@ -555,7 +555,8 @@ def fetch_memory_overview_falkor(repo: Any, namespace: str | None = None) -> dic
         WITH n, p, count(rv) AS retaining_views
         WITH n, {effective_state_cypher("n", "p")} AS effective_state,
              CASE WHEN n:Entity AND n.conflict_group_id IS NOT NULL
-                  THEN ({non_derived_view_cypher("n")} AND retaining_views = 0)
+                  THEN (NOT {memory_removed_cypher("n")}
+                        AND {non_derived_view_cypher("n")} AND retaining_views = 0)
                   ELSE false END AS conflict_live,
              coalesce(n.conflict_pending_since, n.conflict_created_at) AS pending_since
         RETURN count(n) AS total_memories,

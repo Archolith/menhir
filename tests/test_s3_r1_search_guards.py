@@ -141,6 +141,46 @@ async def test_cosine_count_full_probe_with_self_dead_and_unverified_rows(live: 
     ) == expected
 
 
+@pytest.mark.asyncio
+async def test_search_leaves_out_a_memory_a_resolve_removed() -> None:
+    """#1976: the correlation scan would pair a live memory with it, or stop at it."""
+    wrapper = _wrapper([_node("removed"), _node("live")], [
+        {"uuid": "removed", "name": "Removed", "removed": True},
+        {"uuid": "live", "name": "Live", "removed": False},
+    ])
+    hits = await wrapper.search_scored("fixture", group_ids=["named"])
+    assert hits == [("live", "Live", 0.8)]
+    assert hits.ranked_removed is True  # the scan asks again for ranks without it
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failed_lane", [None, "node_fulltext_search", "node_similarity_search"])
+async def test_a_removed_memory_does_not_lower_the_rank_of_a_live_one(
+    monkeypatch: pytest.MonkeyPatch, failed_lane: str | None,
+) -> None:
+    """#1976: 0.67 for the third place is below the conflict band, so the contradiction was missed."""
+    from graphiti_core.search import search_utils
+
+    nodes = [_node("self"), _node("removed"), _node("live")]
+    wrapper = _wrapper(nodes, [
+        {"uuid": "self", "name": "Self"},
+        {"uuid": "removed", "name": "Removed", "removed": True},
+        {"uuid": "live", "name": "Live"},
+    ])
+    for lane in ("node_fulltext_search", "node_similarity_search"):
+        effect = RuntimeError("lane down") if lane == failed_lane else None
+        monkeypatch.setattr(search_utils, lane, AsyncMock(return_value=nodes, side_effect=effect))
+    monkeypatch.setattr(wrapper, "embed_query", AsyncMock(return_value=[0.1]))
+
+    ranked = await wrapper.search_scored_without_removed(
+        "fixture", num_results=5, group_ids=["named"],
+    )
+
+    # With one lane down the scores of the first, complete search are better than half a fusion.
+    expected = [("self", "Self", 2.0), ("live", "Live", 1.0)] if failed_lane is None else None
+    assert ranked == expected
+
+
 @pytest.mark.parametrize("dialect", [NEO4J, FALKOR])
 def test_similar_count_admits_the_same_rows_as_entity_search(dialect: CypherDialect) -> None:
     count, search = (

@@ -38,6 +38,7 @@
     "tests/test_authority_requires_lane.py",
     "tests/test_counting_recall_authority_only.py",
     "tests/test_history_intent_current_advisory.py",
+    "tests/test_history_lane_past_period.py",
     "tests/test_issue_923_922_recall_degradation.py",
     "tests/test_s3_f1f2_enum_and_timestamp_fixes.py",
     "tests/test_scalar_view_freshness.py",
@@ -63,7 +64,7 @@
     },
     {
       "id": "I5",
-      "text": "Scalar-history verdicts are never authority."
+      "text": "Scalar-history verdicts are never authority. Beside a current, uncounted View the history lane runs only for a history cue, a previous-value or comparison intent, or a question asks_about_past_period recognises; a slot whose value never changed gives no history."
     }
   ],
   "audits": [

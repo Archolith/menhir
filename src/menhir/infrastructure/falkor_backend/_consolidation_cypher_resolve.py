@@ -26,6 +26,8 @@ from menhir.infrastructure.graph_text_inventory import (
 )
 from menhir.infrastructure.fence_reasons import (
     SEVERAL_NAMESPACES,
+    refuse_removed_members,
+    removed_member_uuids,
     resolve_refusal_detail,
     several_namespaces_detail,
 )
@@ -114,8 +116,11 @@ def resolve_conflict_group_falkor(
             raise ValueError(
                 f"keep_uuid {keep_uuid!r} is not a member of conflict_group_id={conflict_group_id!r}"
             )
+        # Same rule as Neo4j: a member an earlier resolve removed is never kept or removed (#1976).
+        already_removed = removed_member_uuids(rows)
+        refuse_removed_members(already_removed, keep_uuid=keep_uuid, remove_uuid=remove_uuid)
         if remove_uuid is None:
-            remove_uuids = sorted(u for u in member_uuids if u != keep_uuid)
+            remove_uuids = sorted(member_uuids - already_removed - {keep_uuid})
         else:
             if remove_uuid == keep_uuid:
                 raise ValueError("remove_uuid cannot equal keep_uuid")
@@ -157,7 +162,7 @@ def resolve_conflict_group_falkor(
         WHERE _rv_cnt = 0
         WITH n, {fence_key_cypher("n")} AS fence_key
         OPTIONAL MATCH (f:EvidenceNamespaceFence {{namespace_key: fence_key}})
-        RETURN n.uuid AS uuid, n.scope AS scope, n.name AS name,
+        RETURN n.uuid AS uuid, n.scope AS scope, n.name AS name, n.freshness AS freshness,
                fence_key AS fence_key, coalesce(f.erasure_epoch, 0) AS fence_epoch,
                NOT ({fence_idle_cypher("f")}) AS erasing
         """,

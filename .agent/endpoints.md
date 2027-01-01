@@ -557,6 +557,7 @@ Resolve one conflict group using explicit operator intent.
 - **`action`** (str): One of `keep_both`, `replace`, or `discard_new`.
 - **`keep_uuid`** (str, optional): UUID to retain for `replace` / `discard_new`.
 - **`remove_uuid`** (str, optional): Optional UUID to remove for `replace` / `discard_new`. When omitted, all non-`keep_uuid` members are removed.
+- A member that an earlier resolve removed is not listed and cannot be kept or removed again; `keep_both` closes a group that still holds one.
 - **`dry_run`** (bool, optional): Preview the exact mutation plan without writing (default: `false`).
 - **`allow_promoted_removal`** (bool, optional): Override PROMOTED-node protection for destructive resolution (default: `false`).
 - Dry-run and apply responses are compact JSON.

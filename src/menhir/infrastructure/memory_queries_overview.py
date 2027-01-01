@@ -15,7 +15,7 @@ from menhir.domain.namespace import (
     verified_memory_scope_cypher,
 )
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
-from menhir.domain.recall_visibility import default_recall_visibility_cypher
+from menhir.domain.recall_visibility import default_recall_visibility_cypher, memory_removed_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.domain.verbatim_skip_status import (
     effective_state_cypher,
@@ -107,7 +107,8 @@ class MemoryOverviewMixin(MemoryQueryBase):
             {skip_projection_lookup_cypher("n", "p")}
             WITH n, {effective_state_cypher("n", "p")} AS effective_state,
                  CASE WHEN n:Entity AND n.conflict_group_id IS NOT NULL
-                      THEN {automatic_lifecycle_protection_cypher("n")}
+                      THEN NOT {memory_removed_cypher("n")}
+                           AND {automatic_lifecycle_protection_cypher("n")}
                       ELSE false END AS conflict_live,
                  coalesce(n.conflict_pending_since, n.conflict_created_at) AS pending_since
             RETURN count(n) AS total_memories,
