@@ -1,0 +1,292 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "b557825bc3baa05caa50aec31cd3bd082a5c34b4",
+        "path": "src/menhir/cli/bootstrap.py"
+      },
+      {
+        "blob": "595f6d5d172492b40f8c5ebcfb0da3342c1bcefb",
+        "path": "src/menhir/core/bootstrap.py"
+      },
+      {
+        "blob": "c36158284ff91ac08e85b45d00a8e7a8d240a323",
+        "path": "src/menhir/domain/namespace.py"
+      },
+      {
+        "blob": "2a1bfba232c3f1705f2ff73385c9065a190ea3ac",
+        "path": "src/menhir/domain/recall.py"
+      },
+      {
+        "blob": "a38c55ef07eab99195dec452bc80ec4e3abb409c",
+        "path": "src/menhir/domain/recall_secret_guard.py"
+      },
+      {
+        "blob": "937d50c9dd898d7fecb19f4373acc5150e72c4ef",
+        "path": "src/menhir/infrastructure/preference_scopes.py"
+      },
+      {
+        "blob": "4971a257c4cdaedac1c947d4f0921219545448ef",
+        "path": "src/menhir/services/cross_encoder_rerank.py"
+      },
+      {
+        "blob": "ad966b1077e33e072d721cc96e59ba1c59e31c53",
+        "path": "src/menhir/services/preference_recall.py"
+      },
+      {
+        "blob": "79ed8becf0ca9d7298a19106043a2787138f51f1",
+        "path": "src/menhir/services/recall_pipeline.py"
+      },
+      {
+        "blob": "68e69391788a829db6101826427753ca4251463c",
+        "path": "src/menhir/services/recall_pipeline_core.py"
+      },
+      {
+        "blob": "2f80abe6440dbb27dd5ab697172d8cff3f2ce379",
+        "path": "src/menhir/services/recall_pipeline_history.py"
+      },
+      {
+        "blob": "fdcc4492251ee6d872bbe0ec62bf70ca9e3aec13",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "c61a6a1af3151c27ca787d826bea5f529e3a9435",
+        "path": "src/menhir/services/recall_policies.py"
+      },
+      {
+        "blob": "9c1e87514452a5f1a646b92d1754845002f50de8",
+        "path": "src/menhir/services/recall_service.py"
+      },
+      {
+        "blob": "bc239013f7382fe8c4235274267c80498788495e",
+        "path": "src/menhir/services/recall_support.py"
+      },
+      {
+        "blob": "55db7156fc2a06094d4f3fe4b8cf74fb7d648634",
+        "path": "src/menhir/services/recall_support_core.py"
+      },
+      {
+        "blob": "2084e2b8483ceb6f4c131c4003afc7ac23519219",
+        "path": "src/menhir/services/recall_support_rehydration.py"
+      },
+      {
+        "blob": "52e89d6e674b7a0422fe286c5585791993958a39",
+        "path": "src/menhir/services/timeline_service.py"
+      },
+      {
+        "blob": "0ff9c3c9aeed3fa2f48a233dae947d6d1c08612c",
+        "path": "tests/test_production_runtime_surface.py"
+      },
+      {
+        "blob": "6fe527c9a70062f4112571c5fa099b75260b0e89",
+        "path": "tests/test_recall_service.py"
+      },
+      {
+        "blob": "93de74213e1b3fe8b49ec0186288a7c02b6c6aab",
+        "path": "tests/test_s3_c16_recall_facade.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/cli/bootstrap.py",
+      "src/menhir/services/context_builder.py",
+      "src/menhir/services/preference_recall.py",
+      "src/menhir/services/recall_pipeline_run.py",
+      "src/menhir/services/recall_pipeline_sources.py",
+      "src/menhir/services/recall_support_adjacency.py",
+      "src/menhir/services/recall_support_frontier.py",
+      "src/menhir/services/recall_support_pending.py",
+      "src/menhir/services/timeline_service.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_production_runtime_surface.py tests/test_recall_service.py tests/test_s3_c16_recall_facade.py [140 passed, 2 skipped]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "087bbf425e5a8ca741c133237631e9887fd3b4acad693b15f9dea19516d19840"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "30bc65d0-22b9-424b-8ab6-0d718e39a649/F03",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "When cross-encoder rerank is off or fails (rerank is None), leading authority verdicts are neither protected by _cut_keeping nor pruned from authority_layer when top_results is sliced (recall_pipeline_run.py:1619-1637)."
+    },
+    {
+      "audit": "X02",
+      "finding_id": "741880fb-0186-4296-89d1-aeee2e23c27e/F10",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Timeline still reads value history from every scope when no namespace is given. Recall limits such calls to the default scope; timeline_service.py keeps rows of every scope."
+    },
+    {
+      "audit": "A04",
+      "finding_id": "741880fb-0186-4296-89d1-aeee2e23c27e/F11",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. rerank_model_dir is read without the lock that guards it. The model is loaded under a lock, but the directory is read outside it, so a reader can see the old value."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "741880fb-0186-4296-89d1-aeee2e23c27e/F12",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Some recall steps hide programming errors. Several broad exception handlers turn any error into a smaller result; only some of them tell the caller."
+    },
+    {
+      "audit": "A12",
+      "finding_id": "741880fb-0186-4296-89d1-aeee2e23c27e/F13",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. recall_support.py re-exports about 60 names nothing imports. The list includes standard-library modules, and several imports exist only to feed it."
+    },
+    {
+      "audit": "X02",
+      "finding_id": "741880fb-0186-4296-89d1-aeee2e23c27e/F14",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A blank namespace gets results but no preference labels. Recall resolves '   ' to the default namespace; the preference lookup uses the text as given and finds nothing."
+    },
+    {
+      "audit": "A12",
+      "finding_id": "741880fb-0186-4296-89d1-aeee2e23c27e/F15",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. _rehydration_tasks can be passed to the constructor. It is internal state, but the field is an init argument, so two services could share one set."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-recheck-history-on-past-period-2027-01-01.md",
+  "method_version": 1,
+  "prior_review_uuid": "cfd026b6-fd13-429d-87bc-d715931fb901",
+  "repository": "Archolith/menhir",
+  "review_uuid": "a70f3d33-2d26-420f-b122-cc701a80fa31",
+  "reviewed_at": "2027-01-01T21:24:24Z",
+  "reviewed_commit": "b07df26514b7f3890bdbf46151a2c5218e42e788",
+  "reviewer": "Claude Code (orchestrator)",
+  "schema": 1,
+  "scope_notes": "Recheck of cfd026b6-fd13-429d-87bc-d715931fb901 after questions about a named past period, a comparison with one, or a change over time show the list of earlier values, and context text prints that list once (#2045), not a second full review. The diff since ca1db5221 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "cfd026b6-fd13-429d-87bc-d715931fb901",
+  "unit": "S3.5.5",
+  "unknowns": [
+    "Whether label_preferences receives its arguments unchanged is not asserted by a test that was read in full."
+  ],
+  "unwired_code": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F13, F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F10, F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}

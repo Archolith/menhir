@@ -401,6 +401,15 @@ def _one_block(text: str) -> str:
     return _BLANK_LINES.sub("\n", text.replace("\r\n", "\n").replace("\r", "\n")).strip("\n")
 
 
+def _history_row(verdict: ScalarAuthorityVerdict, memories: Sequence[ScoredMemory]) -> ScoredMemory | None:
+    """The ranked copy of a history verdict. Its text names the subject and keeps hedged values,
+    which the verdict's contributor lines do not, so the verdict block prints that text instead."""
+    if verdict.kind != "history" or not verdict.view_uuid:
+        return None
+    return next((m for m in memories
+                 if m.uuid == verdict.view_uuid and m.view_kind == "scalar_history" and m.content), None)
+
+
 @dataclass
 class _ContextBudget:
     limit: int
@@ -848,7 +857,10 @@ class ContextBuilderService:
             authority_lines = [heading]
             if verdict.lower_bound:
                 authority_lines.extend(_count_match_lines(verdict))
-            for contributor in verdict.contributors:
+            history_row = _history_row(verdict, memories)
+            if history_row is not None:
+                authority_lines.append(str(history_row.content))
+            for contributor in verdict.contributors if history_row is None else ():
                 if is_counting_occurrence(contributor.operation):
                     authority_lines.append(_occurrence_contributor_line(contributor))
                     continue
@@ -886,6 +898,8 @@ class ContextBuilderService:
                 )
             if not budget.offer(_one_block("\n".join(authority_lines))):
                 break
+            if history_row is not None:  # printed above; a second copy only costs budget
+                memories = [m for m in memories if m is not history_row]
 
         # Preserve the replay-tested hint ordering while budgeting its separator.
         hint_line = _one_block(f"Query note: {recall_result.query_hint}") if recall_result.query_hint else None

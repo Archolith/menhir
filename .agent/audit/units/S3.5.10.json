@@ -32,7 +32,8 @@
     "tests/test_context_packing_172.py",
     "tests/test_context_builder_history_verdict.py",
     "tests/test_all_warden_labels.py",
-    "tests/test_conflicts_on_still_true_questions.py"
+    "tests/test_conflicts_on_still_true_questions.py",
+    "tests/test_history_lane_past_period.py"
   ],
   "invariants": [
     {
@@ -41,7 +42,7 @@
     },
     {
       "id": "I2",
-      "text": "Authority blocks are offered before ranked memories. The first one that does not fit sets truncated and ends the loop with break, so every later, possibly smaller block is dropped (#1290). Ranked memories and sources instead skip an entry that does not fit and still try the later ones."
+      "text": "Authority blocks are offered before ranked memories. The first one that does not fit sets truncated and ends the loop with break, so every later, possibly smaller block is dropped (#1290). Ranked memories and sources instead skip an entry that does not fit and still try the later ones. A history verdict prints the text of its ranked scalar_history row, and that row is then left out of the ranked list and memory_ids; when the block does not fit, the row stays."
     },
     {
       "id": "I3",

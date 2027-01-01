@@ -1328,7 +1328,7 @@ async def _run_recall(
     # --- Scalar history advisory lane (flag-gated) ---
     # When scalar_history_enabled, surface scalar_history Views as advisory context for
     # slots discovered by the observation lane above. This is the Slice 3 recall contract:
-    # - activate for history/change/comparison questions;
+    # - activate for history/change/comparison questions, and for a named past period;
     # - activate as bounded support when a current-state query has no anchored scalar state;
     # - remain below an authoritative scalar_state head when both exist;
     # - label delta-only slots "advisory history — not an absolute current total";
@@ -1349,6 +1349,8 @@ async def _run_recall(
             _sh_wants_history = (
                 _query_wants_history(query, enabled=tuning.enable_intent_lens)
                 or _sh_intent in (QueryIntent.COMPARISON, QueryIntent.PREVIOUS_VALUE)
+                # The current value does not lead these (#1945), so show the earlier ones too.
+                or asks_about_past_period(query, current_year=temporal.now.year)
             )
             _sh_existing = {str(c["uuid"]) for c in candidate_inputs}
             _sh_added = 0
@@ -1364,7 +1366,7 @@ async def _run_recall(
                 if _sh_min_sim > 0 and _obs_slot_best_cosine.get(
                         (subj, attr, scp, vk, un), float("-inf")) < _sh_min_sim:
                     continue
-                # Read gate: history/comparison → unless the slot's View is counted; current-state
+                # Read gate: history/comparison/past period → unless the slot's View is counted; others
                 # → only when no scalar_state View exists (bounded support for unanchored slots).
                 _state_view = await asyncio.to_thread(
                     service.graph_adapter.fetch_current_scalar_view_for_slot,
