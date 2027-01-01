@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 
 from menhir.domain.candidate_write import TURN_ID_NAMESPACE
+from menhir.domain.session import new_session
 from menhir.domain.structured_candidate import parse_structured_candidate
 from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
@@ -163,6 +164,38 @@ class _World:
         assert done["status"] == "approved", done
         return {"cand": cand, "turn": turn_id(cand), "subject": subject}
 
+    def unlinked_episode(self, cand: str, monkeypatch: pytest.MonkeyPatch) -> str:
+        """Approve, and die between committing the evidence episode and listing it."""
+        listed = self.state(cand).get("approval_episode_uuids") or []
+
+        def crash(**_: Any) -> None:
+            raise _Crash
+
+        with monkeypatch.context() as patch:
+            patch.setattr(self.adapter, "set_candidate_episode", crash)
+            with pytest.raises(_Crash):
+                self.approve(cand)
+        rows = self.store.execute(
+            "MATCH (e:Episodic {session_id:$s, source:'candidate-approval'}) "
+            "WHERE NOT e.uuid IN $listed RETURN e.uuid AS uuid",
+            params={"s": f"candidate:{cand}", "listed": listed},
+        )
+        assert len(rows) == 1
+        episode = rows[0]["uuid"]
+        assert episode not in (self.state(cand).get("approval_episode_uuids") or [])
+        self.assert_held(cand, "candidate_structured")
+        self.assert_held(episode, "content")
+        return episode
+
+    def memory(self, content: str, *, session_id: str, source: str) -> str:
+        """A memory stored through the real intake, as a client's ``add_memory`` is."""
+        result = asyncio.run(self.intake.queue_episode_for_enrichment(
+            content, new_session("client", session_id=session_id), source,
+            namespace=self.ns,
+        ))
+        assert result.episode_id, result
+        return str(result.episode_id)
+
     def pause_before_write(self, cand: str, monkeypatch: pytest.MonkeyPatch) -> None:
         """Leave the candidate ``binding`` with nothing written."""
 
@@ -263,7 +296,7 @@ def world(store: Any, tag: str, tmp_path: Path) -> _World:  # noqa: F811
 # --------------------------------------------------------------------------- approved
 
 
-@pytest.mark.parametrize("copy", ["queue", "graphiti", "turn"])
+@pytest.mark.parametrize("copy", ["queue", "graphiti", "turn", "cand"])
 def test_mention_form_erase_from_any_copy(world: _World, copy: str) -> None:
     ids = world.approved_mention()
     world.assert_approved_copies(ids)
@@ -333,28 +366,87 @@ def test_erasing_the_older_of_two_approval_episodes(world: _World) -> None:
 
 def test_episode_committed_but_not_linked(world: _World, monkeypatch: pytest.MonkeyPatch) -> None:
     cand = world.add()["uuid"]
-
-    def crash(**_: Any) -> None:
-        raise _Crash
-
-    with monkeypatch.context() as patch:
-        patch.setattr(world.adapter, "set_candidate_episode", crash)
-        with pytest.raises(_Crash):
-            world.approve(cand)
-    rows = world.store.execute(
-        "MATCH (e:Episodic {session_id:$s, source:'candidate-approval'}) RETURN e.uuid AS uuid",
-        params={"s": f"candidate:{cand}"},
-    )
-    assert len(rows) == 1
-    episode = rows[0]["uuid"]
-    assert not world.state(cand).get("approval_episode_uuids")
-    world.assert_held(cand, "candidate_structured")
-    world.assert_held(episode, "content")
+    episode = world.unlinked_episode(cand, monkeypatch)
 
     out = world.erase(episode)
 
     assert out["reason"] == "erased", out
     world.assert_clean()
+
+
+@pytest.mark.parametrize("target", ["cand", "first", "second"])
+def test_second_attempts_episode_committed_but_not_linked(
+    world: _World, monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    """The first attempt's episode is listed, the second's is not: any id reaches both."""
+    cand, first = world.ingesting()
+    world.park_failed(first)
+    assert world.approve(cand)["reason"] == "episode_failed"
+    second = world.unlinked_episode(cand, monkeypatch)
+    world.assert_held(first, "content")
+
+    out = world.erase({"cand": cand, "first": first, "second": second}[target])
+
+    assert out["reason"] == "erased", out
+    world.assert_clean()
+
+
+def test_erasing_a_memory_admitted_on_the_approval_turn(world: _World) -> None:
+    ids = world.approved_entity()
+    memory = world.memory("an unrelated remark", session_id="chat-1", source="cli")
+    world.store.execute(
+        "MATCH (e:Episodic {uuid:$e}), (t:TurnEvidence {turn_id:$t}) CREATE (e)-[:ADMITTED_ON]->(t)",
+        params={"e": memory, "t": ids["turn"]},
+    )
+    world.assert_approved_copies(ids)
+
+    out = world.erase(memory)
+
+    assert out["reason"] == "erased", out
+    world.assert_clean(ids["subject"])
+
+
+def test_erasing_one_claim_keeps_its_message_and_names_it(world: _World) -> None:
+    """A typed-assertion id erases that claim only (docs/your-data.md); the message clears the rest."""
+    ids = world.approved_entity()
+    world.assert_approved_copies(ids)
+    rows = world.store.execute(
+        "MATCH (:TurnEvidence {turn_id:$t})-[:FOUNDS]->(a:TypedAssertion) RETURN a.assertion_id AS id",
+        params={"t": ids["turn"]},
+    )
+    claim = rows[0]["id"]
+
+    first = world.erase(claim)
+
+    assert first["reason"] == "erased", first
+    assert ids["turn"] in describe_erase(claim, first)
+    assert world.holds(ids["turn"]) and world.holds(ids["cand"])
+
+    second = world.erase(ids["turn"])
+
+    assert second["reason"] == "erased", second
+    world.assert_clean(ids["subject"])
+
+
+def test_a_memory_posing_as_approval_evidence_cannot_erase_a_suggestion(world: _World) -> None:
+    """``source`` and ``session_id`` are the client's to choose, so they prove nothing."""
+    cand = world.add()["uuid"]
+    forged = world.memory(
+        "something else entirely", session_id=f"candidate:{cand}", source="candidate-approval"
+    )
+    rows = world.store.execute(
+        "MATCH (e:Episodic {uuid:$e}) RETURN e.source AS source, e.session_id AS session",
+        params={"e": forged},
+    )
+    assert [(r["source"], r["session"]) for r in rows] == [
+        ("candidate-approval", f"candidate:{cand}")
+    ], "the forgery did not reach the graph, so this case proves nothing"
+
+    out = world.erase(forged)
+
+    assert out["reason"] == "erased", out
+    world.assert_held(cand, "candidate_structured")
+    assert world.state(cand)["approval_state"] == "pending"
 
 
 @pytest.mark.parametrize("phase", ["ingesting", "binding"])

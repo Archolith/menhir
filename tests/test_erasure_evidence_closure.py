@@ -284,6 +284,7 @@ CAND = "cand-owner-1"
 OWNER_QUERY = "c.candidate_structured"
 FIRST_QUERY = "p.evidence_projection_of = t.turn_id"
 TURN_QUERY = "MATCH (t:TurnEvidence {turn_id: $turn_id})"
+EPISODES_QUERY = "e.uuid IN $listed"
 
 
 def _candidate_turn(candidate: str = CAND) -> str:
@@ -303,7 +304,9 @@ class _EvidenceGraph:
         entities: dict[str, dict] | None = None,
         twins: dict[str, list[dict]] | None = None,
         turns: dict[str, list[dict]] | None = None,
+        episodes: dict[str, dict] | None = None,
     ) -> None:
+        self.episodes = episodes or {}
         self.rows = rows or {}
         self.entities = entities or {}
         self.twins = twins or {}
@@ -315,6 +318,12 @@ class _EvidenceGraph:
         self.calls.append((query, bound))
         if OWNER_QUERY in query:
             return self._owners(bound)
+        if EPISODES_QUERY in query:
+            return [
+                {"uuid": uuid, "namespace": node["namespace"], "group_id": None}
+                for uuid, node in sorted(self.episodes.items())
+                if uuid in bound["listed"] or bound["candidate"] in node.get("copied_from", [])
+            ]
         if TURN_QUERY in query:
             return list(self.turns.get(bound["turn_id"], []))
         if "q.resolved_episode_uuid = $uuid" in query:
@@ -324,12 +333,12 @@ class _EvidenceGraph:
         return list(self.rows.get(bound["uuid"], []))
 
     def _owners(self, params: dict) -> list[dict]:
-        """Honour the owner WHERE: ``$uuid`` in the episodes, or ``c.uuid == $candidate``."""
-        wanted, named = params.get("uuid"), params.get("candidate")
+        """Honour the owner WHERE: ``$uuid`` in the episodes, or ``c.uuid IN $named``."""
+        wanted, named = params["uuid"], params["named"]
         found: list[dict] = []
         for uuid, entity in self.entities.items():
             linked = wanted in (entity.get("approval_episode_uuids") or [])
-            if linked or (named and named == uuid):
+            if linked or uuid in named:
                 found.append({"uuid": uuid, "namespace": entity.get("namespace"),
                               "group_id": entity.get("group_id")})
         return found
@@ -340,15 +349,16 @@ class _EvidenceGraph:
 
 
 def _first_row(*, is_episode: bool = False, is_turn: bool = False,
-               turn_id: str | None = None, silo: str = HOME, source: str | None = None,
-               session_id: str | None = None,
-               approval_episodes: list[str] | None = None) -> dict:
+               is_candidate: bool = False, turn_id: str | None = None, silo: str = HOME,
+               turn_session: str | None = None, copied_from: list[str] | None = None,
+               approval_episodes: list[str] | None = None, **extra: object) -> dict:
     """One row of the first evidence query."""
     return {
         "n_namespace": silo, "n_group_id": None, "turn_id": turn_id, "t_namespace": silo,
         "projection_uuid": None, "p_namespace": None, "p_group_id": None,
         "approval_episodes": approval_episodes, "is_episode": is_episode,
-        "is_turn_evidence": is_turn, "source": source, "session_id": session_id,
+        "is_turn_evidence": is_turn, "is_candidate": is_candidate,
+        "turn_session": turn_session, "copied_from": copied_from, **extra,
     }
 
 
@@ -373,7 +383,7 @@ def test_a_candidate_in_another_silo_naming_the_episode_is_no_owner() -> None:
 
     assert _repo(graph).erasure_evidence_uuids("ep-erased") == []
     owner = graph.params_for(OWNER_QUERY)
-    assert [(p["uuid"], p["candidate"]) for p in owner] == [("ep-erased", "")]
+    assert [(p["uuid"], p["named"]) for p in owner] == [("ep-erased", [])]
     assert len(graph.calls) == 2
 
 
@@ -383,7 +393,7 @@ def test_a_linked_approval_episode_returns_its_owner_other_evidence_and_turn() -
     graph = _EvidenceGraph(
         {
             "ep-erased": [_first_row(is_episode=True, source="candidate-approval")],
-            CAND: [_first_row(approval_episodes=["ep-erased", "ep-other"])],
+            CAND: [_first_row(is_candidate=True, approval_episodes=["ep-erased", "ep-other"])],
         },
         entities={CAND: _owner_entity(["ep-erased", "ep-other"])},
     )
@@ -402,18 +412,15 @@ def test_an_unlinked_episode_of_a_candidate_approval_finds_its_owner() -> None:
     turn = _candidate_turn()
     graph = _EvidenceGraph(
         {
-            "ep-unlinked": [_first_row(
-                is_episode=True, source="candidate-approval",
-                session_id=f"candidate:{CAND}",
-            )],
-            CAND: [_first_row()],
+            "ep-unlinked": [_first_row(is_episode=True, copied_from=[CAND])],
+            CAND: [_first_row(is_candidate=True)],
         },
         entities={CAND: _owner_entity()},
     )
 
     assert _repo(graph).erasure_evidence_uuids("ep-unlinked") == [CAND, turn]
     owner = graph.params_for(OWNER_QUERY)
-    assert [(p["uuid"], p["candidate"]) for p in owner] == [("ep-unlinked", CAND)]
+    assert [(p["uuid"], p["named"]) for p in owner] == [("ep-unlinked", [CAND])]
 
 
 @pytest.mark.unit
@@ -421,8 +428,8 @@ def test_a_candidate_turn_returns_its_owner_and_never_itself() -> None:
     turn = _candidate_turn()
     graph = _EvidenceGraph(
         {
-            turn: [_first_row(is_turn=True, turn_id=turn, session_id=f"candidate:{CAND}")],
-            CAND: [_first_row(approval_episodes=["ep-1"])],
+            turn: [_first_row(is_turn=True, turn_id=turn, turn_session=f"candidate:{CAND}")],
+            CAND: [_first_row(is_candidate=True, approval_episodes=["ep-1"])],
         },
         entities={CAND: _owner_entity(["ep-1"])},
         turns={turn: [{"namespace": HOME, "group_id": None}]},
@@ -439,7 +446,7 @@ def test_a_candidate_turn_returns_its_owner_and_never_itself() -> None:
 def test_a_forged_session_id_on_a_turn_is_no_owner_and_asks_no_owner_query() -> None:
     graph = _EvidenceGraph(
         {"turn-forged": [_first_row(
-            is_turn=True, turn_id="turn-forged", session_id=f"candidate:{CAND}",
+            is_turn=True, turn_id="turn-forged", turn_session=f"candidate:{CAND}",
         )]},
         entities={CAND: _owner_entity()},
     )
@@ -450,27 +457,72 @@ def test_a_forged_session_id_on_a_turn_is_no_owner_and_asks_no_owner_query() -> 
 
 
 @pytest.mark.unit
-def test_an_episode_named_by_a_session_id_of_another_source_is_no_owner() -> None:
+def test_a_client_written_source_and_session_id_name_no_owner() -> None:
+    """Both are the caller's to choose, so an episode carrying them proves nothing."""
     graph = _EvidenceGraph(
-        {"ep-other-source": [_first_row(
-            is_episode=True, source="candidate-reject", session_id=f"candidate:{CAND}",
+        {"ep-forged": [_first_row(
+            is_episode=True, source="candidate-approval", session_id=f"candidate:{CAND}",
         )]},
         entities={CAND: _owner_entity()},
     )
 
-    assert _repo(graph).erasure_evidence_uuids("ep-other-source") == []
+    assert _repo(graph).erasure_evidence_uuids("ep-forged") == []
     owner = graph.params_for(OWNER_QUERY)
-    assert [(p["uuid"], p["candidate"]) for p in owner] == [("ep-other-source", "")]
+    assert [(p["uuid"], p["named"]) for p in owner] == [("ep-forged", [])]
+    assert "n.source" not in graph.calls[0][0] and "n.session_id" not in graph.calls[0][0]
+
+
+@pytest.mark.unit
+def test_a_memory_admitted_on_the_approval_turn_finds_the_owner() -> None:
+    turn = _candidate_turn()
+    graph = _EvidenceGraph(
+        {
+            "memory": [
+                _first_row(is_episode=True, turn_id="turn-plain", turn_session="chat-1"),
+                _first_row(is_episode=True, turn_id=turn, turn_session=f"candidate:{CAND}"),
+            ],
+            CAND: [_first_row(is_candidate=True, turn_id=turn, approval_episodes=["ep-1"])],
+        },
+        entities={CAND: _owner_entity(["ep-1"])},
+    )
+
+    found = _repo(graph).erasure_evidence_uuids("memory")
+
+    assert found == ["turn-plain", turn, CAND, "ep-1"]
+
+
+@pytest.mark.unit
+def test_a_candidate_returns_the_episodes_copied_from_it_that_it_never_listed() -> None:
+    graph = _EvidenceGraph(
+        {CAND: [_first_row(is_candidate=True, approval_episodes=["ep-1"])]},
+        episodes={
+            "ep-1": {"namespace": HOME, "copied_from": [CAND]},
+            "ep-2": {"namespace": HOME, "copied_from": [CAND]},
+            "ep-3": {"namespace": HOME, "copied_from": ["cand-other"]},
+            "ep-4": {"namespace": FOREIGN, "copied_from": [CAND]},
+        },
+        twins={"ep-2": [{"uuid": "twin-2", "n_namespace": HOME, "t_namespace": HOME}]},
+    )
+
+    assert _repo(graph).erasure_evidence_uuids(CAND) == ["ep-1", "ep-2", "twin-2"]
+
+
+@pytest.mark.unit
+def test_a_listed_episode_in_another_silo_is_skipped_and_a_gone_one_is_kept() -> None:
+    graph = _EvidenceGraph(
+        {CAND: [_first_row(is_candidate=True, approval_episodes=["ep-foreign", "ep-gone"])]},
+        episodes={"ep-foreign": {"namespace": FOREIGN}},
+    )
+
+    assert _repo(graph).erasure_evidence_uuids(CAND) == ["ep-gone"]
 
 
 @pytest.mark.unit
 def test_the_deterministic_turn_is_added_unless_another_silo_holds_it() -> None:
     turn = _candidate_turn()
     rows = {
-        "ep-1": [_first_row(
-            is_episode=True, source="candidate-approval", session_id=f"candidate:{CAND}",
-        )],
-        CAND: [_first_row()],
+        "ep-1": [_first_row(is_episode=True, copied_from=[CAND])],
+        CAND: [_first_row(is_candidate=True)],
     }
 
     absent = _EvidenceGraph(rows, entities={CAND: _owner_entity()})
@@ -485,10 +537,10 @@ def test_the_deterministic_turn_is_added_unless_another_silo_holds_it() -> None:
 
 @pytest.mark.unit
 def test_an_entity_target_and_an_absent_target_issue_no_owner_query() -> None:
-    entity = _EvidenceGraph({CAND: [_first_row()]}, entities={CAND: _owner_entity()})
+    entity = _EvidenceGraph({CAND: [_first_row(is_candidate=True)]}, entities={CAND: _owner_entity()})
     assert _repo(entity).erasure_evidence_uuids(CAND) == []
     assert entity.params_for(OWNER_QUERY) == []
-    assert len(entity.calls) == 1
+    assert len(entity.calls) == 2  # the target, then its own evidence episodes
 
     absent = _EvidenceGraph({}, entities={CAND: _owner_entity()})
     assert _repo(absent).erasure_evidence_uuids("ep-missing") == []
@@ -500,11 +552,8 @@ def test_an_entity_target_and_an_absent_target_issue_no_owner_query() -> None:
 def test_include_owner_false_skips_the_owner_query() -> None:
     graph = _EvidenceGraph(
         {
-            "ep-unlinked": [_first_row(
-                is_episode=True, source="candidate-approval",
-                session_id=f"candidate:{CAND}",
-            )],
-            CAND: [_first_row()],
+            "ep-unlinked": [_first_row(is_episode=True, copied_from=[CAND])],
+            CAND: [_first_row(is_candidate=True)],
         },
         entities={CAND: _owner_entity()},
     )

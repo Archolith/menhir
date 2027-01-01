@@ -335,6 +335,7 @@ Episode nodes are provenance anchors created by each ingestion call. Label: `Epi
 | `bootstrap_scope` | string or null | Requested startup selector carried through enrichment only when `user_flagged=true`; null means retention-only. |
 | `created_at` | timestamp | When the episode node was written |
 | `content` | string | Original episode text |
+| `copied_from_uuids` | list or null | Nodes this episode's text was copied from, written at queue creation from the server's own `CopySource` (never from client input). An erase uses it to pair an approved suggestion with its evidence episodes. Absent on ordinary memories and on rows created before it existed. |
 | `ingest_source_capture_version` | integer or null | ADR 0011 version of the scrubbed queue source artifact. Written only with initial queue creation. Legacy rows and evidence projections may lack this field. |
 | `ingest_embedding_input_version` / `ingest_embedding_input_sha256` / `ingest_embedding_input_at` | integer / string / datetime or null | Version and SHA-256 of the exact redacted, bounded text passed to the source-memory embedder, plus the vector's write time. Stored on the same write as the vector and model label, and cleared when an unreceipted writer replaces the vector. A receipt counts only while `ingest_embedding_input_at` equals `content_embedding_at`, so a pre-receipt writer that replaces the vector invalidates it. Erasure removes these fields with the source artifact. |
 | `processing_state` | string | `PENDING`, `ENRICHING`, `READY`, `FAILED` |
