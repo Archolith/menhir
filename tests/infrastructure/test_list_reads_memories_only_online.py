@@ -293,6 +293,31 @@ def test_copy_of_an_erased_memory_is_left_out(store: Any, seeded: str, read: str
     assert _uid(seeded, _ORDINARY_ENTITY) in returned
 
 
+@pytest.mark.parametrize("read", ["recent", "by_scope"])
+@pytest.mark.parametrize("namespaced", [True, False])
+@pytest.mark.parametrize("sign", ["erased_at", "substage"])
+def test_blank_row_of_an_erased_memory_is_left_out(
+    store: Any, seeded: str, read: str, namespaced: bool, sign: str
+) -> None:
+    """An erase can keep a content-less row; with no erase marker left, either sign hides it."""
+    stamp = "$stamp" if dialect_for(store).native else "datetime($stamp)"
+    erased = f"erased_at: {stamp}" if sign == "erased_at" else "processing_substage: 'deleted_by_user'"
+    blank = _uid(seeded, "blank")
+    store.execute(
+        "CREATE (:Episodic {uuid: $uuid, namespace: $ns, type: 'FACT', scope: 'PERSISTENT', "
+        "freshness: 'ACTIVE', memory_retired: false, processing_state: 'FAILED', "
+        f"created_at: {stamp}, valid_at: {stamp}, {erased}}})",
+        params={"uuid": blank, "ns": seeded, "stamp": "2020-03-01T00:00:00+00:00"},
+    )
+    repo = build_graph_backend(store).memory_queries()
+    rows = _read(repo, read, seeded if namespaced else None, limit=50)
+    returned = {row["uuid"] for row in rows if str(row["uuid"] or "").startswith(seeded)}
+    assert returned == _ordinary_uuids(read, seeded)
+    if namespaced:
+        # The blank row is the newest, so it would take the only slot if it were cut too late.
+        assert _read(repo, read, seeded, limit=1)[0]["uuid"] in _ordinary_uuids(read, seeded)
+
+
 def test_by_scope_without_namespace_excludes_non_memories(store: Any, seeded: str) -> None:
     repo = build_graph_backend(store).memory_queries()
     rows = repo.fetch_memories_by_scope("PERSISTENT", limit=50, namespace=None)
