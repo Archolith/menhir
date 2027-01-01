@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import pytest
 
+from menhir.domain.retrieval_tuning import RetrievalTuningConfig
 from tests.test_scalar_history_recall import (
     _build_svc,
     _postcard_history_view,
@@ -21,7 +22,7 @@ PAST = [
     "what was my postcard count last year",
     "is my postcard count higher than last year",
     "how has my postcard count changed over time",
-    "how many postcards did I have in March",
+    "was my postcard count lower last month",
 ]
 PRESENT = [
     "how many postcards do I have",
@@ -40,13 +41,14 @@ def _state_view(**extra) -> dict:
     }
 
 
-async def _recall(client, adapter, query, *, history=None, state=None, authority=True, **kwargs):
+async def _recall(client, adapter, query, *, history=None, state=None, authority=True,
+                  tuning=None, **kwargs):
     _setup_search_and_metadata(client, adapter)
     _setup_observation_lane(
         adapter, history_view=history or _postcard_history_view(), state_view=state or _state_view())
     svc = _build_svc(client, adapter, scalar_view_authority_enabled=authority,
                      scalar_history_enabled=True, **kwargs)
-    return await svc.recall(query, namespace="proj")
+    return await svc.recall(query, namespace="proj", tuning=tuning)
 
 
 def _history(res):
@@ -93,6 +95,24 @@ async def test_a_value_that_never_changed_gives_no_list(
     history.update(entry_count=1, operation_counts={"absolute": 1})
     res = await _recall(stub_graphiti_client, stub_memory_graph_adapter, PAST[0], history=history)
     assert _history(res) == ([], [])
+
+
+async def test_a_loosely_related_slot_gives_no_list(
+    stub_graphiti_client, stub_memory_graph_adapter,
+):
+    res = await _recall(stub_graphiti_client, stub_memory_graph_adapter, PAST[0],
+                        tuning=RetrievalTuningConfig(scalar_verdict_min_similarity=0.99))
+    assert _history(res) == ([], [])
+
+
+@pytest.mark.parametrize(("subject", "shown"), [("ent-postcards", True), ("ent-someone-else", False)])
+async def test_only_the_asked_about_subject_gives_a_list(
+    stub_graphiti_client, stub_memory_graph_adapter, monkeypatch, subject, shown,
+):
+    monkeypatch.setattr("menhir.services.replaced_value_match.resolve_query_subjects",
+                        lambda *args, **kwargs: {subject})
+    rows, _ = _history(await _recall(stub_graphiti_client, stub_memory_graph_adapter, PAST[0]))
+    assert bool(rows) is shown
 
 
 async def test_a_counted_slot_still_gives_no_list(

@@ -91,8 +91,8 @@ again would take a new decision and a new design. What recall returns does not c
 Still in use:
 
 - `authority_query_intent`, now in `scalar_view_authority.py`. A question about a previous value keeps
-  the View from leading (decision 5), and the same answer decides when the history lane runs. A bare
-  question is still ambiguous, not current-state (decision 2), and a View may lead it.
+  the View from leading (decision 5), and the same answer helps decide when the history lane runs (it
+  also runs for a question about a named past period, `asks_about_past_period`). A bare question is still ambiguous, not current-state (decision 2), and a View may lead it.
 - `suppressible_provenance` and `replaced_value_match`. The retire judge uses them to nominate
   memories that state only a replaced value. It writes nothing.
 
