@@ -1754,9 +1754,10 @@ def test_similar_count_leaves_out_memories_no_longer_in_use(
         params = {"uuids": ids, **graphiti_search_scope_params([tag])}
         rows = matrix_store.execute(similar_count_admission_query(dialect), params)
         assert {row["uuid"].removeprefix(f"{tag}-"): row["live"] for row in rows} == expected
-        # Entity search admission is unchanged: it still returns every one of them.
+        # Entity search admission returns every one of them and marks only the GONE one (#1976).
         searched = matrix_store.execute(ENTITY_SEARCH_ADMISSION_QUERY, params)
         assert {row["uuid"] for row in searched} == set(ids)
+        assert [row["uuid"] for row in searched if row["removed"]] == [f"{tag}-gone"]
 
         async def execute_query(query: str, **kwargs: object) -> tuple[list[dict], None, None]:
             return matrix_store.execute(query, kwargs), None, None

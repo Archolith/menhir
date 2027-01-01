@@ -21,6 +21,8 @@ from menhir.infrastructure.erasure_fence import fence_key_cypher
 from menhir.infrastructure.erasure_fence_cypher import episode_erasure_lookup_cypher
 from menhir.infrastructure.fence_reasons import (
     SEVERAL_NAMESPACES,
+    refuse_removed_members,
+    removed_member_uuids,
     resolve_refusal_detail,
     several_namespaces_detail,
 )
@@ -74,6 +76,9 @@ class ConflictResolveMixin:
         write-locked, then membership, keep and PROMOTED are re-checked, each target is absorbed
         at most once, and only then are members marked GONE and bridged. A refused absorption
         (erasure fence) or a changed member raises ``ConflictResolveRefused`` and changes nothing.
+
+        A member an earlier resolve removed (GONE) cannot be kept or removed again; it only leaves
+        the group with the others (#1976).
 
         ``resolution_status`` defaults to ``'resolved'``; the scheduler's auto-resolve path is
         ``auto_resolve_settled_conflict_group``, not this method.
@@ -146,15 +151,19 @@ class ConflictResolveMixin:
             raise ValueError(f"action={action!r} requires keep_uuid")
 
         def validated_removals(rows: list[dict[str, Any]]) -> list[str]:
-            """The python guards: keep and targets are members, targets are not PROMOTED."""
+            """The python guards: keep and targets are live members, targets are not PROMOTED."""
             member_uuids = {str(row.get("uuid") or "") for row in rows if row.get("uuid")}
             if keep_uuid not in member_uuids:
                 raise ValueError(
                     f"keep_uuid {keep_uuid!r} is not a member of conflict_group_id={conflict_group_id!r}"
                 )
+            # A group written before #1976 can hold a member an earlier resolve removed. The
+            # listing and the dry run leave it out, so it is never kept, absorbed or removed again.
+            already_removed = removed_member_uuids(rows)
+            refuse_removed_members(already_removed, keep_uuid=keep_uuid, remove_uuid=remove_uuid)
 
             if remove_uuid is None:
-                remove_uuids = sorted(uuid for uuid in member_uuids if uuid != keep_uuid)
+                remove_uuids = sorted(member_uuids - already_removed - {keep_uuid})
             else:
                 if remove_uuid == keep_uuid:
                     raise ValueError("remove_uuid cannot equal keep_uuid")
@@ -199,6 +208,7 @@ class ConflictResolveMixin:
                 .raw(episode_erasure_lookup_cypher("n"))
                 .raw("WITH DISTINCT n, (_episode_fence IS NOT NULL) AS erasing")
                 .return_raw("n.uuid AS uuid, n.scope AS scope, n.name AS name, "
+                            "n.freshness AS freshness, "
                             f"{fence_key_cypher('n')} AS fence_key, "
                             "head(COLLECT { MATCH (f:EvidenceNamespaceFence) WHERE "
                             f"f.namespace_key = {fence_key_cypher('n')} "

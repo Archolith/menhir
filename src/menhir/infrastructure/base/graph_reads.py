@@ -1,6 +1,7 @@
 """Cypher reads shared by the graph backends."""
 
 from menhir.domain.namespace import verified_memory_scope_cypher
+from menhir.domain.recall_visibility import memory_removed_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.infrastructure.cypher_dialect import NEO4J, CypherDialect
 from menhir.infrastructure.erasure_fence_cypher import (
@@ -35,13 +36,16 @@ WITH {variable}, _em, _ef WHERE _em IS NULL AND {fence_idle_cypher()}
 """
 
 
+# ``removed`` marks a memory ``resolve_conflict`` removed (GONE). It is returned, not filtered, so
+# admission stays the one shared with ``similar_count_admission_query``; the search client drops it.
 ENTITY_SEARCH_ADMISSION_QUERY = f"""
 MATCH (n:Entity) WHERE n.uuid IN $uuids
     AND {verified_memory_scope_cypher("n")}
     AND {entity_not_withheld_cypher("n")}
     AND {non_structural_memory_cypher("n")}
 {entity_read_fence_cypher("n")}
-RETURN n.uuid AS uuid, n.name AS name, toString(n.valid_at) AS valid_at
+RETURN n.uuid AS uuid, n.name AS name, toString(n.valid_at) AS valid_at,
+    {memory_removed_cypher("n")} AS removed
 """
 
 

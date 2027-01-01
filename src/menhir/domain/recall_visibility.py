@@ -119,6 +119,15 @@ def memory_retired_cypher(
     )
 
 
+def memory_removed_cypher(variable: str = "n") -> str:
+    """A memory ``resolve_conflict`` removed: freshness GONE.
+
+    Separate from :func:`memory_retired_cypher`, which ``restore_memory`` can undo. Nothing
+    automatic may bring a removed memory back or pair it with a live one (#1975, #1976).
+    """
+    return f"coalesce({variable}.freshness, 'ACTIVE') = 'GONE'"
+
+
 def default_recall_visibility_cypher(
     variable: str = "n",
     *,

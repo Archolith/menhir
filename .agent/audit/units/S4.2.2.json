@@ -49,7 +49,8 @@
     "tests/test_regression_conflicts.py",
     "tests/test_scoped_fact_fetch_live.py",
     "tests/test_cf120b_conflict_created_at_live.py",
-    "tests/test_cf120_stale_conflict_starvation.py"
+    "tests/test_cf120_stale_conflict_starvation.py",
+    "tests/infrastructure/test_removed_memories_stay_removed_online.py"
   ],
   "invariants": [
     {
@@ -83,6 +84,10 @@
     {
       "id": "I8",
       "text": "Possible-issue #1293: the Falkor member operations have no direct test. set_conflict_member_status_falkor, remove_conflict_member_falkor and auto_resolve_settled_conflict_group_falkor are defined at falkor_backend/_consolidation_cypher_conflicts.py:128-163, :166-258 and :261-284, but tests/infrastructure/test_falkor_tier3.py:383-388 only exercises set_conflict, list_conflict_groups and resolve_conflict_group; a repo-wide grep found no direct test reference to the three Falkor member-operation names."
+    },
+    {
+      "id": "I9",
+      "text": "A memory resolve_conflict removed (freshness GONE, domain/recall_visibility.py memory_removed_cypher) stays removed: fetch_session_entities and promote_to_persistent exclude it, and it is never an active or counted conflict member, so set_conflict with one writes nothing and the status, removal, ageing and requeue operations leave it alone (consolidation_queries_session.py; _counted_conflict_member_cypher in consolidation_queries_conflict_status.py; _conflict_member_in_use_scalar in falkor_backend/_consolidation_cypher_helpers.py). auto_resolve_settled_conflict_group releases a member as false_positive, not auto-resolved, when a resolve removed every other one. Issues #1975 and #1976."
     }
   ],
   "audits": [

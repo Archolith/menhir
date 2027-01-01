@@ -200,8 +200,10 @@ class DerivedErasureMixin(MemoryQueryBase):
                                   WHERE any(u IN [split(w, '>')[1]]
                                             WHERE __IN_ORIGINAL__ OR NOT __IN_CONTENT__)]
         )
+        // A holder that resolve_conflict removed (GONE) stays removed (#1975).
         FOREACH (h IN restored |
-            SET h.content = h.original_content, h.freshness = 'ACTIVE'
+            SET h.content = h.original_content,
+                h.freshness = CASE WHEN h.freshness = 'GONE' THEN 'GONE' ELSE 'ACTIVE' END
             REMOVE h.compressed_summary_sha256
         )
         FOREACH (h IN holders |

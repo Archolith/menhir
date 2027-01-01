@@ -6,6 +6,7 @@ Part of menhir.infrastructure.falkor_backend._consolidation_cypher; re-exported 
 from __future__ import annotations
 
 from typing import Any
+from menhir.domain.recall_visibility import memory_removed_cypher
 from menhir.domain.retention import canonical_tenant_cypher
 from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
@@ -24,7 +25,9 @@ def fetch_session_entities_falkor(
     leave_out_erasing: bool = False,
 ) -> list[dict[str, Any]]:
     params: dict[str, Any] = {}
-    clauses = ["n.scope = 'SESSION'", non_derived_view_cypher("n")]
+    clauses = [
+        "n.scope = 'SESSION'", f"NOT {memory_removed_cypher('n')}", non_derived_view_cypher("n"),
+    ]
     if session_id is not None:
         clauses.append("n.session_id = $session_id")
         params["session_id"] = session_id
@@ -61,6 +64,7 @@ def promote_to_persistent_falkor(repo: Any, node_uuids: list[str]) -> list[str]:
         f"""
         MATCH (n:Entity)
         WHERE n.uuid IN $uuids AND n.scope = 'SESSION'
+          AND NOT {memory_removed_cypher("n")}
           AND {non_derived_view_cypher("n")}
         {_reTAINING_view_optional("n")}
         WITH n, count(_rv) AS _rv_cnt, ({_lifecycle_mutation_protection_scalar("n")}) AS _lifecycle_ok

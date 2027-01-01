@@ -137,6 +137,16 @@ def _is_structural_graphiti_candidate(node: Any) -> bool:
     return isinstance(attributes, dict) and attributes.get("structure_role") is not None
 
 
+def _is_removed_graphiti_candidate(node: object) -> bool:
+    """Return whether ``resolve_conflict`` removed this memory (freshness GONE).
+
+    Recall never serves it and nothing promotes it again (#1975), so text resolved to it would be
+    lost. A later mention starts a new entity instead.
+    """
+    attributes = getattr(node, "attributes", None)
+    return isinstance(attributes, dict) and attributes.get("freshness") == "GONE"
+
+
 def _is_view_graphiti_candidate(node: Any) -> bool:
     """Return whether a Graphiti candidate is a Menhir View (scalar_state, counter, timeline...).
 
@@ -531,7 +541,7 @@ async def _identity_match_decision(
 
 
 class MenhirCandidateFilterHook:
-    """Exclude structural/View nodes, inferred self (always) and canonical self (enforce) from pools.
+    """Exclude structural/View/removed nodes, inferred self and canonical self (enforce) from pools.
 
     Graphiti's semantic candidate search has no knowledge of Menhir's structural/semantic
     boundary or of Views. An extracted project or file name could resolve onto a structure
@@ -558,6 +568,8 @@ class MenhirCandidateFilterHook:
                 if _is_view_graphiti_candidate(candidate)
                 else "structural"
             )
+        elif _is_removed_graphiti_candidate(candidate):
+            excluded_reason = "removed"
         elif _is_inferred_self_candidate(candidate):
             excluded_reason = "inferred_self"
         elif (
