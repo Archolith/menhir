@@ -278,7 +278,7 @@ def parse_scalar_row(
             return None
         value = _coerce_value(value_kind, operation, row.get("value"))
     elif value_kind == "clock_time":
-        value = _clock_time_from_source(stated_span)
+        value = _clock_time_from_source(stated_span, row.get("value"))
         unit = ""
         if value is None:
             drop("clock_time_unresolved")
