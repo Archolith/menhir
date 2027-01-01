@@ -403,6 +403,8 @@ class FlaggedLookupMixin(MemoryQueryBase):
             # Captured chat messages, project-scan structure rows and legacy raw-capture copies
             # are not memories (#898); their Graphiti copies are dropped below.
             non_structural_memory_cypher("n"),
+            # Blank rows kept by erases from before erase markers existed have no marker to check.
+            EPISODE_NOT_ERASED,
             "NOT coalesce(n['raw_capture'], false)",
             *([] if native else [default_recall_visibility_cypher("n", native=False)]),
         ]
