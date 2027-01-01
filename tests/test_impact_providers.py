@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import os
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -90,4 +92,61 @@ def test_bounded_and_validated_output(tmp_path, monkeypatch) -> None:
     snapshot(tmp_path, {"a.py": {f"S1.2.{i}": ["owns"] for i in range(30)}})
     assert "partial (link limit)" in query()
     snapshot(tmp_path, {"a.py": {"S1.2.3": ["arbitrary text"]}})
+    assert "menhir_audit: unavailable" in query()
+
+
+def test_refresh_even_with_identical_metadata_and_no_stale_fallback(tmp_path, monkeypatch) -> None:
+    configure(tmp_path, monkeypatch, [ENTRY])
+    path = tmp_path / "links.json"
+    snapshot(tmp_path, {"a.py": {"S1.1.1": ["owns"]}})
+    stamp = path.stat()
+    assert "S1.1.1" in query()
+    snapshot(tmp_path, {"a.py": {"S1.1.2": ["owns"]}})
+    os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    assert path.stat().st_size == stamp.st_size
+    assert "S1.1.2" in query()
+    replacement = tmp_path / "new.json"
+    replacement.write_bytes(path.read_bytes().replace(b"S1.1.2", b"S1.1.3"))
+    replacement.replace(path)
+    assert "S1.1.3" in query()
+    path.write_text("{")
+    assert "menhir_audit: unavailable" in query()
+    path.unlink()
+    assert "menhir_audit: unavailable" in query()
+
+
+def test_concurrent_reads_share_decode_and_large_snapshots_bypass_cache(tmp_path, monkeypatch) -> None:
+    path = tmp_path / "links.json"
+    snapshot(tmp_path, {"a.py": {"S8.8.8": ["owns"]}})
+    provider = providers.AuditProvider(tmp_path, ENTRY)
+    request = providers.ImpactRequest("sample", ("a.py",), SHA, True)
+    loads = MagicMock(wraps=json.loads)
+    monkeypatch.setattr(providers.json, "loads", loads)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        reports = list(pool.map(provider.inspect, [request] * 12))
+    assert all(report.status == "complete" for report in reports)
+    assert loads.call_count == 1
+    path.write_bytes(path.read_bytes() + b" " * (1024 * 1024))
+    assert provider.inspect(request) == provider.inspect(request) == reports[0]
+    assert loads.call_count == 3
+    for unit in ("S8.8.9", "S8.8.10", "S8.8.8"):
+        snapshot(tmp_path, {"a.py": {unit: ["owns"]}})
+        assert unit in provider.inspect(request).details[0]
+    assert loads.call_count == 6
+
+
+def test_cached_snapshot_cannot_bypass_symlink_rejection(tmp_path, monkeypatch) -> None:
+    configure(tmp_path, monkeypatch, [ENTRY])
+    snapshot(tmp_path, {"a.py": {}})
+    assert "complete (no declared links)" in query()
+    path = tmp_path / "links.json"
+    target = path.rename(tmp_path / "original.json")
+    try:
+        path.symlink_to(target)
+    except OSError:
+        # On Windows without symlink privileges, simulate the link detection
+        # on an otherwise readable file with exactly the cached bytes.
+        target.rename(path)
+        original = type(path).is_symlink
+        monkeypatch.setattr(type(path), "is_symlink", lambda p: p == path or original(p))
     assert "menhir_audit: unavailable" in query()
