@@ -183,7 +183,7 @@ def test_as_of_answer_suppresses_note() -> None:
     # Fails if a dated question ("As of January, how many...") gets the note under its dated answer.
     from menhir.services.recall_pipeline import _count_unavailable_note
 
-    assert _count_unavailable_note(_Svc(), COUNT_QUERY, "proj", [_Verdict("as_of", None)]) is None
+    assert _count_unavailable_note(_Svc(), COUNT_QUERY, [_Verdict("as_of", None)]) is None
 
 
 @pytest.mark.unit
@@ -192,8 +192,8 @@ def test_any_current_verdict_suppresses_note(basis) -> None:
     # Fails if a stated total (basis None) still gets "no counted total" printed under its answer.
     from menhir.services.recall_pipeline import _count_unavailable_note
 
-    assert _count_unavailable_note(_Svc(), COUNT_QUERY, "proj", [_Verdict("current", basis)]) is None
-    assert _count_unavailable_note(_Svc(), COUNT_QUERY, "proj", []) is not None
+    assert _count_unavailable_note(_Svc(), COUNT_QUERY, [_Verdict("current", basis)]) is None
+    assert _count_unavailable_note(_Svc(), COUNT_QUERY, []) is not None
 
 
 @pytest.mark.unit
@@ -203,7 +203,7 @@ def test_authority_off_has_no_note() -> None:
 
     svc = _Svc()
     svc.scalar_view_authority_enabled = False
-    assert _count_unavailable_note(svc, COUNT_QUERY, "proj", []) is None
+    assert _count_unavailable_note(svc, COUNT_QUERY, []) is None
 
 
 @pytest.mark.unit

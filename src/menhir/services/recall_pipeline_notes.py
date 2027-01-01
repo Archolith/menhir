@@ -74,7 +74,7 @@ def _embedding_model_kwargs(service: Any) -> dict[str, str]:
 
 
 
-def _count_unavailable_note(service: Any, query: str, namespace: str | None, authority_layer: Any) -> str | None:
+def _count_unavailable_note(service: Any, query: str, authority_layer: Any) -> str | None:
     """The #1110 note for a count question that recall answers with mentions and no total.
 
     Only where a total could have come back: counting and the authority layer on. A current or
