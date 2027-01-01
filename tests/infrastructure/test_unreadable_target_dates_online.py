@@ -135,16 +135,21 @@ def test_decay_reads_a_passed_day_only_from_a_day(graph: Any) -> None:
     passed = {row["uuid"]: row["target_date_passed"] for row in rows}
     assert passed == {**dict.fromkeys(unreadable, False), **dict.fromkeys(past, True)}
 
-    gate = {
-        "min_days": 30.0, "max_edge_count": 3, "max_sharpness": 0.1, "read_type": "TEMPORAL",
-        "read_edge_count": 0, "read_sharpness": 0.05, "read_recency": _OLD,
-        "requires_target_date": True, "read_rel_count": 0, "read_rel_signatures": [],
-    }
-    assert {repr(v) for uid, v in unreadable.items() if adapter.decay_delete_gate_passes(uid, **gate)} == set()
-    assert {repr(v) for uid, v in past.items() if not adapter.decay_delete_gate_passes(uid, **gate)} == set()
+    recency = {row["uuid"]: row["recency"] for row in rows}
+
+    def gate(uid: str) -> dict[str, Any]:
+        return {
+            "min_days": 30.0, "max_edge_count": 3, "max_sharpness": 0.1, "read_type": "TEMPORAL",
+            "read_edge_count": 0, "read_sharpness": 0.05, "read_recency": recency[uid],
+            "requires_target_date": True, "read_rel_count": 0, "read_rel_signatures": [],
+        }
+
+    allowed = {uid for uid in passed if adapter.decay_delete_gate_passes(uid, **gate(uid))}
+    assert {repr(value) for uid, value in unreadable.items() if uid in allowed} == set()
+    assert {repr(value) for uid, value in past.items() if uid not in allowed} == set()
     kept, gone = next(iter(unreadable)), next(iter(past))
-    assert adapter.bridge_and_delete(kept, **gate)["deleted"] == 0
-    assert adapter.bridge_and_delete(gone, **gate)["deleted"] == 1
+    assert adapter.bridge_and_delete(kept, **gate(kept))["deleted"] == 0
+    assert adapter.bridge_and_delete(gone, **gate(gone))["deleted"] == 1
 
 
 def test_the_retire_scan_reads_a_passed_day_only_from_a_day(graph: Any) -> None:
