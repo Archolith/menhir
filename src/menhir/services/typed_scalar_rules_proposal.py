@@ -382,7 +382,60 @@ def _measurement_unit_from_source(stated_span: str) -> str | None:
     return units[0] if units and len(set(units)) == 1 else None
 
 
-def _clock_time_from_source(stated_span: str) -> str | None:
+_CLOCK_PERIOD = r"(?:(?:early|late)\s+)?(?:morning|afternoon|evening|night)s?\b"
+_CLOCK_DAY = r"(?:(?:mon|tues|wednes|thurs|fri|satur|sun|week)day|weekend|other|single)"
+_CLOCK_PERIOD_PHRASE = (
+    rf"(?:in\s+the\s+{_CLOCK_PERIOD}|tonight\b|at\s+night\b"
+    rf"|(?:on\s+)?(?:every|each|this|that|next|last|most)\s+(?:{_CLOCK_DAY}\s+)?{_CLOCK_PERIOD}"
+    rf"|(?:on\s+)?{_CLOCK_DAY}\s+{_CLOCK_PERIOD}|(?:tomorrow|yesterday)\s+{_CLOCK_PERIOD})"
+)
+_CLOCK_PERIOD_AFTER = re.compile(rf"\s+{_CLOCK_PERIOD_PHRASE}", re.IGNORECASE)
+_CLOCK_PERIOD_BEFORE = re.compile(rf"\b{_CLOCK_PERIOD_PHRASE},?\s+at\s+\Z", re.IGNORECASE)
+#: The hours of the day each period can mean. An hour it leaves out is unclear, as in "5:30 at night".
+_CLOCK_PERIOD_HOURS: dict[str, frozenset[int]] = {
+    "morning": frozenset(range(12)),
+    "late morning": frozenset(range(8, 13)),
+    "afternoon": frozenset(range(12, 19)),
+    "evening": frozenset(range(16, 24)),
+    "night": frozenset({*range(18, 24), *range(4)}),
+}
+
+
+def _resolve_clock_hour(match: re.Match[str], model_value: object) -> int:
+    """The 24-hour hour of a quoted clock without am or pm.
+
+    The quoted digits stand unless a day period is next to them. "7:30 in the evening" is about the
+    clock itself. Any other period can also say when something else happens ("I set my alarm for 6:30
+    every night"), so there the quoted digits also stand when the model reads them as they are.
+    """
+    hour = int(match["hour"])
+    if not 1 <= hour <= 12:
+        return hour
+    after = _CLOCK_PERIOD_AFTER.match(match.string, match.end())
+    phrase = after or _CLOCK_PERIOD_BEFORE.search(match.string, 0, match.start())
+    if phrase is None:
+        return hour
+
+    words = re.findall(r"[a-z]+", phrase.group().lower())
+    about_clock = after is not None and words[:2] == ["in", "the"]
+    halves = (hour % 12, hour % 12 + 12)
+    model_clock = _clock_time_from_source(model_value) if isinstance(model_value, str) else None
+    model_hour = next((half for half in halves if model_clock == f"{half:02d}:{match['minute']}"), None)
+    if not about_clock and model_hour == hour:
+        return hour
+
+    period = next(name for name in ("morning", "afternoon", "evening", "night") if name in " ".join(words))
+    if period == "morning" and "late" in words:
+        period = "late morning"
+    possible = [half for half in halves if half in _CLOCK_PERIOD_HOURS[period]]
+    if match["hour"].startswith("0") and not about_clock and model_hour not in possible:
+        return hour  # "07:30 tonight" may be 24-hour time: move it only when the model agrees.
+    if len(possible) == 1:
+        return possible[0]
+    return hour if model_hour is None else model_hour
+
+
+def _clock_time_from_source(stated_span: str, model_value: object = None) -> str | None:
     """Parse exactly one source clock and canonicalize it to 24-hour HH:MM."""
     matches = list(_CLOCK_SOURCE_RE.finditer(stated_span or ""))
     if len(matches) != 1:
@@ -407,6 +460,8 @@ def _clock_time_from_source(stated_span: str) -> str | None:
             hour = 0
     elif not 0 <= hour <= 23:
         return None
+    else:
+        hour = _resolve_clock_hour(match, model_value)
     return f"{hour:02d}:{minute:02d}"
 
 
