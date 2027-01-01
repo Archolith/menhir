@@ -1,3 +1,5 @@
 ## 2026-12-31 - memory lists show only memories (#898)
 
-- The lists behind `memory://recent`, `memory://scope/{scope}` and `memory://type/{memory_type}` no longer include rows that are not memories: captured chat messages (and the copy Menhir makes of each), project-scan structure rows, and old raw-capture copies. They used to take up places in these lists, so a short list could show fewer real memories than it should. `memory://scope` also no longer lists the copy of a memory that was erased, the same as `memory://recent` already did. Nothing is deleted and recall is unchanged.
+- `memory://recent` and `memory://scope/{scope}` no longer list captured chat messages or the copy Menhir makes of each. `memory://scope/{scope}` and `memory://type/{memory_type}` no longer list project-scan structure rows or old raw-capture copies, which `memory://recent` already left out. These rows used to take places in the lists, so a short list could show fewer real memories than it should. The recent memories shown at session start change the same way.
+- `memory://scope/{scope}` no longer lists the copy of an erased memory, as `memory://recent` already did.
+- Nothing is deleted, and recall is unchanged.

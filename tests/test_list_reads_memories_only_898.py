@@ -12,9 +12,11 @@ from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.infrastructure.memory_queries import MemoryQueryRepository
 from menhir.infrastructure.memory_queries_flagged import _flagged_twin_exclusion_cypher
 from menhir.infrastructure.startup_memory_reads import (
+    EVIDENCE_PROJECTION_NAME_PREFIX,
     startup_queue_twin_drop_cypher,
     startup_queue_twin_erasure_cypher,
 )
+from menhir.services.evidence_projection import project_admitted_turn
 
 #: Every list read that can return a Graphiti twin of a queue node must drop it.
 _TWIN_MARKERS = (
@@ -202,6 +204,19 @@ def test_twin_drop_helper_pieces() -> None:
     ) in drop
     assert "WHERE _erased_twins = 0 AND _projection_twins = 0" in drop
     assert "NOT EXISTS" not in drop
+
+
+def test_projection_name_rule_matches_the_name_menhir_writes() -> None:
+    """Fails if captured messages are renamed and the lists stop recognising unlinked copies."""
+    adapter = MagicMock()
+    turn_uuid = "11111111-2222-3333-4444-555555555555"
+    project_admitted_turn(
+        adapter, turn_evidence_uuid=turn_uuid, session_id="s", user_id="u", namespace="ns1"
+    )
+    name = adapter.create_evidence_projection.call_args.kwargs["name"]
+
+    assert name == f"{EVIDENCE_PROJECTION_NAME_PREFIX}{turn_uuid}"
+    assert f"size(n.name) = {len(name)}" in startup_queue_twin_drop_cypher()
 
 
 def test_twin_erasure_helper_shape_is_unchanged() -> None:

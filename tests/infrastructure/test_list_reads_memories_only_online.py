@@ -253,6 +253,46 @@ def test_newer_excluded_rows_do_not_take_the_only_slot(
     assert rows[0]["uuid"] in _ordinary_uuids(read, seeded)
 
 
+@pytest.mark.parametrize("read", ["recent", "by_scope"])
+@pytest.mark.parametrize("namespaced", [True, False])
+def test_unlinked_copy_of_a_captured_message_is_left_out(
+    store: Any, seeded: str, read: str, namespaced: bool
+) -> None:
+    """A retry can unlink a copy and leave it in place, so no queue node points to it."""
+    store.execute(
+        "MATCH (q:Episodic {uuid: $queue}) REMOVE q.resolved_episode_uuid",
+        params={"queue": _uid(seeded, "projection-queue")},
+    )
+    store.execute(
+        "MATCH (c:Episodic {uuid: $copy}) SET c.name = $name",
+        params={
+            "copy": _uid(seeded, "projection-copy"),
+            "name": f"evidence-projection-{uuidlib.uuid4()}",
+        },
+    )
+    # Only the exact name Menhir writes counts: a memory that merely starts like it stays listed.
+    store.execute(
+        "MATCH (m:Episodic {uuid: $memory}) SET m.name = 'evidence-projection-design notes'",
+        params={"memory": _uid(seeded, "ordinary-copy")},
+    )
+    repo = build_graph_backend(store).memory_queries()
+    rows = _read(repo, read, seeded if namespaced else None, limit=50)
+    returned = {row["uuid"] for row in rows if str(row["uuid"] or "").startswith(seeded)}
+    assert returned == _ordinary_uuids(read, seeded)
+
+
+@pytest.mark.parametrize("read", ["recent", "by_scope"])
+def test_copy_of_an_erased_memory_is_left_out(store: Any, seeded: str, read: str) -> None:
+    store.execute(
+        "MATCH (q:Episodic {uuid: $queue}) SET q.processing_substage = 'deleted_by_user'",
+        params={"queue": _uid(seeded, "ordinary-queue")},
+    )
+    repo = build_graph_backend(store).memory_queries()
+    returned = {row["uuid"] for row in _read(repo, read, seeded, limit=50)}
+    assert _uid(seeded, "ordinary-copy") not in returned
+    assert _uid(seeded, _ORDINARY_ENTITY) in returned
+
+
 def test_by_scope_without_namespace_excludes_non_memories(store: Any, seeded: str) -> None:
     repo = build_graph_backend(store).memory_queries()
     rows = repo.fetch_memories_by_scope("PERSISTENT", limit=50, namespace=None)
