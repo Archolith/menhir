@@ -42,6 +42,7 @@
     "tests/infrastructure/test_user_turn_suppression_live.py",
     "tests/test_authority_requires_lane.py",
     "tests/test_counting_recall_authority_only.py",
+    "tests/test_current_word_beats_past_aside.py",
     "tests/test_history_intent_current_advisory.py",
     "tests/test_replaced_value_match.py",
     "tests/test_scalar_view_authority.py",
@@ -62,7 +63,7 @@
     },
     {
       "id": "I6",
-      "text": "Queries with an as-of date or a history cue are not current-state even when they also contain a current cue, because those are matched first (src/menhir/domain/temporal_intent.py), wherever in the question they stand. Future wording has no cue of its own: a future question that contains a current cue is treated as a current-state query."
+      "text": "A query with an as-of date is not current-state even when it also contains a current cue. Nor is a query with a history cue, unless every clause fits a listed shape: exactly one question for the value now, and plain remarks that hold the history cue (_past_word_is_an_aside in src/menhir/domain/temporal_intent.py). Any clause that fits no shape leaves the query about the past. Future wording has no cue of its own: a future question that contains a current cue is treated as a current-state query."
     },
     {
       "id": "I7",
@@ -70,7 +71,7 @@
     },
     {
       "id": "I8",
-      "text": "Only an explicit current cue, with no as-of date or history cue, yields current-state intent. A history cue gives previous-value, an as-of date gives comparison, and a query with none of these is ambiguous (authority_query_intent)."
+      "text": "Only an explicit current cue, with no as-of date and no history cue other than in a side remark (I6), yields current-state intent. Any other history cue gives previous-value, an as-of date gives comparison, and a query with none of these is ambiguous (authority_query_intent)."
     },
     {
       "id": "I9",

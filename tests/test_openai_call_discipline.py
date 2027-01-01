@@ -50,6 +50,7 @@ _ENDPOINTS = {("chat", "completions", "create"), ("embeddings", "create"), ("res
 _TIMEOUT_FUNCS = {"wait_for", "timeout", "timeout_at"}
 #: Work timeouts that cannot make OpenAI calls, per file: (count, reason).
 _TIMEOUTS_ALLOWED: dict[str, tuple[int, str]] = {
+    "mcp/tools/recall/impact_providers.py": (2, "local JSON config and audit snapshot reads only"),
     INFRA + "openai_rate_limit.py": (1, "implements await_with_backoff_aware_timeout"),
     "mcp/tools/ingest/ingest_document.py": (1, "enqueue only (queue_episode)"),
     "services/project_ingest.py": (1, "enqueue only (queue_episode)"),
