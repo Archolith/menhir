@@ -97,7 +97,10 @@ def test_missing_pending_stale_and_mixed_selectors() -> None:
         [publication(), publication()],
     ):
         assert lean_impact(store_with(rows), "demo", [BASE])["status"] == "unavailable"
-    assert lean_impact(object(), "demo", [BASE])["status"] == "unavailable"
+    assert (
+        StructureGraphWriter(object()).query_blast_radius("demo", [BASE])["status"]
+        == "unavailable"
+    )
     with pytest.raises(ValueError):
         lean_impact(store_with(), "demo", [BASE, CLIENT])
     with pytest.raises(ValueError):

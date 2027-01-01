@@ -86,71 +86,94 @@ def reverse_impact(
     if not adapter.contains(target):
         return dict(base, status="unavailable", gaps=["target missing", *adapter.gaps])
 
-    seen = {target}
-    parents: dict[str, Reference] = {}
+    walk = _Traversal(target, limits)
     frontier = [target]
-    gaps: list[str] = []
-    skipped = False
-    witnesses = []
-    count = direct = examined = 0
     for distance in range(1, depth + 2):
-        if not frontier or gaps:
+        if not frontier or walk.stop:
             break
+        frontier = walk.expand(adapter, frontier, distance)
+    if not adapter.unchanged():
+        return dict(
+            base, status="unavailable", gaps=["evidence changed during traversal"]
+        )
+    gaps = list(dict.fromkeys([*adapter.gaps, *walk.gaps]))
+    return dict(
+        base,
+        status="partial" if gaps else "complete",
+        gaps=gaps,
+        count=walk.count,
+        direct=walk.direct,
+        visited=len(walk.seen),
+        examined=walk.examined,
+        witnesses=walk.witnesses,
+        omitted=walk.count - len(walk.witnesses),
+    )
+
+
+class _Traversal:
+    """Per-query breadth-first state. Keep the first (shortest) parent only."""
+
+    def __init__(self, target: str, limits: dict[str, int]) -> None:
+        self.target = target
+        self.limits = limits
+        self.seen = {target}
+        self.parents: dict[str, Reference] = {}
+        self.gaps: list[str] = []
+        self.stop = False
+        self.witnesses: list[dict] = []
+        self.count = self.direct = self.examined = 0
+
+    def expand(
+        self, adapter: ImpactAdapter, frontier: list[str], distance: int
+    ) -> list[str]:
         allowed = set(frontier)
         following = []
-        budget = edges - examined
-        for ref in islice(adapter.incoming(frontier, budget + 1), budget + 1):
-            if examined == edges:
-                gaps.append("edge limit")
+        # Probe one extra reference to distinguish a cut from an exact fit.
+        take = self.limits["edges"] - self.examined + 1
+        for ref in islice(adapter.incoming(frontier, take), take):
+            if self.examined == self.limits["edges"]:
+                self.truncate("edge limit")
                 break
-            examined += 1
+            self.examined += 1
             if ref.dependency not in allowed:
                 raise ValueError(
                     "Adapter returned an edge outside the requested frontier"
                 )
             if not ref.usable:
-                skipped = True
+                if not self.gaps:
+                    self.gaps.append("stale or pending references skipped")
                 continue
-            if ref.caller in seen:
+            if ref.caller in self.seen:
                 continue
-            if distance > depth or len(seen) >= nodes:
-                gaps.append("depth limit" if distance > depth else "node limit")
+            if distance > self.limits["depth"]:
+                self.truncate("depth limit")
                 break
-            seen.add(ref.caller)
+            if len(self.seen) >= self.limits["nodes"]:
+                self.truncate("node limit")
+                break
             following.append(ref.caller)
-            parents[ref.caller] = ref
-            if not ref.mapped:
-                continue
-            count += 1
-            direct += int(distance == 1)
-            if len(witnesses) < examples:
-                path = []
-                key = ref.caller
-                while key != target:
-                    hop = parents[key]
-                    path.append(
-                        {"key": key, "mapped": hop.mapped, "relation": hop.relation}
-                    )
-                    key = hop.dependency
-                witnesses.append(
-                    {"caller": ref.caller, "distance": distance, "path": path}
-                )
-        frontier = following
-    if not adapter.unchanged():
-        return dict(
-            base, status="unavailable", gaps=["evidence changed during traversal"]
+            self.visit(ref, distance)
+        return following
+
+    def truncate(self, reason: str) -> None:
+        self.stop = True
+        self.gaps.append(reason)
+
+    def visit(self, ref: Reference, distance: int) -> None:
+        self.seen.add(ref.caller)
+        self.parents[ref.caller] = ref
+        if not ref.mapped:
+            return
+        self.count += 1
+        self.direct += int(distance == 1)
+        if len(self.witnesses) >= self.limits["examples"]:
+            return
+        path = []
+        key = ref.caller
+        while key != self.target:
+            hop = self.parents[key]
+            path.append({"key": key, "mapped": hop.mapped, "relation": hop.relation})
+            key = hop.dependency
+        self.witnesses.append(
+            {"caller": ref.caller, "distance": distance, "path": path}
         )
-    if skipped:
-        gaps.append("stale or pending references skipped")
-    gaps = list(dict.fromkeys([*adapter.gaps, *gaps]))
-    return dict(
-        base,
-        status="partial" if gaps else "complete",
-        gaps=gaps,
-        count=count,
-        direct=direct,
-        visited=len(seen),
-        examined=examined,
-        witnesses=witnesses,
-        omitted=count - len(witnesses),
-    )

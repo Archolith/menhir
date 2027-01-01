@@ -242,8 +242,10 @@ class StructureReadMixin:
         file_paths = self._query_paths(project, list(file_paths))
         if any(".lean::" in path for path in file_paths):
             from menhir.infrastructure.lean_impact import lean_impact
+            from menhir.infrastructure.neo4j import Neo4jRepository
 
-            return lean_impact(self.neo4j, project, file_paths)
+            store = self.neo4j
+            return lean_impact(store if isinstance(store, Neo4jRepository) else None, project, file_paths)
         return (self._backend or build_graph_backend(self.neo4j)).structure_reads().query_blast_radius(
             project, file_paths, max_depth=max_depth, namespace=namespace
         )

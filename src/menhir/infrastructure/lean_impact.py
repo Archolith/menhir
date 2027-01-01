@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from typing import Any
+from typing import Any, Protocol
 
 from menhir.domain.impact import Reference, reverse_impact
-from menhir.infrastructure.neo4j import Neo4jRepository
+
+
+class ProofReader(Protocol):
+    def execute(
+        self, query: str, params: dict[str, Any], *, timeout_s: float
+    ) -> list[dict[str, Any]]: ...
+
 
 _ANCHOR = """
 MATCH (p:Entity {structure_project:$project, structure_role:'project', structure_path:'.'})
@@ -45,7 +51,7 @@ LIMIT $limit
 class LeanImpact:
     scope = "project-local Lean PROOF_USES"
 
-    def __init__(self, store: Neo4jRepository, project: str, target: str) -> None:
+    def __init__(self, store: ProofReader, project: str, target: str) -> None:
         self.store = store
         self.params = {"project": project, "target": target}
         self.gaps = ["unmapped intermediaries may be absent"]
@@ -97,7 +103,7 @@ class LeanImpact:
         return self.anchor == self._read()
 
 
-def lean_impact(store: Any, project: str, paths: list[str]) -> dict:
+def lean_impact(store: ProofReader | None, project: str, paths: list[str]) -> dict:
     if len(paths) != 1 or not paths[0].partition(".lean::")[2].strip():
         raise ValueError(
             "Use one exact Lean selector, for example Main.lean::Demo.base"
@@ -109,7 +115,7 @@ def lean_impact(store: Any, project: str, paths: list[str]) -> dict:
         "status": "unavailable",
         "gaps": ["missing, stale or pending proof publication"],
     }
-    if not isinstance(store, Neo4jRepository):
+    if store is None:
         return {**missing, "gaps": ["this backend has no Lean proof reader"]}
     source = LeanImpact(store, project, target)
     if not source.contains(target):
