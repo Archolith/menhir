@@ -1,0 +1,309 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "Neo4j 2026.11.0 community, throwaway container",
+      "embedded FalkorDB, private store per process",
+      "stub embedding and model server"
+    ],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "6d75facc61876b575778c07cc08dcc8109ab196f",
+        "path": "src/menhir/core/backend_protocol_ingest.py"
+      },
+      {
+        "blob": "76c0892476a7e36b048d078ade1bdceb7ded412a",
+        "path": "src/menhir/core/backend_runtime_data_ops_admin.py"
+      },
+      {
+        "blob": "18a65cc56775fbfdf6eb56ec19b9fb31887bf9a9",
+        "path": "src/menhir/core/tenancy.py"
+      },
+      {
+        "blob": "4ba211a5f42cd7bd20a17005f53f8fc565d65596",
+        "path": "src/menhir/infrastructure/candidate_approval_repository.py"
+      },
+      {
+        "blob": "438df122bcb273bc237beaba80c25a7408bc6ad8",
+        "path": "src/menhir/infrastructure/candidate_write_repository.py"
+      },
+      {
+        "blob": "1edcf66b70f21101999b0281265aa4daeaacc713",
+        "path": "src/menhir/infrastructure/episode_stamping.py"
+      },
+      {
+        "blob": "9068d35ec772b35bb1f79df34f49c25ddc1a4643",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_memory_queries.py"
+      },
+      {
+        "blob": "eca46e205b8f519ee940bcbc6514edb6d7d251fe",
+        "path": "src/menhir/infrastructure/memory_queries_retention.py"
+      },
+      {
+        "blob": "937d50c9dd898d7fecb19f4373acc5150e72c4ef",
+        "path": "src/menhir/infrastructure/preference_scopes.py"
+      },
+      {
+        "blob": "1c5749b0ee313531f018c3e94ca965d9ed899039",
+        "path": "src/menhir/infrastructure/todo_repository_lifecycle.py"
+      },
+      {
+        "blob": "8dc143d3327ba1533ba290087e5a60045afa1387",
+        "path": "src/menhir/mcp/tools/ingest/promote_memory.py"
+      },
+      {
+        "blob": "2d4d2d9b31942249caf180af7ce0940cdc51e567",
+        "path": "src/menhir/mcp/tools/ingest/retire_memory.py"
+      },
+      {
+        "blob": "6bfe48ad93bdf0f8584308b5b1c09291354082d5",
+        "path": "src/menhir/services/assertion_pipeline.py"
+      },
+      {
+        "blob": "b187465425eee068344df5477d047a3b04aa1738",
+        "path": "src/menhir/services/correlation_service.py"
+      },
+      {
+        "blob": "7e8ad2b1b712d40a7288aead1c3e9506f98f17f0",
+        "path": "src/menhir/services/lifecycle_consolidation.py"
+      },
+      {
+        "blob": "81b6133f92d4084342ec50c5a7f4d7ab49059b3d",
+        "path": "tests/mcp/test_error_contract_ingest.py"
+      },
+      {
+        "blob": "d2054603950a342a29745360729e94a55be0bbb9",
+        "path": "tests/test_promote_memory.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/mcp/tools/ingest/__init__.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest (offline) on the 13 listed test files of the four units plus tests/test_preference_scopes.py [290 passed, 8 skipped]",
+        "result": "pass"
+      },
+      {
+        "command": "(Neo4j) pytest --run-online test_candidate_review_431, test_candidate_namespace_scope, test_issue_926_candidate_merge_key, infrastructure/test_candidate_recall_backend_parity, test_result_provenance_online, test_withheld_receipts_online [179 passed, 16 errors; the errors came from the shared /tmp/menhir-pytest scratch folder, at least in test_withheld_receipts_online.py]",
+        "result": "fail"
+      },
+      {
+        "command": "(Neo4j) pytest --run-online --basetemp=pt tests/test_withheld_receipts_online.py [106 passed]",
+        "result": "pass"
+      },
+      {
+        "command": "pytest tests/test_promote_memory.py tests/mcp/test_error_contract_ingest.py [in a joint run: 198 passed, 4 skipped]",
+        "result": "pass"
+      },
+      {
+        "command": "p1.py, a14.py, a14d.py, w1.py, g1.py on neo4j and falkor [scripts ran; results above]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "fab273e6aa19b5a4471ef823a4baafa3e254497395b03c029cd87fd242a6f570"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "9b511759-12cf-4964-bb3a-514067488a04/F02",
+      "status": "open",
+      "summary": "not_found collapses SESSION/CANDIDATE/Episodic/missing (promote_memory.py:79-81) (src/menhir/mcp/tools/ingest/promote_memory.py:79-81; src/menhir/infrastructure/memory_queries_retention.py:251-252) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "9b511759-12cf-4964-bb3a-514067488a04/F03",
+      "status": "open",
+      "summary": "outside_namespace vs access_denied code split (src/menhir/mcp/tools/ingest/promote_memory.py:72-75; src/menhir/core/tenancy.py:132-133; src/menhir/mcp/telemetry/tracker.py:123-124) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "9b511759-12cf-4964-bb3a-514067488a04/F06",
+      "status": "open",
+      "summary": "ownership policy implemented in three places (src/menhir/mcp/tools/ingest/promote_memory.py:58-75; src/menhir/mcp/tools/ingest/retire_memory.py:61-72; src/menhir/core/tenancy.py:78-104; src/menhir/core/backend_runtime_data_ops_admin.py:76-97,121-122) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "9b511759-12cf-4964-bb3a-514067488a04/F07",
+      "status": "open",
+      "summary": "missing tests for eligibility exclusions, blank namespace, backend pin (tests/test_promote_memory.py:32-120; tests/mcp/test_error_contract_ingest.py:96-142) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "9b511759-12cf-4964-bb3a-514067488a04/F08",
+      "status": "open",
+      "summary": "docstring promises pin/merge immunity not enforced in this write (src/menhir/mcp/tools/ingest/promote_memory.py:13-17) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "9b511759-12cf-4964-bb3a-514067488a04/F09",
+      "status": "open",
+      "summary": "no promoted_by actor recorded (src/menhir/mcp/tools/ingest/promote_memory.py:76-78; src/menhir/core/backend_runtime_data_ops_admin.py:121-125; src/menhir/infrastructure/memory_queries_retention.py:253-255) [P3]"
+    },
+    {
+      "audit": "A14",
+      "finding_id": "9430be12-c80e-44ee-a557-3c0107b9d7b3/F10",
+      "status": "open",
+      "summary": "A PROMOTED memory disappears from recall as soon as a similar memory is matched to it, with no judge and no operator [P1]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "9430be12-c80e-44ee-a557-3c0107b9d7b3/F11",
+      "status": "open",
+      "summary": "Promoting an approved preference drops its scope, and an older, corrected rule applies everywhere again [P2]"
+    },
+    {
+      "audit": "A14",
+      "finding_id": "9430be12-c80e-44ee-a557-3c0107b9d7b3/F12",
+      "status": "open",
+      "summary": "Later agent memories are written into the summary of a PROMOTED memory, which keeps scope PROMOTED and confidence 1.0 [P2]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "9430be12-c80e-44ee-a557-3c0107b9d7b3/F13",
+      "status": "open",
+      "summary": "A promoted memory can no longer resolve a todo or receive a structured candidate [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "9430be12-c80e-44ee-a557-3c0107b9d7b3/F14",
+      "status": "open",
+      "summary": "promote_memory says \"verified ground truth\" for a memory that resolve_conflict removed, or that another call deletes at that moment [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S4-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": "9b511759-12cf-4964-bb3a-514067488a04",
+  "repository": "Archolith/menhir",
+  "review_uuid": "9430be12-c80e-44ee-a557-3c0107b9d7b3",
+  "reviewed_at": "2026-12-31T18:23:56Z",
+  "reviewed_commit": "f8801301c5b2e7c9752e99e03753fdfc7c920175",
+  "reviewer": "claude-code",
+  "schema": 1,
+  "scope_notes": "Full review of the unit at this commit, with wiring traced from every entry point to Neo4j and FalkorDB. See the linked review.",
+  "supersedes_review_uuid": "9b511759-12cf-4964-bb3a-514067488a04",
+  "unit": "S4.1.2",
+  "unknowns": [
+    "Whether later enrichment can rewrite the name or summary of a PROMOTED node was not traced",
+    "The stub embedder gives about 0.92 cosine for any two names, so how often a real embedder reaches the 0.40 floor for a promoted memory was not measured. In a14b.py and a14c.py (add_memory with other names) no pair was recorded and the promoted memory stayed in recall.",
+    "F02 on v0.3.22 and release/0.4.0: both pin another Graphiti build, not run.",
+    "Watched file not fully read: partly read: services/correlation_service.py (classify_pair, routing), services/lifecycle_consolidation.py (record_conflict_pair), core/backend_runtime_data_ops_admin.py, infrastructure/correlation_queries_merge.py (lock and predicates)",
+    "Watched file not fully read: not read: mcp/tools/ingest/retire_memory.py, core/backend_protocol_ingest.py, infrastructure/memory_graph_adapter_memory_queries.py (grep only)"
+  ],
+  "unwired_code": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "MCP tool and internal route run on both engines",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "F01, F02",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "CANDIDATE refused, PERSISTENT promoted, confidence 1.0, live on both",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "F03, P3 only. Live: parallel promote and retire, promote and delete, on both engines; no duplicate, no lost node. Held-lock runs on Neo4j show that promote does not look again after it waited. A merge is safe the other way round: correlation_queries_merge.py locks both nodes and checks the scope again (read).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "One write statement, so no step can be left half done. Reply lost after the commit: scope is PROMOTED and the retry succeeds and keeps the first promoted_at, both engines (p1.py).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "F01",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "agent key refused, foreign silo refused, both engines",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "same results on both engines",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "remote pinned client cannot use the tool (#1665, same cause)",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "3 statements for a normal call, 5 for an absent uuid with a namespace. All are index seeks and stay flat from 1,000 to 20,000 entities and episodes (g1.py: Neo4j 57 and 27 dbHits; Falkor about 1 ms).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "no test promotes a scoped preference, a todo resolver or a structured subject",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Known #824, still true: promote_memory.py:71-79 has its own copy of the two-lookup ownership check that core/tenancy.foreign_object_refusal implements.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "tool text matches behaviour for scope and idempotency",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "F01 and F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "Known, open in #1581: S4.1.2 F02 (one not_found text for SESSION, CANDIDATE, View, structure, erased and missing, all six seen live) and F09 (no record of who promoted).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "The write copies no text, only scope, confidence and a timestamp. A node with an ErasureMarker or erased_at is refused; during an unfinished namespace erase the promote succeeds but neither reply nor node gains text (p1.py, both engines).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "foreign uuid refused before the write; the write itself is still uuid only (#1292)",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "The statement writes promoted_at from the engine clock and reads no date. grep: promoted_at is only written, never compared with now, so a future value cannot make a memory current.",
+      "verdict": "pass"
+    }
+  ]
+}

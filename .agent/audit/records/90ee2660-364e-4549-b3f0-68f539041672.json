@@ -1,0 +1,325 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "Neo4j 2026.11.0 community, throwaway container",
+      "embedded FalkorDB, private store per process",
+      "stub embedding and model server"
+    ],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "c9915622f60cf58c21fd7f5c9034553e2567d645",
+        "path": "src/menhir/api/routes_handlers.py"
+      },
+      {
+        "blob": "17bcd1ff19524fcbf8a15b7032851d3638a759a0",
+        "path": "src/menhir/api/routes_support_admin.py"
+      },
+      {
+        "blob": "b0ce3e02cb7c98277914bd2fab883d7b0b3dfec9",
+        "path": "src/menhir/core/backend_client_ops_conflicts.py"
+      },
+      {
+        "blob": "2a6d0b3148ebc1e8d3fc05ad6cccc248bd61cd22",
+        "path": "src/menhir/core/backend_client_ops_operator.py"
+      },
+      {
+        "blob": "9d6c40f933ae528701a9b15411a35f8568f47dc4",
+        "path": "src/menhir/core/backend_protocol_structure.py"
+      },
+      {
+        "blob": "02233d7864a4064815052f995f01307fdbb087b2",
+        "path": "src/menhir/core/backend_runtime_admin_ops.py"
+      },
+      {
+        "blob": "d018a052b410511503af2cb9d011a2fff3904ce1",
+        "path": "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py"
+      },
+      {
+        "blob": "1d11640285f70b17ac2d3a619f2bf56f0f89a6ce",
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py"
+      },
+      {
+        "blob": "7df365ae4c5ab583d9652396292b35feb24e1ebb",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_conflicts.py"
+      },
+      {
+        "blob": "ed04f380568815871f920107eb359ff341b86f22",
+        "path": "src/menhir/mcp/formatters.py"
+      },
+      {
+        "blob": "dfc6aad17c412a1f6a4aa6c556a4c9ec8cc8b16e",
+        "path": "src/menhir/mcp/formatters_core.py"
+      },
+      {
+        "blob": "9ca79fe8acfd1f3da45786c9a3a1eb5fe7a2ba03",
+        "path": "src/menhir/mcp/formatters_queue.py"
+      },
+      {
+        "blob": "27e15774922839bc889ef4873055b1f557fe184a",
+        "path": "src/menhir/mcp/tool_profiles.py"
+      },
+      {
+        "blob": "55937ee799da2488290c33f50444c004dd5d06e9",
+        "path": "src/menhir/mcp/tools/conflict/__init__.py"
+      },
+      {
+        "blob": "42e819150e022e533dd367d8cc73caf62bb2182f",
+        "path": "src/menhir/mcp/tools/conflict/list_conflicts.py"
+      },
+      {
+        "blob": "94c7670dd7189114c74df09b8d6c628fd2d21820",
+        "path": "src/menhir/mcp/tools/conflict/resolve_conflict.py"
+      },
+      {
+        "blob": "0fe6a68a59e2f5351994671cf2b2cef5d193374c",
+        "path": "tests/test_conflict_detection_signal.py"
+      },
+      {
+        "blob": "979bb9cde8166e7c1ba9cfe32f0fbf6991aa9c67",
+        "path": "tests/test_conflict_namespace_scope.py"
+      },
+      {
+        "blob": "6d5d4d20811379c2e00f87e3d2aa347c47e7f87a",
+        "path": "tests/test_conflict_tools.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/mcp/tools/__init__.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "(Neo4j) python -m pytest --run-online tests/test_conflict_resolve_tx_online.py tests/test_conflict_several_namespaces_online.py tests/test_conflict_lifecycle_654_655.py tests/test_conflict_namespace_scope.py tests/test_cf120b_conflict_created_at_live.py [102 passed, 1 skipped, 4 setup errors (FileNotFoundError in the pytest_asyncio fixture, all in test_conflict_lifecycle_654_655.py); not reproduced on rerun, cause not established]",
+        "result": "fail"
+      },
+      {
+        "command": "(Neo4j) python -m pytest --run-online tests/test_conflict_lifecycle_654_655.py [rerun of the file that errored: 20 passed]",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest tests/test_conflict_tools.py tests/test_conflict_namespace_scope.py tests/test_cf120_stale_conflict_starvation.py tests/test_conflict_resolve_tx.py tests/test_conflict_history.py tests/test_conflict_operator_warning.py tests/test_regression_conflicts.py tests/test_conflict_detection_signal.py tests/test_backend_estimate_bridges.py tests/test_memory_graph_adapter_methods.py [307 passed, 17 skipped]",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest --run-online tests/infrastructure/test_falkor_pipeline.py -k conflict [11 passed]",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest --run-online tests/infrastructure/test_falkor_tier3.py [11 passed]",
+        "result": "pass"
+      },
+      {
+        "command": "BACK=falkor and (Neo4j) t1.py t3.py t4.py t5.py t6.py t8.py t9.py (via run.sh) [All printed the results quoted here on both engines. The first run of t4 (Neo4j) and t5 (both) stopped early because of errors in my scripts; the missing parts were run in t5 and t6.]",
+        "result": "pass"
+      },
+      {
+        "command": "python mutate.py (scratch copy in mut) [Baseline: 83 related test files, 1605 passed, 509 skipped; online set 189 passed, 1 skipped. 22 mutations, results in the A11 notes.]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "c7aa68925f98210521c78b272226e1f9a91a69946c6ca9f49ab7c4901368380f"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A14",
+      "finding_id": "d69e4836-ddc5-4d3d-b93d-56f4d9dc2184/F02",
+      "status": "open",
+      "summary": "older/newer tag and suggested_resolution not date-backed; suggestion removes only one member of a 3+ group and ignores PROMOTED (src/menhir/mcp/tools/conflict/list_conflicts.py:106,112-119; src/menhir/mcp/formatters_queue.py:60-64) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "d69e4836-ddc5-4d3d-b93d-56f4d9dc2184/F03",
+      "status": "open",
+      "summary": "dry-run preview does not predict refusal (PROMOTED removal, no removable members); keep_both dry run hardcodes group_clear_count 1 (src/menhir/mcp/tools/conflict/resolve_conflict.py:109-120,161-215) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "d69e4836-ddc5-4d3d-b93d-56f4d9dc2184/F05",
+      "status": "open",
+      "summary": "repeat keep_both returns success with resolved 0; replace repeat raises; suppression depends on `result.get(\"member_uuids\")` (src/menhir/mcp/tools/conflict/resolve_conflict.py:121-159,217-261; src/menhir/infrastructure/consolidation_queries_resolve.py:92-121) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "d69e4836-ddc5-4d3d-b93d-56f4d9dc2184/F07",
+      "status": "open",
+      "summary": "refusal codes missing, journal_op_id hardcoded None, PermissionError not mapped on list (src/menhir/mcp/tools/conflict/resolve_conflict.py:81,86,108,162-168,157,255; src/menhir/mcp/tools/conflict/list_conflicts.py:129-132) [P3]"
+    },
+    {
+      "audit": "X03",
+      "finding_id": "d69e4836-ddc5-4d3d-b93d-56f4d9dc2184/F09",
+      "status": "open",
+      "summary": "future-dated conflict_created_at not bounded (src/menhir/mcp/tools/conflict/list_conflicts.py:97,106; src/menhir/infrastructure/consolidation_queries_conflict_bridges.py:83,137-138) [P3]"
+    },
+    {
+      "audit": "A09",
+      "finding_id": "90ee2660-364e-4549-b3f0-68f539041672/F10",
+      "status": "open",
+      "summary": "A pinned client on the stdio bridge resolves a conflict but the decision is not recorded, so the pair is queued again [P2]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "90ee2660-364e-4549-b3f0-68f539041672/F11",
+      "status": "open",
+      "summary": "dry_run does not predict a several_namespaces refusal [P3]; #1777"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "90ee2660-364e-4549-b3f0-68f539041672/F12",
+      "status": "open",
+      "summary": "No test fails when resolve_conflict always sends allow_promoted_removal=true, or drops the namespace on replace [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "90ee2660-364e-4549-b3f0-68f539041672/F13",
+      "status": "open",
+      "summary": "list_conflicts status=resolved and status=auto-resolved can never return a group [P3]; #757"
+    },
+    {
+      "audit": "A14",
+      "finding_id": "90ee2660-364e-4549-b3f0-68f539041672/F14",
+      "status": "open",
+      "summary": "The older and newer tags are still given to members without a date [P3]; #1581"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "90ee2660-364e-4549-b3f0-68f539041672/F15",
+      "status": "open",
+      "summary": "list_conflicts does not say that groups were cut off by limit or are withheld during an erase [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S4-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": "d69e4836-ddc5-4d3d-b93d-56f4d9dc2184",
+  "repository": "Archolith/menhir",
+  "review_uuid": "90ee2660-364e-4549-b3f0-68f539041672",
+  "reviewed_at": "2026-12-31T18:24:04Z",
+  "reviewed_commit": "f8801301c5b2e7c9752e99e03753fdfc7c920175",
+  "reviewer": "claude-code",
+  "schema": 1,
+  "scope_notes": "Full review of the unit at this commit, with wiring traced from every entry point to Neo4j and FalkorDB. See the linked review.",
+  "supersedes_review_uuid": "d69e4836-ddc5-4d3d-b93d-56f4d9dc2184",
+  "unit": "S4.2.3",
+  "unknowns": [
+    "The stdio bridge process was not started; the finding rests on its client class and the live route.",
+    "#1383 was not reproduced: list and lookup now use the same filter, but the production row itself was not available.",
+    "The stdio bridge process was not started.",
+    "Watched file not fully read: src/menhir/mcp/formatters.py",
+    "Watched file not fully read: src/menhir/mcp/formatters_core.py"
+  ],
+  "unwired_code": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Both tools registered, in the curate profile, and run live on both engines.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See the pinned bridge finding; dry run and real run differ for hidden members (S4.2.4).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "A removed member is accepted as keep and even suggested, so both end removed (S4.2.2 P1). Otherwise the rules hold: 4 dry runs and 5 refusals left every node property unchanged (t5.py, both engines).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "12 rounds of two opposite replaces through the tool on each engine: exactly one applied and one node removed. The loser got refused, on FalkorDB sometimes not_found or invalid_argument.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "With the suppression write failing, the resolve stands and the reply says suppression_failures 1 (t5.py); the pair can be queued again, nothing is lost. The remote pinned case is the first-pass P2.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "The decision row is lost for a pinned bridge client.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "agent and readonly keys refused for resolve_conflict; a foreign group is not_found; erased text not listed.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "All actions, refusals and bad arguments gave the same result on both engines (m1.py, m2.py), apart from set order in one message.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "The suppression write is refused in remote mode for pinned clients.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "t5.py: list is one graph statement for 2 to 20 members and is clamped to 200 groups. keep_both writes n(n-1)/2 suppression rows, 190 for 20 members; replace writes n-1.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "9 mutations, 7 caught; two gaps, see the finding.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "The tool plans removals from the listing, the repository from its own query with another member rule; the first-pass P2 (hidden member absorbed) and P3 (dry run does not predict a refusal) are the cost.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "status filters resolved and auto-resolved are documented but always empty.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Freshness is not shown, a removed member is offered as keep, reminders show no text (S4.2.1 P2), undated members get an age tag. Position-based suggestion is known #1092.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "Cut-off and withheld lists look complete (finding); status resolved and auto-resolved always read as empty (first pass).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "x1.py: under an active fence the list is empty and replace is refused, both engines.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "A pinned client sees and changes only its own half of a mixed group.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "Dates only order members and show detected_at; future and missing dates give the same order on both engines and no value is served as current. Unbounded detected_at is known (1581 S4.2.3 F09).",
+      "verdict": "pass"
+    }
+  ]
+}

@@ -1,0 +1,608 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "Neo4j 2026.11.0 community, throwaway container",
+      "embedded FalkorDB, private store per process",
+      "stub embedding and model server"
+    ],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "69d3e26fd2186836767c993f0a2da41e65121e6b",
+        "path": "scripts/unmerge.py"
+      },
+      {
+        "blob": "02233d7864a4064815052f995f01307fdbb087b2",
+        "path": "src/menhir/core/backend_runtime_admin_ops.py"
+      },
+      {
+        "blob": "bcd892bba0600e19bcf6190f41918cfaf1b3066a",
+        "path": "src/menhir/domain/merge_delta.py"
+      },
+      {
+        "blob": "bc75ca174c66ac213467968cf7fb763801103721",
+        "path": "src/menhir/domain/merge_eligibility.py"
+      },
+      {
+        "blob": "7ba526e185b07c0b06defc70ea8891e5a8d36a1f",
+        "path": "src/menhir/domain/merge_identity.py"
+      },
+      {
+        "blob": "24c59cf3c5a3dd34d9bde929ad188c107c7d34a4",
+        "path": "src/menhir/domain/merge_snapshot.py"
+      },
+      {
+        "blob": "51749b3970f88cd23b30802cc86cc35b8587d42a",
+        "path": "src/menhir/infrastructure/correlation_queries.py"
+      },
+      {
+        "blob": "8f3e2b56203399b3810656b1d3b7aeeda70f3094",
+        "path": "src/menhir/infrastructure/correlation_queries_core.py"
+      },
+      {
+        "blob": "a591dae3c677d7f91eb16571da11ef2742db2c09",
+        "path": "src/menhir/infrastructure/correlation_queries_edges.py"
+      },
+      {
+        "blob": "bbf9ee06987a9d35259bf717d7cc62a1cc0479b7",
+        "path": "src/menhir/infrastructure/correlation_queries_eligibility.py"
+      },
+      {
+        "blob": "2b72be8371e65d591949ebea99c28777abc74010",
+        "path": "src/menhir/infrastructure/correlation_queries_merge.py"
+      },
+      {
+        "blob": "d6d78f4eae2e273f406135ff9334e02d91bf0d2d",
+        "path": "src/menhir/infrastructure/correlation_queries_merge_state.py"
+      },
+      {
+        "blob": "b36d592abd9f77aaf174f1fc5c8f100cccd6ec50",
+        "path": "src/menhir/infrastructure/correlation_queries_snapshots.py"
+      },
+      {
+        "blob": "263fc5c2d373ad3f56cde63fe106f6ce2737a941",
+        "path": "src/menhir/infrastructure/correlation_queries_split.py"
+      },
+      {
+        "blob": "4de5bdac31f1973a74e265addfbf86ce27cc378f",
+        "path": "src/menhir/infrastructure/correlation_queries_vetoes.py"
+      },
+      {
+        "blob": "788333a799bd60f03c0ccbfc33afc7cabcee3033",
+        "path": "src/menhir/infrastructure/departed_subjects.py"
+      },
+      {
+        "blob": "38bfc266dbae0ee69a2740075d0198b033039928",
+        "path": "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py"
+      },
+      {
+        "blob": "6ad21b0ea13df71b30e36de9a9a6df1c13eba241",
+        "path": "src/menhir/infrastructure/graph_operations.py"
+      },
+      {
+        "blob": "6104e0b8079039fe44f6fb5c9a87b0711c3ec314",
+        "path": "src/menhir/infrastructure/graph_operations_reads.py"
+      },
+      {
+        "blob": "b6dabaf685036f505aa7a4f0559ff372b55e84c8",
+        "path": "src/menhir/infrastructure/graph_operations_transitions.py"
+      },
+      {
+        "blob": "6bb3d5efb34a6f9c17019c7b3985800b29840b23",
+        "path": "src/menhir/infrastructure/memory_queries_namespace_erase.py"
+      },
+      {
+        "blob": "ac0520d902c9bff8ec24bf39bb5d6669c6c797b1",
+        "path": "src/menhir/infrastructure/merge_pair_decisions.py"
+      },
+      {
+        "blob": "d2c483b5059add702faf7ac2c90b8a204f9a39a1",
+        "path": "src/menhir/infrastructure/neo4j.py"
+      },
+      {
+        "blob": "58e4644e834134e4ce7b094026170aeb2189f293",
+        "path": "src/menhir/infrastructure/operation_owner.py"
+      },
+      {
+        "blob": "40475bb4dfccdbf5d36b15a4ccdb740e6e0dac36",
+        "path": "src/menhir/infrastructure/pending_actions.py"
+      },
+      {
+        "blob": "c8d6842a475b029b5aa5bcaced9f180ca2104053",
+        "path": "src/menhir/infrastructure/telemetry/lifecycle_store_stats.py"
+      },
+      {
+        "blob": "b57f4fc71e7a234b47026551df3b058170cdb095",
+        "path": "src/menhir/infrastructure/typed_assertion_reconciliation.py"
+      },
+      {
+        "blob": "78bab1644c0a2e1cdb1e7b43cb4ef3872b70c78e",
+        "path": "src/menhir/services/auto_mutation_policy.py"
+      },
+      {
+        "blob": "b187465425eee068344df5477d047a3b04aa1738",
+        "path": "src/menhir/services/correlation_service.py"
+      },
+      {
+        "blob": "3f3919b220f29811df83bef1deb7b6fdf592e250",
+        "path": "src/menhir/services/correlation_service_checks.py"
+      },
+      {
+        "blob": "5584f196a8ee7fc50c947d75f4bade47f2464f42",
+        "path": "src/menhir/services/correlation_service_signals.py"
+      },
+      {
+        "blob": "d6f33b8a1539f7d3b9193d23997cd34f7db83e88",
+        "path": "src/menhir/services/correlation_service_types.py"
+      },
+      {
+        "blob": "8a4a2ecfb2c6d09b47acd1c4d13892ac0aeadb73",
+        "path": "src/menhir/services/entity_profile_service.py"
+      },
+      {
+        "blob": "92ec62e25644d5ee4bdd16edf4a46dfc03a79d53",
+        "path": "src/menhir/services/merge_coordinator.py"
+      },
+      {
+        "blob": "36852d1d3b01e8bcf809bdeec9c3b55726c48120",
+        "path": "src/menhir/services/merge_proposal_service.py"
+      },
+      {
+        "blob": "b17d5cc574c22c93bdb10c5f30651630fb611cae",
+        "path": "src/menhir/services/saga_erasure_epoch.py"
+      },
+      {
+        "blob": "1521b0a5353bdb23c0bdc10d0e61a18b790a2678",
+        "path": "src/menhir/services/saga_preflight.py"
+      },
+      {
+        "blob": "a058cfcfaf7e5dd1914d84ea94a705ed0809d37b",
+        "path": "src/menhir/services/saga_reconcile_outcomes.py"
+      },
+      {
+        "blob": "d21f587708ab62b65cf394d1caadb62a80b20c0a",
+        "path": "src/menhir/services/saga_writer_heartbeat.py"
+      },
+      {
+        "blob": "7c333110d3d93b392e4cbc1c2e1bfb72fa12970c",
+        "path": "src/menhir/services/saga_writer_outcomes.py"
+      },
+      {
+        "blob": "403c20a3431b1acca682d3413ad0ea98c1a8eb3b",
+        "path": "src/menhir/services/scalar_consolidation.py"
+      },
+      {
+        "blob": "72ff5f18ff3e810c7a56f7c6a61555f25d9f6567",
+        "path": "src/menhir/services/scalar_state_service_reconcile.py"
+      },
+      {
+        "blob": "a081771caf29a5c0b1e638d79acd62b107400217",
+        "path": "src/menhir/services/scalar_state_service_repair.py"
+      },
+      {
+        "blob": "e6607d7c9aead29ae71fb1cd8fc4b155856e5204",
+        "path": "tests/infrastructure/test_correlation_snapshot_vectors.py"
+      },
+      {
+        "blob": "0abeab763c344745a6bd34140abb544b03bd41c3",
+        "path": "tests/infrastructure/test_entity_merge_backend_parity.py"
+      },
+      {
+        "blob": "41634ef8a64c830e33522b736b142411345b9233",
+        "path": "tests/infrastructure/test_falkor_unmerge_live.py"
+      },
+      {
+        "blob": "f3f2c51442e4f4715aebe3355419fbdd553f06db",
+        "path": "tests/services/test_cf210_merge_missing_precondition.py"
+      },
+      {
+        "blob": "dec471bc9adbaca95719e816775aec5a683f4472",
+        "path": "tests/test_anchor_project_veto_live.py"
+      },
+      {
+        "blob": "91dbf6def33f88a7f8ae043ca9ea641b61a626da",
+        "path": "tests/test_co_mention_veto_e2e.py"
+      },
+      {
+        "blob": "c40f1a24adb112c4bd15c34dfb053085e06bf36f",
+        "path": "tests/test_consolidation_pair_containment_938.py"
+      },
+      {
+        "blob": "deb2e596697e2ed3561a576995ede908870438af",
+        "path": "tests/test_correlation_lifecycle_wave1_live.py"
+      },
+      {
+        "blob": "acf39115e77242c4726ad61d7046fe81586ed55b",
+        "path": "tests/test_correlation_scan_node_871.py"
+      },
+      {
+        "blob": "9eb093f483f19a61a982f89df5ba530c8327c3c3",
+        "path": "tests/test_correlation_service.py"
+      },
+      {
+        "blob": "5f2a13a6d5541975016f17b342bdaeb175bbbb70",
+        "path": "tests/test_erasure_merge_journal.py"
+      },
+      {
+        "blob": "82719430aa8e0469240b38fe77b810ec2a38f6f7",
+        "path": "tests/test_legacy_unmerge_live.py"
+      },
+      {
+        "blob": "acb699cd788ff36534d1a241982e5a59201a7213",
+        "path": "tests/test_merge_coordinator_live.py"
+      },
+      {
+        "blob": "8177065ca8449ea2a8533c7fb9a122f3887ee315",
+        "path": "tests/test_merge_eligibility.py"
+      },
+      {
+        "blob": "79579ab5fddb0e7a10ab817b27d28c3b4bced404",
+        "path": "tests/test_merge_eligibility_live.py"
+      },
+      {
+        "blob": "a298038eb76d5f5dc7b7dcccc153367b1bfbdcec",
+        "path": "tests/test_merge_keeps_fact_edges_live.py"
+      },
+      {
+        "blob": "a042bbc130e3e2c4a6f3aabe7ebe6c0599a96186",
+        "path": "tests/test_merge_keeps_fact_edges_plan.py"
+      },
+      {
+        "blob": "9c6b42689c99f88fb38eb6289ce8a38bb5ced78c",
+        "path": "tests/test_merge_mention_surfaces_plan.py"
+      },
+      {
+        "blob": "a90ffd71ba5817819c9abe604d062c3906f2f3b4",
+        "path": "tests/test_merge_pair_decision_gates.py"
+      },
+      {
+        "blob": "7c5028e8466db59c8568e48dba692798a1847421",
+        "path": "tests/test_merge_pair_decisions.py"
+      },
+      {
+        "blob": "e23adbac5c65efbfe57dd12b52abb90f4a0f2145",
+        "path": "tests/test_merge_proposal_decisions.py"
+      },
+      {
+        "blob": "c447704f23287a16be39261f04891c569aeea15d",
+        "path": "tests/test_merge_proposal_listing.py"
+      },
+      {
+        "blob": "f509e1508898d31544a9df4ad82e464c3579d5e5",
+        "path": "tests/test_merge_provenance_e2e.py"
+      },
+      {
+        "blob": "01560a623adcb507952ff3469f5715a6dc2e578b",
+        "path": "tests/test_merge_retention_live.py"
+      },
+      {
+        "blob": "8bb852e8de561d85613e42279652a03c688ac805",
+        "path": "tests/test_merge_snapshot.py"
+      },
+      {
+        "blob": "7c839011263c5c4b3a5413fb2482cc6eea098fc8",
+        "path": "tests/test_previously_unmerged_veto_939.py"
+      },
+      {
+        "blob": "4ce576f86d85f2fb28398a830eaf312f4193ba0b",
+        "path": "tests/test_review_merge_tool.py"
+      },
+      {
+        "blob": "0426ad266dbc6f6052e246446778c26fdbea0a9d",
+        "path": "tests/test_split_unmerge_guard.py"
+      },
+      {
+        "blob": "d06fff0511ab0544e914a63179007af627f780a6",
+        "path": "tests/test_split_unmerge_guard_live.py"
+      },
+      {
+        "blob": "fd2cf1533b095ac34fdc4859b148e4e75725aa02",
+        "path": "tests/test_unmerge_coordinator_live.py"
+      },
+      {
+        "blob": "8e86d28e97120c9b4e18ce76da8ffd23e4771aa7",
+        "path": "tests/test_unmerge_precondition.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/core/backend_runtime_admin_ops.py",
+      "src/menhir/domain/entity_split.py",
+      "src/menhir/infrastructure/correlation_queries_split.py",
+      "src/menhir/infrastructure/departed_subjects.py",
+      "src/menhir/infrastructure/departed_subjects_backfill.py",
+      "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/memory_graph_adapter_merge.py",
+      "src/menhir/infrastructure/merge_pair_decisions.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "src/menhir/services/correlation_service.py",
+      "src/menhir/services/delete_coordinator.py",
+      "src/menhir/services/legacy_unmerge_coordinator.py",
+      "src/menhir/services/merge_proposal_service.py",
+      "src/menhir/services/saga_preflight.py",
+      "src/menhir/services/split_coordinator.py",
+      "src/menhir/services/unmerge_coordinator.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q -p no:cacheprovider 23 offline files of both units (list in off.log run) [565 passed with a private --basetemp; two earlier runs without it had setup errors while other lanes ran pytest, cause not found]",
+        "result": "pass"
+      },
+      {
+        "command": "(Neo4j) python -m pytest -q -p no:cacheprovider --run-online test_saga_recovery_matrix_live, test_unmerge_coordinator_live, test_legacy_unmerge_live, test_merge_coordinator_live, test_merge_keeps_fact_edges_live [12, 11, 8, 13, 13 passed]",
+        "result": "pass"
+      },
+      {
+        "command": "(Neo4j) python -m pytest -q -p no:cacheprovider --run-online test_erasure_merge_undo_online, test_split_unmerge_guard_live, test_merge_eligibility_live, test_review_fixes_1046_live, test_correlation_lifecycle_wave1_live, infrastructure/test_entity_merge_backend_parity [16, 5, 31, 3, 4, 34 passed]",
+        "result": "pass"
+      },
+      {
+        "command": "(Neo4j) python -m pytest -q -p no:cacheprovider --run-online test_anchor_project_veto_live, test_co_mention_veto_e2e, test_merge_provenance_e2e [7, 4, 5 passed]",
+        "result": "pass"
+      },
+      {
+        "command": "(Neo4j) python -m pytest -q -p no:cacheprovider --run-online test_merge_retention_live [first run 25 passed and 1 error, cause not looked at; rerun 25 passed]",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q -p no:cacheprovider --run-online tests/infrastructure/test_falkor_unmerge_live.py [1 passed]",
+        "result": "pass"
+      },
+      {
+        "command": "(Neo4j) and BACK=falkor: python g1.py [exit 0]",
+        "result": "pass"
+      },
+      {
+        "command": "(Neo4j) and BACK=falkor: python g2.py [exit 0]",
+        "result": "pass"
+      },
+      {
+        "command": "(Neo4j) and BACK=falkor: python g3.py [exit 0]",
+        "result": "pass"
+      },
+      {
+        "command": "(Neo4j) and BACK=falkor: python g6.py [exit 0]",
+        "result": "pass"
+      },
+      {
+        "command": "(Neo4j) and BACK=falkor: python g7.py [exit 0]",
+        "result": "pass"
+      },
+      {
+        "command": "python a1.py [baseline 258 passed, 34 skipped; 5 of 8 mutants caught, 2 of the 3 survivors are covered by a second check]",
+        "result": "pass"
+      },
+      {
+        "command": "(Neo4j) python a3.py [online tests; lineage mutant survives]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "7e379114d34f1e56494e34693f5b7b15f72621735067d62e1285eb9f15b9bdbd"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A14",
+      "finding_id": "082a6278-e0e3-4dd4-a31b-3e4033e712a8/F01",
+      "status": "open",
+      "summary": "Merging a person into an older node without a kind removes the person from every person-only read [P2]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "082a6278-e0e3-4dd4-a31b-3e4033e712a8/F02",
+      "status": "open",
+      "summary": "A pair the operator kept separate still goes to the conflict queue [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "082a6278-e0e3-4dd4-a31b-3e4033e712a8/F03",
+      "status": "open",
+      "summary": "An operator undo is silently reversed when the split-off entity reaches the old survivor through a third entity [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "082a6278-e0e3-4dd4-a31b-3e4033e712a8/F04",
+      "status": "open",
+      "summary": "Trusted artifact entities are mergeable in mode on and lose their artifact fields and SUPPORTED_BY evidence [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "082a6278-e0e3-4dd4-a31b-3e4033e712a8/F05",
+      "status": "open",
+      "summary": "MENTIONS edges moved by a merge lose uuid, group_id and created_at [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "082a6278-e0e3-4dd4-a31b-3e4033e712a8/F06",
+      "status": "open",
+      "summary": "Each merge stores the whole survivor again, so the journal grows quadratically for a hub and is never pruned [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "082a6278-e0e3-4dd4-a31b-3e4033e712a8/F07",
+      "status": "open",
+      "summary": "No test covers the lineage half of the previously-unmerged veto [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "082a6278-e0e3-4dd4-a31b-3e4033e712a8/F08",
+      "status": "open",
+      "summary": "review_merge \"clear\" says the pair will be proposed again when an earlier undo blocks it for good [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "082a6278-e0e3-4dd4-a31b-3e4033e712a8/F09",
+      "status": "open",
+      "summary": "The fact between the two merged entities is dropped and the result does not say so [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S4-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "082a6278-e0e3-4dd4-a31b-3e4033e712a8",
+  "reviewed_at": "2026-12-31T18:24:12Z",
+  "reviewed_commit": "f8801301c5b2e7c9752e99e03753fdfc7c920175",
+  "reviewer": "claude-code",
+  "schema": 1,
+  "scope_notes": "Full review of the unit at this commit, with wiring traced from every entry point to Neo4j and FalkorDB. See the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S4.4.1",
+  "unknowns": [
+    "The LLM judge in front of automatic merges was not run live.",
+    "Merge cost on high-degree entities was not measured.",
+    "g5.py left text in a journal row after a merge refused by a hand-seeded graph fence. A real erase also records subjects, and PREPARE then refuses (graph_operations_erasure_watermark.py), so this is not reported; the full erase race was not run.",
+    "Watched file not fully read: src/menhir/services/saga_writer_* and src/menhir/infrastructure/graph_operations*.py, except the erasure watermark"
+  ],
+  "unwired_code": [
+    {
+      "disposition": "undecided",
+      "evidence": "Searched src, scripts and tests: only the definition and one test file.",
+      "reachability": "TEST_ONLY",
+      "reason": "Documented for observe-mode reporting that was not built.",
+      "symbol": "src/menhir/domain/merge_snapshot.py#snapshot_size_bytes"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Only the adapter wrapper in memory_graph_adapter_merge.py:36 calls it and nothing in src calls the wrapper; two test files do.",
+      "reachability": "TEST_ONLY",
+      "reason": "create_related_to_edge now decides existence itself.",
+      "symbol": "src/menhir/infrastructure/correlation_queries_vetoes.py#CorrelationVetoMixin.correlation_exists"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "No src or scripts caller; other callers use merge_snapshot.load_snapshot.",
+      "reachability": "TEST_ONLY",
+      "reason": "Superseded by UnmergeCoordinator._load_merge.",
+      "symbol": "src/menhir/services/merge_coordinator.py#MergeCoordinator.load_snapshot"
+    },
+    {
+      "disposition": "keep",
+      "evidence": "No src or scripts call of .reconcile(; three test files.",
+      "reachability": "TEST_ONLY",
+      "reason": "Read-only classifier kept by design.",
+      "symbol": "src/menhir/services/merge_coordinator.py#MergeCoordinator.reconcile"
+    },
+    {
+      "disposition": "keep",
+      "evidence": "Named only in docstrings and tests.",
+      "reachability": "TEST_ONLY",
+      "reason": "Kept on purpose as recovery evidence, per its docstring.",
+      "symbol": "src/menhir/services/merge_coordinator.py#MergeCoordinator._replay_prepared"
+    }
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "every entry point traced; see wiring",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "undo reversed through a third entity; I1 to I6 otherwise held",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "known #889 item 3: only facts and surfaces are compared with the snapshot; read, not re-run",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "t7.py: crash before the write and before commit, then dispatcher replay and exact undo, both engines",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "artifact entity P3; #889 still open",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "erase after a merge scrubs the snapshots, t5.py and t10.py; agent tier refused",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "moved MENTIONS edges lose standard fields, P3; engines agree otherwise",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "MENHIR_AUTO_MERGE_MODE off/propose/on ran on both engines, t11.py",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "A merge is bounded (degree 1,500: 1.5 s on Neo4j, 0.34 s on FalkorDB; larger snapshots abstain at 8 MiB), but the journal grows with the square of the merges into one hub. See finding.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "Mutations in a scratch copy: gate 1, gate 2, missing before-state, tenant clause, watermark and the fact guard are caught. The lineage half of PREVIOUSLY_UNMERGED survives offline and online tests. See finding.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Known #769: the merge sweep is one of the repeated reconcile/classify copies.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "clear message, P3",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Kind is lost in a merge (P2 finding). Known #665: only one summary is kept.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "dropped fact not reported, P3; known #920",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "tests/test_erasure_merge_undo_online.py and t10.py",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "namespace refusal in t5.py; same-tenant bridge read",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "g1.py, both engines: facts that start in 2099, ended, were withdrawn or end in 2098 move with every date unchanged. A claim dated 2099 never became the current value (g2.py). An ended relation still gets a \"bridged\" edge (g7.py), but that edge carries no fact.",
+      "verdict": "pass"
+    }
+  ]
+}

@@ -1,0 +1,275 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "Neo4j 2026.11.0 community, throwaway container",
+      "embedded FalkorDB, private store per process",
+      "stub embedding and model server"
+    ],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "3f812a09fdc1743b97b80f46ee5419c6be2b7e24",
+        "path": "src/menhir/core/backend_client.py"
+      },
+      {
+        "blob": "b0ce3e02cb7c98277914bd2fab883d7b0b3dfec9",
+        "path": "src/menhir/core/backend_client_ops_conflicts.py"
+      },
+      {
+        "blob": "34a7f176a4218f97434eb6a42ad0a74b98084769",
+        "path": "src/menhir/core/backend_client_ops_todos.py"
+      },
+      {
+        "blob": "02233d7864a4064815052f995f01307fdbb087b2",
+        "path": "src/menhir/core/backend_runtime_admin_ops.py"
+      },
+      {
+        "blob": "44c568b131b1551861c38421b3ff4682415b060f",
+        "path": "src/menhir/infrastructure/falkor_backend/consolidation.py"
+      },
+      {
+        "blob": "34477dfab9ff4afe2918a311a8982da0ea59967e",
+        "path": "src/menhir/infrastructure/openai_rate_limit.py"
+      },
+      {
+        "blob": "ef9c893e95a2c879d6f201eef2e5fdca41111e1b",
+        "path": "src/menhir/infrastructure/todo_repository.py"
+      },
+      {
+        "blob": "ed04f380568815871f920107eb359ff341b86f22",
+        "path": "src/menhir/mcp/formatters.py"
+      },
+      {
+        "blob": "9ca79fe8acfd1f3da45786c9a3a1eb5fe7a2ba03",
+        "path": "src/menhir/mcp/formatters_queue.py"
+      },
+      {
+        "blob": "64f2d02c26640f9d8ff1a2c70e141d1189d3653c",
+        "path": "src/menhir/mcp/formatters_warnings.py"
+      },
+      {
+        "blob": "eb53dfd1d57a52dbc00373f2600d013e7a5d3ff6",
+        "path": "src/menhir/mcp/tools/ops/review_inbox.py"
+      },
+      {
+        "blob": "36852d1d3b01e8bcf809bdeec9c3b55726c48120",
+        "path": "src/menhir/services/merge_proposal_service.py"
+      },
+      {
+        "blob": "38e2256f8d31cf47f0be475e41741f8f6937221d",
+        "path": "tests/test_candidate_review_431.py"
+      },
+      {
+        "blob": "95615ca55bc6b93a80ca3d65c27d83f45cbd6acf",
+        "path": "tests/test_review_inbox_tool.py"
+      },
+      {
+        "blob": "93989d5cfa19839a0c965ef11b83a5c9551cb602",
+        "path": "tests/test_tool_policy_and_inbox_followups.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/mcp/tools/ops/__init__.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_review_inbox_tool.py tests/test_tool_policy_and_inbox_followups.py tests/test_candidate_review_431.py tests/test_todo.py tests/test_todo_location.py tests/infrastructure/test_todo_parity_offline.py [300 passed, 4 skipped (one combined run over units of this lane)]",
+        "result": "pass"
+      },
+      {
+        "command": "(Neo4j) python -m pytest -q --run-online tests/test_context_todo_namespace_live.py tests/test_todo_file_link_online.py tests/test_conflict_operator_warning.py tests/test_object_ownership_at_load.py tests/test_candidate_review_431.py [107 passed]",
+        "result": "pass"
+      },
+      {
+        "command": "pytest -q -p no:cacheprovider --basetemp=pt the three registered files [part of 273 passed, 13 skipped]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "d0cc49d1bf66e832b274a924b759c62274121e7e73a77bffe317bbf48a179994"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A07",
+      "finding_id": "4909fcc6-1b10-4572-ada7-b7993db323ca/F01",
+      "status": "open",
+      "summary": "raw group_id/uuid/age/artifact_uuid/namespace interpolated unsanitized (review_inbox.py:96,147,160,209,226-232) (src/menhir/mcp/tools/ops/review_inbox.py:96, 147, 160, 209-210, 226-232) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "4909fcc6-1b10-4572-ada7-b7993db323ca/F02",
+      "status": "open",
+      "summary": "stale threshold constants duplicated (review_inbox.py:11,216 vs falkor todos_and_artifacts_core.py:62) (src/menhir/mcp/tools/ops/review_inbox.py:11, 216 (cf. src/menhir/infrastructure/falkor_backend/todos_and_artifacts_core.py:62)) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "4909fcc6-1b10-4572-ada7-b7993db323ca/F03",
+      "status": "open",
+      "summary": "missing tests for L2/L3 (tests/test_review_inbox_tool.py (whole file); src/menhir/mcp/tools/ops/review_inbox.py:96, 147, 160, 209-210, 226-232) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "4909fcc6-1b10-4572-ada7-b7993db323ca/F04",
+      "status": "open",
+      "summary": "per_category=None -> TypeError (review_inbox.py:83) (src/menhir/mcp/tools/ops/review_inbox.py:83) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "4909fcc6-1b10-4572-ada7-b7993db323ca/F05",
+      "status": "open",
+      "summary": "reaches into backend._inner (review_inbox.py:98) (src/menhir/mcp/tools/ops/review_inbox.py:98) [P3]"
+    },
+    {
+      "audit": "X01",
+      "finding_id": "507a7262-8a1c-4626-b31a-55fb3e9be668/F06",
+      "status": "open",
+      "summary": "Titles and open questions of work artifacts are still served while an erase of their namespace is unfinished [P2]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "507a7262-8a1c-4626-b31a-55fb3e9be668/F07",
+      "status": "open",
+      "summary": "With per_category=25 the duplicate-people section shows 25 as an exact count when more exist [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "507a7262-8a1c-4626-b31a-55fb3e9be668/F08",
+      "status": "open",
+      "summary": "The unit definition describes five sections at 20 s [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S4-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": "4909fcc6-1b10-4572-ada7-b7993db323ca",
+  "repository": "Archolith/menhir",
+  "review_uuid": "507a7262-8a1c-4626-b31a-55fb3e9be668",
+  "reviewed_at": "2026-12-31T18:24:05Z",
+  "reviewed_commit": "f8801301c5b2e7c9752e99e03753fdfc7c920175",
+  "reviewer": "claude-code",
+  "schema": 1,
+  "scope_notes": "Full review of the unit at this commit, with wiring traced from every entry point to Neo4j and FalkorDB. See the linked review.",
+  "supersedes_review_uuid": "4909fcc6-1b10-4572-ada7-b7993db323ca",
+  "unit": "S4.2.5",
+  "unknowns": [
+    "Unit invariants I2 and I3 still say five sections and 20 s; the code has seven at 13 s",
+    "Split suggestions not run with data",
+    "Watched file not fully read: src/menhir/infrastructure/falkor_backend/consolidation.py",
+    "Watched file not fully read: src/menhir/mcp/formatters.py",
+    "Watched file not fully read: src/menhir/core/backend_client*.py"
+  ],
+  "unwired_code": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Tool registered, curate profile, readonly tier; run on both engines",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "Count at the maximum cap",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Caps, stale lower bound, empty and scoped titles checked",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "Read only",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "Section isolation and timeout by tests and reading: 7 sections x 13 s inside the 120 s call limit",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "Exact-looking duplicate-people count",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "Known F01: conflict, episode and artifact ids interpolated raw",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "Same output on both engines for every section seeded",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "namespace and per_category reach every read",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Bounded by the caps. With 600 rows in four sections and 60 pairs in each people section: 104 queries at cap 5, 389 at cap 25, 0.5 to 1.4 s, same query counts on both engines (b1.py).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "No test of the merge count at per_category 25",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Known F02, F05",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "P3: the unit file describes an older inbox. endpoints.md promises \"N+\" when more exist, which the first-pass count P3 breaks at 25.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Every line is shown as undecided; candidates and both people sections carry the untrusted-text line, with sources, similarity and dates. Raw ids are known F01.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "Failed section shows its exception type; covered by tests",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "P2 for artifact text. Candidates and todos leak too, both already reported. Conflicts, failed enrichments and both people sections are empty during an erase and for marked rows, on both engines.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "client-a and client-b see only their own rows plus shared todos and questions, live",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "A todo created in the future is not stale. Conflicts dated in the future are listed, which is right for an open decision.",
+      "verdict": "pass"
+    }
+  ]
+}

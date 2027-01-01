@@ -1,0 +1,276 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "Neo4j 2026.11.0 community, throwaway container",
+      "embedded FalkorDB, private store per process",
+      "stub embedding and model server"
+    ],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "ddbbf71b1598107a3e175a02ab0c0a4f64cfa50b",
+        "path": ".agent/endpoints.md"
+      },
+      {
+        "blob": "1ef5adf382ed586a15e930c71c7ed125301b912e",
+        "path": "src/menhir/api/routes_recall.py"
+      },
+      {
+        "blob": "a9d2b06c3ce7408da5e588319926ddfec98d112e",
+        "path": "src/menhir/domain/recall.py"
+      },
+      {
+        "blob": "196e44812a716aaf9a919055053b638b25e71465",
+        "path": "src/menhir/domain/recall_provenance.py"
+      },
+      {
+        "blob": "86c6e12400703ec39dca8419741eab87271431a2",
+        "path": "src/menhir/domain/self_identity.py"
+      },
+      {
+        "blob": "f5622ad2d4ef764f76bc70848f74fb209b27ccb3",
+        "path": "src/menhir/infrastructure/falkor_backend/reads_provenance.py"
+      },
+      {
+        "blob": "6becc99664fcb14becc146f0304471a8e1284fd2",
+        "path": "src/menhir/infrastructure/memory_queries_provenance.py"
+      },
+      {
+        "blob": "745a56e0208c94008a72cffb1c83cbcb278e7fcd",
+        "path": "src/menhir/mcp/formatters_memory.py"
+      },
+      {
+        "blob": "9511ca617afe773105822c9013572ca1851e873a",
+        "path": "src/menhir/services/context_builder.py"
+      },
+      {
+        "blob": "43e3dc5be90e25891c7673bb31f148257d444b55",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "8ec672c981149c38fcdcfe2e366d7769fe0c84ff",
+        "path": "tests/test_recall_provenance.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/routes.py",
+      "src/menhir/api/routes_recall.py",
+      "src/menhir/mcp/formatters.py",
+      "src/menhir/mcp/formatters_memory.py",
+      "src/menhir/mcp/resources.py",
+      "src/menhir/services/context_builder.py",
+      "src/menhir/services/recall_pipeline_run.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest (offline) on the 13 listed test files of the four units plus tests/test_preference_scopes.py [290 passed, 8 skipped]",
+        "result": "pass"
+      },
+      {
+        "command": "(Neo4j) pytest --run-online test_candidate_review_431, test_candidate_namespace_scope, test_issue_926_candidate_merge_key, infrastructure/test_candidate_recall_backend_parity, test_result_provenance_online, test_withheld_receipts_online [179 passed, 16 errors; the errors came from the shared /tmp/menhir-pytest scratch folder, at least in test_withheld_receipts_online.py]",
+        "result": "fail"
+      },
+      {
+        "command": "(Neo4j) pytest --run-online --basetemp=pt tests/test_withheld_receipts_online.py [106 passed]",
+        "result": "pass"
+      },
+      {
+        "command": "pytest tests/test_recall_provenance.py tests/test_recall_provenance_pipeline.py tests/test_recall_provenance_rendering.py [in a joint run: 198 passed, 4 skipped]",
+        "result": "pass"
+      },
+      {
+        "command": "(Neo4j) pytest --run-online tests/test_result_provenance_online.py tests/infrastructure/test_result_provenance_backend_parity.py [in a joint run: 71 passed]",
+        "result": "pass"
+      },
+      {
+        "command": "r1.py, g2.py on neo4j and falkor",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "1c8fb9d145bd914c2df9ca44b8de2acf6af13be4e4f417d5605bcaa3ebfb3264"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A08",
+      "finding_id": "73549773-ae62-4d5f-a689-eb2974003a1d/F03",
+      "status": "open",
+      "summary": "domain re-sorts turn ids lexicographically, discarding earliest-first query order; native vs Neo4j branches differ (src/menhir/domain/recall_provenance.py:73, 78; src/menhir/infrastructure/memory_queries_provenance.py:200-205, 242-245, 252-257) [P3]"
+    },
+    {
+      "audit": "A14",
+      "finding_id": "73549773-ae62-4d5f-a689-eb2974003a1d/F05",
+      "status": "open",
+      "summary": "future first_seen_at and blank turn id pass through (src/menhir/domain/recall_provenance.py:69-72, 77) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "588a260b-cbf2-4a7e-bf12-fff1105fad91/F06",
+      "status": "open",
+      "summary": "first_seen_at reads \"2026-01-01T00:00:00Z[UTC]\" on Neo4j [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "588a260b-cbf2-4a7e-bf12-fff1105fad91/F07",
+      "status": "open",
+      "summary": "The labels are not documented for readers [P3]"
+    },
+    {
+      "audit": "A14",
+      "finding_id": "588a260b-cbf2-4a7e-bf12-fff1105fad91/F08",
+      "status": "open",
+      "summary": "The said-by label counts retired episodes [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "588a260b-cbf2-4a7e-bf12-fff1105fad91/F09",
+      "status": "open",
+      "summary": "When the label read fails, agent memories look like user statements and the reply does not say so [P3]"
+    },
+    {
+      "audit": "X01",
+      "finding_id": "588a260b-cbf2-4a7e-bf12-fff1105fad91/F10",
+      "status": "open",
+      "summary": "The said-by label still counts an episode that carries an erase marker, and returns its turn id [P3]"
+    },
+    {
+      "audit": "X03",
+      "finding_id": "588a260b-cbf2-4a7e-bf12-fff1105fad91/F11",
+      "status": "open",
+      "summary": "A future first_seen_at still passes through, though S4.1.6 F05 is ticked as fixed [P3]; #1581"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S4-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": "73549773-ae62-4d5f-a689-eb2974003a1d",
+  "repository": "Archolith/menhir",
+  "review_uuid": "588a260b-cbf2-4a7e-bf12-fff1105fad91",
+  "reviewed_at": "2026-12-31T18:23:58Z",
+  "reviewed_commit": "f8801301c5b2e7c9752e99e03753fdfc7c920175",
+  "reviewer": "claude-code",
+  "schema": 1,
+  "scope_notes": "Full review of the unit at this commit, with wiring traced from every entry point to Neo4j and FalkorDB. See the linked review.",
+  "supersedes_review_uuid": "73549773-ae62-4d5f-a689-eb2974003a1d",
+  "unit": "S4.1.6",
+  "unknowns": [
+    "Provenance of fact edges and pending anchors was read, not run",
+    "v0.3.22 was not checked for F01 to F04.",
+    "Watched file not fully read: partly read: infrastructure/memory_queries_provenance.py (both result queries), services/recall_pipeline_run.py (provenance step), services/context_builder.py, mcp/formatters_memory.py, mcp/resources.py, api/routes_recall.py, domain/recall.py, domain/self_identity.py",
+    "Watched file not fully read: not read: infrastructure/falkor_backend/reads_provenance.py beyond the receipt method"
+  ],
+  "unwired_code": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "label seen in MCP recall, REST recall, context text and startup recall",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "user, manual, agent, mixed and placeholder sources classified as stated, both engines",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A03",
+      "notes": "I1 to I4 held live",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "Pure function without shared state, called once per recall on one batched read. An item deleted between ranking and this read gets no row and so no label; nothing is written.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No durable step. The label read failing leaves recall working on both engines (r1.py step 6); the lost label is F03.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "Rows checked live: sources and turn ids are de-duplicated also when FalkorDB returned one source twice (g2.py, 5,000 episodes), a foreign episode does not count, the receipt source wins over the placeholder. Turn ids are the first five by name, not by time (known, S4.1.6 F03 in #1581).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "foreign episode of an own node does not change the label, both engines",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "F01",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "traced to four outputs",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "One statement per recall for all results. For one memory with 100, 1,000 and 5,000 episodes: 20, 46, 175 ms on Neo4j and 2, 9, 43 ms on Falkor, with a 10 s timeout and at most five turn ids. Linear in the episodes of a memory.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "tests/test_recall_provenance.py passes and covers the classifier cases",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "One set of human sources (self_identity), one label function used by all renderers. The other source classifier, evidence_kind_for_source, was run on nine labels and agrees on user and manual; its own duplication is #857.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "F01, P3: names and ids, no text.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "both engines",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "F02",
+      "verdict": "fail"
+    }
+  ]
+}

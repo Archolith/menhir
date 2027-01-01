@@ -1,0 +1,389 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "Neo4j 2026.11.0 community, throwaway container",
+      "embedded FalkorDB, private store per process",
+      "stub embedding and model server"
+    ],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "3607c9691d61a778b04559c1bd3f5313875e70db",
+        "path": "src/menhir/domain/artifacts.py"
+      },
+      {
+        "blob": "04afc65f7cf58ee22854e77256947a3f908386e7",
+        "path": "src/menhir/domain/models.py"
+      },
+      {
+        "blob": "fe6625e314d713765a5654846e105b61e01f03e9",
+        "path": "src/menhir/domain/secret_scrub.py"
+      },
+      {
+        "blob": "543fe1d80eb91127bf969a0b6fae4eee285ea5e5",
+        "path": "src/menhir/infrastructure/artifact_repository.py"
+      },
+      {
+        "blob": "115c96d047c41cfaba10d02b43b43f76427e70c8",
+        "path": "src/menhir/infrastructure/base/artifact_create.py"
+      },
+      {
+        "blob": "c04115770381af0a773abd6b5323e0b0f5fd6c22",
+        "path": "src/menhir/infrastructure/erase_refusal.py"
+      },
+      {
+        "blob": "2c3c569bb9430383e9acba5002a80d73fcc37aa8",
+        "path": "src/menhir/infrastructure/erasure_fence_attempts.py"
+      },
+      {
+        "blob": "353a70fc78c6620fedd04c6f78c2e1e932dfd845",
+        "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py"
+      },
+      {
+        "blob": "ea865084748d6234487a63ea3c8c947d369b5d85",
+        "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py"
+      },
+      {
+        "blob": "c0831ebc3bf9ebb3c296ac931da1fe945bc26a76",
+        "path": "src/menhir/infrastructure/graph_repository_contracts.py"
+      },
+      {
+        "blob": "6d7a01b8ca24f3189e55283abcb1ea6215a6f139",
+        "path": "src/menhir/infrastructure/graph_telemetry.py"
+      },
+      {
+        "blob": "4c6017b7871ae737018928ad0e9a6b0f595d7362",
+        "path": "src/menhir/infrastructure/memory_graph_adapter.py"
+      },
+      {
+        "blob": "c0b3b80e225303190d7a12aa8c87282582b2f0d4",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_l4_artifacts.py"
+      },
+      {
+        "blob": "6cf491583f32603a67bc2e35ce1cc69821cb56d0",
+        "path": "src/menhir/infrastructure/neo4j_backend/factories.py"
+      },
+      {
+        "blob": "acdef58c5a33ec637209029b7e169178cfad5b69",
+        "path": "src/menhir/services/artifact_service.py"
+      },
+      {
+        "blob": "404a3b35aeb5590707441209eab5d769a43a0851",
+        "path": "tests/test_artifact_repository.py"
+      },
+      {
+        "blob": "e407408c9b5a61abda9b2e59e438777acd3b0753",
+        "path": "tests/test_artifact_service.py"
+      },
+      {
+        "blob": "c54759a50461032963179a40d4e407187c380786",
+        "path": "tests/test_artifacts_domain.py"
+      },
+      {
+        "blob": "7e2f0d48f9521cdce3c3eb747ea6cd9ff0e5e49b",
+        "path": "tests/test_l4_artifact_loop_integration.py"
+      },
+      {
+        "blob": "597a3aea4cb98c18004e018379640de07a67eca4",
+        "path": "tests/test_l4_artifact_supersede.py"
+      },
+      {
+        "blob": "08f3d827f80592821279be57fd61ff70ce364948",
+        "path": "tests/test_secret_scrub_writers.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py",
+      "src/menhir/infrastructure/memory_graph_adapter.py",
+      "src/menhir/infrastructure/neo4j_backend/factories.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest (17 offline files of S4.3.1, S4.3.2 and S4.3.7 plus tests/test_work_artifact.py, tests/test_write_ownership_exact.py) [522 passed, 8 skipped]",
+        "result": "pass"
+      },
+      {
+        "command": "(Neo4j) pytest --run-online tests/test_work_artifact_online.py tests/test_work_artifact_relationships_live.py tests/test_l4_artifact_supersede.py tests/test_l4_artifact_loop_integration.py [31 passed]",
+        "result": "pass"
+      },
+      {
+        "command": "(Neo4j) pytest --run-online tests/test_erased_work_artifact_writes.py tests/test_erased_artifact_writes.py tests/test_artifact_reconciliation_live.py [45 passed]",
+        "result": "pass"
+      },
+      {
+        "command": "(Neo4j) pytest --run-online --basetemp=pt tests/test_artifact_repository.py [First try hit 15 errors from a missing shared pytest temp folder; rerun with its own folder.]",
+        "result": "pass"
+      },
+      {
+        "command": "pytest -q -p no:cacheprovider --basetemp=pt tests/test_artifact_repository.py tests/test_artifact_service.py tests/test_artifacts_domain.py tests/test_l4_artifact_supersede.py tests/test_secret_scrub_writers.py, together with the S4.2.5 and S4.2.6 files [273 passed, 13 skipped in total]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "5c60df0e310c050cb7c650dc57fc3a54d974045ea0ee3e9932e1c28ac55d1535"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A11",
+      "finding_id": "ab694a3a-cfd6-452f-b611-5d61d48feecb/F01",
+      "status": "open",
+      "summary": "tests are stub-substring/Neo4j-only; no tests for unknown evidence kinds, statuses, confidence range, duplicates (tests/test_artifact_repository.py:222-256; tests/test_l4_artifact_supersede.py:99-153; tests/test_artifacts_domain.py:46-76) [P2]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "ab694a3a-cfd6-452f-b611-5d61d48feecb/F05",
+      "status": "open",
+      "summary": "re-create ON MATCH overwrites summary/anchors of historical artifacts (artifact_repository.py:84,105-108) (src/menhir/infrastructure/artifact_repository.py:84, 105-108; src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py:52, 73-76) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "ab694a3a-cfd6-452f-b611-5d61d48feecb/F06",
+      "status": "open",
+      "summary": "duplicate artifact_id nodes handled arbitrarily; no uniqueness constraint (src/menhir/infrastructure/artifact_repository.py:84, 141, 242-259; src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py:52, 106, 193-210) [P3]"
+    },
+    {
+      "audit": "A01",
+      "finding_id": "ab694a3a-cfd6-452f-b611-5d61d48feecb/F08",
+      "status": "open",
+      "summary": "no production caller for ArtifactService/L4 delegates (src/menhir/infrastructure/memory_graph_adapter_l4_artifacts.py:18-55; src/menhir/services/artifact_service.py:61-135) [P3]; related #1295"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "ab694a3a-cfd6-452f-b611-5d61d48feecb/F09",
+      "status": "open",
+      "summary": "Falkor vs Neo4j defaults/types diverge (status/source defaults, created_at string vs datetime, null coalescing) (src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py:25-49, 68-69, 117 vs src/menhir/infrastructure/artifact_repository.py:45-57, 100-101, 149) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "ab694a3a-cfd6-452f-b611-5d61d48feecb/F10",
+      "status": "open",
+      "summary": "find_artifacts full scan; int(limit) raises on None (src/menhir/infrastructure/artifact_repository.py:208-235; src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py:160-188) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "ab694a3a-cfd6-452f-b611-5d61d48feecb/F12",
+      "status": "open",
+      "summary": "docstrings claim a wired single writer and \"trusted iff >=1 evidence\" (src/menhir/domain/artifacts.py:5-7, 19; src/menhir/infrastructure/artifact_repository.py:18-19) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "ab694a3a-cfd6-452f-b611-5d61d48feecb/F13",
+      "status": "open",
+      "summary": "promote/supersede return bare bool (src/menhir/infrastructure/artifact_repository.py:155, 196; src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py:127, 151) [P3]"
+    },
+    {
+      "audit": "X01",
+      "finding_id": "ab694a3a-cfd6-452f-b611-5d61d48feecb/F14",
+      "status": "open",
+      "summary": "reads have no erasure predicate (src/menhir/infrastructure/artifact_repository.py:211-216, 242-243; src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py:163-168, 193-194) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "ab694a3a-cfd6-452f-b611-5d61d48feecb/F15",
+      "status": "open",
+      "summary": "no namespace on artifact create/find/fetch (src/menhir/infrastructure/base/artifact_create.py:37-49, 62-76; src/menhir/infrastructure/artifact_repository.py:84, 90, 211-216, 242-243; src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py:52, 58, 163-168, 193-194) [P3]; duplicate of #1295"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "5173e4c6-4b62-48d4-90d2-e9475b73cc70/F16",
+      "status": "open",
+      "summary": "An LLM re-capture rewrites the summary of a trusted L4 artifact, which stays trusted [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "5173e4c6-4b62-48d4-90d2-e9475b73cc70/F17",
+      "status": "open",
+      "summary": "On Neo4j a promotion that races a supersession makes the superseded artifact trusted again [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "5173e4c6-4b62-48d4-90d2-e9475b73cc70/F18",
+      "status": "open",
+      "summary": "Promoting an already trusted L4 artifact reports not_found [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S4-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": "ab694a3a-cfd6-452f-b611-5d61d48feecb",
+  "repository": "Archolith/menhir",
+  "review_uuid": "5173e4c6-4b62-48d4-90d2-e9475b73cc70",
+  "reviewed_at": "2026-12-31T18:24:11Z",
+  "reviewed_commit": "f8801301c5b2e7c9752e99e03753fdfc7c920175",
+  "reviewer": "claude-code",
+  "schema": 1,
+  "scope_notes": "Full review of the unit at this commit, with wiring traced from every entry point to Neo4j and FalkorDB. See the linked review.",
+  "supersedes_review_uuid": "ab694a3a-cfd6-452f-b611-5d61d48feecb",
+  "unit": "S4.3.7",
+  "unknowns": [
+    "v0.3.22 behaviour of the two P3s was not checked.",
+    "FalkorDB supersession without the sorted lock was not raced.",
+    "tests/test_l4_artifact_loop_integration.py was not run.",
+    "Watched file not fully read: src/menhir/infrastructure/graph_telemetry.py",
+    "Watched file not fully read: src/menhir/infrastructure/graph_repository_contracts.py (part)"
+  ],
+  "unwired_code": [
+    {
+      "disposition": "undecided",
+      "evidence": "grep over src: only its definition and docstrings.",
+      "reachability": "TEST_ONLY",
+      "reason": "#677 asks whether L4 is wired or removed.",
+      "symbol": "src/menhir/services/artifact_service.py#ArtifactService"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Only ArtifactService calls it.",
+      "reachability": "TEST_ONLY",
+      "reason": "Goes with ArtifactService.",
+      "symbol": "src/menhir/infrastructure/memory_graph_adapter_l4_artifacts.py#L4ArtifactMixin.create_artifact"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Only ArtifactService calls it.",
+      "reachability": "TEST_ONLY",
+      "reason": "Goes with ArtifactService.",
+      "symbol": "src/menhir/infrastructure/memory_graph_adapter_l4_artifacts.py#L4ArtifactMixin.promote_artifact"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Only ArtifactService calls it.",
+      "reachability": "TEST_ONLY",
+      "reason": "Goes with ArtifactService.",
+      "symbol": "src/menhir/infrastructure/memory_graph_adapter_l4_artifacts.py#L4ArtifactMixin.supersede_l4_artifact"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Only ArtifactService calls it.",
+      "reachability": "TEST_ONLY",
+      "reason": "Goes with ArtifactService.",
+      "symbol": "src/menhir/infrastructure/memory_graph_adapter_l4_artifacts.py#L4ArtifactMixin.find_artifacts"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Only ArtifactService calls it.",
+      "reachability": "TEST_ONLY",
+      "reason": "Goes with ArtifactService.",
+      "symbol": "src/menhir/infrastructure/memory_graph_adapter_l4_artifacts.py#L4ArtifactMixin.fetch_artifact"
+    },
+    {
+      "disposition": "remove",
+      "evidence": "grep over src finds only the definition; has_promotable_evidence is used instead.",
+      "reachability": "TEST_ONLY",
+      "reason": "Duplicates has_promotable_evidence.",
+      "symbol": "src/menhir/domain/artifacts.py#Evidence.is_promotable"
+    }
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No production caller for the service or the five delegates (known, S4.3.7 F08, #677).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "Capture, promote, supersede, find and fetch run on both engines, including mixed-case and unknown evidence kinds and limit 0.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A03",
+      "notes": "See the P3: re-capture by an LLM rewrites the text of a trusted artifact.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "P3: promote against supersede. Eight parallel creates gave one node and one evidence row, and 25 opposite supersessions gave no cycle, on both engines (a1.py).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Create, promote and supersede are one statement each on both engines, so there is no point between steps; a repeated supersede answers superseded. The promote retry text is the first-pass P3.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "Same P3; the historical half was known (F05).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "Summary, id, type, source, body, anchors and evidence are scrubbed before the write; test_secret_scrub_writers passes.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "created_at is a DateTime on Neo4j and a string on FalkorDB (known, F09). All other compared results matched.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "Known #677: ArtifactService is never constructed in src.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "Indexes on artifact_id and is_artifact on both engines, result capped at 200. With 40,000 other entities: fetch 4 ms and find 113 ms on Neo4j, 0.4 and 1.7 ms on FalkorDB. This corrects #1581 F10.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "#1521 partly closed: tests/test_artifact_repository.py now runs create on both real backends, but promote, supersede and find on FalkorDB are only stub-checked. My live run covers them once.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Known #1581 F09: two hand-kept query sets that already differ in the lock, null handling and defaults.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "domain/artifacts.py:5-7 still describes a wired single writer (known, F12).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "LLM source stays candidate; agent_inference and unknown kinds cannot promote; confidence is clamped. Run on both engines.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "The service reports not_found when promoting an artifact that is already trusted (P3).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "Create is refused while an erase is open, on both engines (a5.py). Reads have no erase check (known, F14, no caller).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No namespace on L4 artifacts (known, #1295).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "No caller can give a date. A superseded artifact is labelled historical in recall on both engines.",
+      "verdict": "pass"
+    }
+  ]
+}
