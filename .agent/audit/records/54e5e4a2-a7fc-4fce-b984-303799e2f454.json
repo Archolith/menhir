@@ -1,0 +1,250 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "0f8357bb1d516975225aed90aac48f86e54d51da",
+        "path": "src/menhir/domain/recall.py"
+      },
+      {
+        "blob": "69762db2c4f772108b0e3a02d8166388e29e7549",
+        "path": "src/menhir/domain/scalar_view_authority.py"
+      },
+      {
+        "blob": "90acc403f7564620abf96f50e4027c9bfd9498e6",
+        "path": "src/menhir/domain/scalar_view_freshness.py"
+      },
+      {
+        "blob": "f892e2ba3934f9c391e7273afbf857021391ec58",
+        "path": "src/menhir/domain/stale_lead.py"
+      },
+      {
+        "blob": "e0abaac8c5de7ae4991eedf280a3bbd6987d7bb3",
+        "path": "src/menhir/infrastructure/scalar_view_repository.py"
+      },
+      {
+        "blob": "68e69391788a829db6101826427753ca4251463c",
+        "path": "src/menhir/services/recall_pipeline_core.py"
+      },
+      {
+        "blob": "089b9363336ba9446c051bd99a414a8977a9043f",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "9c1e87514452a5f1a646b92d1754845002f50de8",
+        "path": "src/menhir/services/recall_service.py"
+      },
+      {
+        "blob": "8d67cd4fc09ebcc9b718f44a210dfb85b6fda770",
+        "path": "src/menhir/services/scalar_state_service.py"
+      },
+      {
+        "blob": "4a8f0f234a79f9a114504a5e2936029d0e4b45d4",
+        "path": "tests/infrastructure/test_s3_r7_newer_evidence_contract.py"
+      },
+      {
+        "blob": "93de74213e1b3fe8b49ec0186288a7c02b6c6aab",
+        "path": "tests/test_s3_c16_recall_facade.py"
+      },
+      {
+        "blob": "bf8ee4cc7a36bb2356af37a74e9d8a128271108c",
+        "path": "tests/test_stale_lead_demotion.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/services/recall_pipeline_run.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_s3_r7_newer_evidence_contract.py tests/test_s3_c16_recall_facade.py tests/test_stale_lead_demotion.py [75 passed]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "eac362142c3856025e9eb510f8a3b4bd11cd2799f82ab57182f37daac8cdab3e"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A05",
+      "finding_id": "73a4a21e-013e-4158-aca7-a86d1ac1e884/F01",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A programming error in the newer-evidence check looks like a database failure. _newer_related catches every Exception, so a TypeError or KeyError is logged and makes every count lead advisory instead of failing visibly."
+    },
+    {
+      "audit": "A14",
+      "finding_id": "73a4a21e-013e-4158-aca7-a86d1ac1e884/F02",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Simple plural handling misses related names. stories becomes storie and glasses becomes glasse, so they never match story or glass. Words such as new, has and got count as nouns. The entry owns can never match."
+    },
+    {
+      "audit": "A09",
+      "finding_id": "73a4a21e-013e-4158-aca7-a86d1ac1e884/F03",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. An advisory count does not say why it is advisory. The verdict has no field for newer related evidence, and the audit log writes None both when the read failed and when the page was full."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "73a4a21e-013e-4158-aca7-a86d1ac1e884/F04",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The newer-evidence query is tested only as text. Tests check the query's wording for both engines; none stores assertions and runs it."
+    },
+    {
+      "audit": "A01",
+      "finding_id": "73a4a21e-013e-4158-aca7-a86d1ac1e884/F05",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The stale-lead switch can only be turned off by tests. stale_lead_demotion is fixed on and has no setting, but the field, the getattr and the off branch remain."
+    },
+    {
+      "audit": "A09",
+      "finding_id": "73a4a21e-013e-4158-aca7-a86d1ac1e884/F06",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Related evidence without a full timestamp is skipped silently. A newer related value whose date has no time, or is blank, cannot make a lead advisory and is not counted, while a lead with the same kind of date is made advisory. Whether stored data has such values was not checked."
+    },
+    {
+      "audit": "A07",
+      "finding_id": "73a4a21e-013e-4158-aca7-a86d1ac1e884/F07",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Neighbouring reads log the full error message. The stale-lead read withholds the message because it can echo stored data, but the as-of, expiry, effective-tier and foundation reads in the same lane use logger.exception. That a real driver message carries memory text was not shown."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-recheck-issue1499-self-tiers-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": "84af6b54-b7bb-49af-9b0e-3f2948b0e457",
+  "repository": "Archolith/menhir",
+  "review_uuid": "54e5e4a2-a7fc-4fce-b984-303799e2f454",
+  "reviewed_at": "2027-01-01T03:54:43Z",
+  "reviewed_commit": "6d87b58e7f5f4b17fbdd651d2a7cf7be891ded6e",
+  "reviewer": "Claude Code (orchestrator)",
+  "schema": 1,
+  "scope_notes": "Recheck of 84af6b54-b7bb-49af-9b0e-3f2948b0e457 after the self-tier fix for recall without a namespace (#1499), not a second full review. The diff since bfd9bdefa in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "84af6b54-b7bb-49af-9b0e-3f2948b0e457",
+  "unit": "S3.2.4",
+  "unknowns": [
+    "The newer-evidence query was read, not run, on either engine, and its cost was not measured.",
+    "scalar_state_service.py and scalar_view_authority.py were not read.",
+    "No test covers an ended count in a related slot making a lead advisory, which is intended."
+  ],
+  "unwired_code": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F03, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}

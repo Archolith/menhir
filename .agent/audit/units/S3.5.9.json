@@ -42,7 +42,7 @@
     },
     {
       "id": "I3",
-      "text": "Callers of log_recall_query are BaseJsonTool.render_recall_json (watched contracts_tool.py), which passes every JSON recall response to it before rendering (a payload with no query, as from read_flagged_memories, is not logged), and build_context (watched tools/recall/build_context.py), which calls it off the event loop with asyncio.to_thread and supplies items built from the packed memory_ids plus the namespace. Both paths are logged, but build_context passes no limit or preset, so those columns are NULL in its rows. recall_query_log.py imports menhir.config and the telemetry store inside the function."
+      "text": "Callers of log_recall_query are BaseJsonTool.render_recall_json (watched contracts_tool.py), which passes every JSON recall response to it before rendering (a payload with no query, as from read_flagged_memories, is not logged), and build_context (watched tools/recall/build_context.py), which calls it off the event loop with asyncio.to_thread and supplies items built from the packed memory_ids, the preset and the namespace. Both paths are logged. build_context logs a limit only when the caller gives one; without it that column is NULL in its rows. recall_query_log.py imports menhir.config and the telemetry store inside the function."
     },
     {
       "id": "I4",

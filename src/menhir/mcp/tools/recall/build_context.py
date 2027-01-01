@@ -15,7 +15,7 @@ from menhir.domain.context_packing import (
     CONTEXT_MIN_PUBLIC_TOKENS,
 )
 
-from menhir.domain.recall import InvalidQueryPresetError
+from menhir.domain.recall import MAX_EXPLICIT_RECALL_RESULTS, InvalidQueryPresetError
 from menhir.domain.temporal import InvalidTemporalCutoff, parse_iso8601
 from menhir.mcp.service_access import get_mcp_session, get_request_session
 from menhir.mcp.tools.base import BaseTextTool
@@ -26,6 +26,8 @@ logger = logging.getLogger(__name__)
 
 
 _PublicBudget = Annotated[int, Field(ge=CONTEXT_MIN_PUBLIC_TOKENS, le=CONTEXT_MAX_PUBLIC_TOKENS)]
+_PublicLimit = Annotated[int | None, Field(ge=1, le=MAX_EXPLICIT_RECALL_RESULTS)]
+_PublicCountedLimit = Annotated[int | None, Field(ge=0, le=50)]
 
 
 def _build_temporal_header(effective_session_id: str) -> str | None:
@@ -65,6 +67,8 @@ async def build_context(
     include_scores: bool = False,
     namespace: str = "",
     include_warden_status: bool = False,
+    limit: _PublicLimit = None,
+    counted_verdict_limit: _PublicCountedLimit = None,
 ) -> str:
     """Build a token-budget-limited context string from recalled memories.
 
@@ -76,6 +80,8 @@ async def build_context(
         include_scores: Include relevance scores in output (default: False).
         include_warden_status: Pack detailed Warden execution diagnostics into the budget (default false). Brief incomplete-check notices remain visible.
         namespace: Optional silo to scope this operation to. Empty = default/global behavior.
+        limit: Optional. How many memories recall may return before packing (1-50). The token budget still applies. Omit for the default.
+        counted_verdict_limit: Optional. Caps counted answers (0-50) so their places go to evidence. Omit for the default.
     """
 
     return await BuildContextTool().execute(
@@ -86,6 +92,8 @@ async def build_context(
         include_scores=include_scores,
         include_warden_status=include_warden_status,
         namespace=namespace,
+        limit=limit,
+        counted_verdict_limit=counted_verdict_limit,
     )
 
 
@@ -109,6 +117,8 @@ class BuildContextTool(BaseTextTool):
         include_scores: bool = False,
         namespace: str = "",
         include_warden_status: bool = False,
+        limit: _PublicLimit = None,
+        counted_verdict_limit: _PublicCountedLimit = None,
     ) -> str:
         """Build a token-budget-limited context string from recalled memories.
 
@@ -120,9 +130,21 @@ class BuildContextTool(BaseTextTool):
             include_scores: Include relevance scores in the packed context.
             namespace: Optional scope; an empty value keeps default behavior.
             include_warden_status: Include detailed Warden checks if they fit the budget.
+            limit: Optional. How many memories recall may return before packing (1-50); the token budget still applies.
+            counted_verdict_limit: Optional. Caps counted answers (0-50) so their places go to evidence.
         """
         if type(max_tokens) is not int or not CONTEXT_MIN_PUBLIC_TOKENS <= max_tokens <= CONTEXT_MAX_PUBLIC_TOKENS:
             raise McpToolRefusal("max_tokens must be an integer between 100 and 10000")
+        if limit is not None and (
+            type(limit) is not int or not 1 <= limit <= MAX_EXPLICIT_RECALL_RESULTS
+        ):
+            raise McpToolRefusal(
+                f"limit must be an integer between 1 and {MAX_EXPLICIT_RECALL_RESULTS}"
+            )
+        if counted_verdict_limit is not None and (
+            type(counted_verdict_limit) is not int or not 0 <= counted_verdict_limit <= 50
+        ):
+            raise McpToolRefusal("counted_verdict_limit must be an integer between 0 and 50")
         backend = self.get_backend()
         effective_session_id = session_id or get_mcp_session().session_id
         try:
@@ -134,6 +156,12 @@ class BuildContextTool(BaseTextTool):
                 include_scores=include_scores,
                 **({"include_warden_status": True} if include_warden_status else {}),
                 namespace=namespace or None,
+                **({"limit": limit} if limit is not None else {}),
+                **(
+                    {"counted_verdict_limit": counted_verdict_limit}
+                    if counted_verdict_limit is not None
+                    else {}
+                ),
             )
         except (InvalidQueryPresetError, InvalidTemporalCutoff) as exc:
             raise McpToolRefusal(str(exc)) from exc
@@ -170,7 +198,7 @@ class BuildContextTool(BaseTextTool):
                 "preset": result.get("preset") or preset,
                 "items": [{"uuid": uuid} for uuid in (result.get("memory_ids") or [])],
             },
-            # This tool limits tokens, not a count of retrieval results.
-            {"namespace": namespace or None},
+            # The token budget always applies; a result count is logged only when the caller set one.
+            {"namespace": namespace or None, **({"limit": limit} if limit is not None else {})},
         )
         return "\n".join(lines)

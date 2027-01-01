@@ -1180,6 +1180,8 @@ Build a token-budget-limited context string from recalled memories.
 - **`preset`** (str, optional): Recall preset — `knowledge` (default), `recent`, `session`.
 - **`session_id`** (str, optional): Optional session ID for session-scoped recall.
 - **`include_scores`** (bool, optional): Include relevance scores in output (default: false).
+- **`limit`** (int, optional): How many memories recall may return before packing, 1 to 50. The token budget still applies.
+- **`counted_verdict_limit`** (int, optional): How many counted answers to keep, 0 to 50. Past that number, their places go to evidence.
 - Uses tiktoken when available, falls back to heuristic estimation with conservative budget fraction.
 - Returns assembled context, token estimate, estimation mode, memory count, and truncation status.
 - TODO injection: open TODOs whose content keyword-matches the query are pre-fetched before the memory packing loop. Their token cost is pre-reserved from `max_tokens` so the total payload stays within budget. Matched TODOs are appended as a `### TODOs (N matching)` section at the end of the context string.

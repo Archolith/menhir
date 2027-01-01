@@ -12,6 +12,7 @@ from menhir.domain.context_packing import (
     CONTEXT_MAX_PUBLIC_TOKENS,
     CONTEXT_MIN_PUBLIC_TOKENS,
 )
+from menhir.domain.recall import MAX_EXPLICIT_RECALL_RESULTS
 from menhir.domain.turn_evidence_payload import TurnEvidencePayload
 from menhir.services.ingest_limits import MAX_DIFF_CHARS, MAX_EPISODE_CHARS
 
@@ -35,6 +36,10 @@ class ContextRequest(BaseModel):
     preset: str = "knowledge"
     include_scores: bool = False
     namespace: str | None = None
+    #: How many memories recall may return before packing; the token budget still applies.
+    limit: int | None = Field(default=None, ge=1, le=MAX_EXPLICIT_RECALL_RESULTS)
+    #: Caps counted answers so their places go to evidence.
+    counted_verdict_limit: int | None = Field(default=None, ge=0, le=50)
 
 
 class ContextResponse(BaseModel):

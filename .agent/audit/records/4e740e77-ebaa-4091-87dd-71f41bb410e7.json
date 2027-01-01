@@ -1,0 +1,432 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "96ebf26ebab691616420f418cc31c0cf100f1c0b",
+        "path": "src/menhir/config/settings_model.py"
+      },
+      {
+        "blob": "abad2ad28d73048576653095b0db9348c647dbb1",
+        "path": "src/menhir/core/backend_runtime_data_ops_recall.py"
+      },
+      {
+        "blob": "40aa80cdf344f3fce6052a27f86aec230839bdf6",
+        "path": "src/menhir/domain/__init__.py"
+      },
+      {
+        "blob": "b300a5a70ac6a941311e49778b029f0ec91dba9d",
+        "path": "src/menhir/domain/facet_candidate_source.py"
+      },
+      {
+        "blob": "0f19d2d52047ca2a6d93825daa45b48dfe95db2a",
+        "path": "src/menhir/domain/facet_derivation.py"
+      },
+      {
+        "blob": "b96f846176f326525ceb5f2bf2df5517b61e4210",
+        "path": "src/menhir/domain/facets.py"
+      },
+      {
+        "blob": "0c2085633ad14d132ca929ffbc1a1513713059b0",
+        "path": "src/menhir/domain/retrieval_trace_models.py"
+      },
+      {
+        "blob": "3fe1f650bbc78058a5906eda49a9019e7a0a111f",
+        "path": "src/menhir/domain/retrieval_tuning.py"
+      },
+      {
+        "blob": "80d5f92a212dfcf8a44df136f403fcd3143b3869",
+        "path": "src/menhir/domain/structural_memory.py"
+      },
+      {
+        "blob": "b8c322fc8fcc4f4963d3c4847f89cac4df56e236",
+        "path": "src/menhir/domain/temporal_lens.py"
+      },
+      {
+        "blob": "61b79fe69d9003eaa16eb60431a8c70892c02cd2",
+        "path": "src/menhir/domain/temporal_lexicon.py"
+      },
+      {
+        "blob": "1873eda222d097d6021ed6b97aacb22d45eb97a7",
+        "path": "src/menhir/infrastructure/base/graph_reads.py"
+      },
+      {
+        "blob": "de6f429084a2f78455550529d9c9fc6bdd773232",
+        "path": "src/menhir/infrastructure/facet_graph_reader.py"
+      },
+      {
+        "blob": "5627d33f504433125570f093ddcda7da3ba7181f",
+        "path": "src/menhir/infrastructure/falkor_backend/backend_reads.py"
+      },
+      {
+        "blob": "98db464d89911661ef064fdc9be4d488616851bc",
+        "path": "src/menhir/infrastructure/graph_backend.py"
+      },
+      {
+        "blob": "7b1813aa84e9a879983f3b8bca92a1bfd4bf18e8",
+        "path": "src/menhir/infrastructure/neo4j_backend/timeline_replay.py"
+      },
+      {
+        "blob": "21c12f9f3c7f3c2377a93d9945465377531dc440",
+        "path": "src/menhir/services/hybrid_retrieval.py"
+      },
+      {
+        "blob": "2f80abe6440dbb27dd5ab697172d8cff3f2ce379",
+        "path": "src/menhir/services/recall_pipeline_history.py"
+      },
+      {
+        "blob": "089b9363336ba9446c051bd99a414a8977a9043f",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "73539cfa490b14625b95d1690a2313ced7ab7cac",
+        "path": "src/menhir/services/recall_support_frontier.py"
+      },
+      {
+        "blob": "fb57672be4c82ef1088a1e2f7f04a4cb91f2f300",
+        "path": "src/menhir/services/scoring_service.py"
+      },
+      {
+        "blob": "5c0cec39347e4ad29e11cbbd5133d6b31eb378ba",
+        "path": "tests/test_facet_candidate_source.py"
+      },
+      {
+        "blob": "155bc6b1bf7b34748a386710d2c3836ed2813db7",
+        "path": "tests/test_facet_derivation.py"
+      },
+      {
+        "blob": "384747eaf7b95402952e4c1b594e8ca017c20a4a",
+        "path": "tests/test_facet_graph_reader.py"
+      },
+      {
+        "blob": "287c44f28039f5a4858d3fdeb2051d960ddf41ed",
+        "path": "tests/test_facets.py"
+      },
+      {
+        "blob": "7eb8a470bc4cc40bfd033bb53ea7c67e6efbd321",
+        "path": "tests/test_hybrid_retrieval.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/falkor_backend/backend_reads.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/services/recall_pipeline_run.py",
+      "src/menhir/services/recall_policies.py",
+      "src/menhir/services/recall_support.py",
+      "src/menhir/services/recall_support_frontier.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_facet_candidate_source.py tests/test_facet_derivation.py tests/test_facet_graph_reader.py tests/test_facets.py tests/test_hybrid_retrieval.py [59 passed]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "3d6f78c0322a70ebb9b4a20b9074e532154b3f168fa26039aece9d0ec39c9ef2"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A01",
+      "finding_id": "1a8df0ad-f060-4f7a-8515-fcd01c5116b8/F01",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. No setting can turn the facet lane on. enable_facet_candidates, enable_facet_shadow and facet_weight have no environment variable, REST field or MCP argument, and Recall Lab, the only surface that set them, was removed. The findings below are therefore in code no deployment can reach. Whether to keep the lane is #348."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "1a8df0ad-f060-4f7a-8515-fcd01c5116b8/F02",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Active plus shadow can run the facet query twice. The shadow pass reuses the active trace but queries again for candidates added to the pool afterwards (src/menhir/services/recall_pipeline_run.py)."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "1a8df0ad-f060-4f7a-8515-fcd01c5116b8/F03",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Missing facet tests. No test covers ties at score zero, weak topical keys, a match that lowers a score, date suffixes and offsets, or pool members recall later refuses."
+    },
+    {
+      "audit": "A14",
+      "finding_id": "1a8df0ad-f060-4f7a-8515-fcd01c5116b8/F04",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Weak keys admit unrelated memories and ties fall to uuid order. 'actor' and 'belief_bucket' count as topical in MemoryFacetIndex.candidates (src/menhir/domain/facets.py), so a first-person query matches every first-person memory at score 0 and the lane's rank is the uuid order."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "1a8df0ad-f060-4f7a-8515-fcd01c5116b8/F05",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A facet match can lower a hit's score. Matched rows take the fused score and unmatched ones keep the raw score (src/menhir/services/recall_pipeline_run.py); the top base hit fell below an unmatched neighbour."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "1a8df0ad-f060-4f7a-8515-fcd01c5116b8/F06",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Memories recall later refuses still take facet ranks. The lane runs before _memory_admitted (src/menhir/services/recall_pipeline_run.py). Only ranks shift; no content is shown."
+    },
+    {
+      "audit": "X03",
+      "finding_id": "1a8df0ad-f060-4f7a-8515-fcd01c5116b8/F07",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Facet times are compared as text. _time_compatible (src/menhir/domain/facets.py) compares raw strings, so a same-day fact, a space instead of 'T', or an offset compares wrongly. FacetInputs.superseded, invalid_at and expired_at are never read."
+    },
+    {
+      "audit": "A13",
+      "finding_id": "1a8df0ad-f060-4f7a-8515-fcd01c5116b8/F08",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Facet comments describe surfaces that no longer exist. src/menhir/domain/retrieval_tuning.py names Recall Lab and an opt-in; src/menhir/domain/facet_candidate_source.py says there is no recall wiring."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "1a8df0ad-f060-4f7a-8515-fcd01c5116b8/F09",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. project ignores anchors without a project. src/menhir/infrastructure/facet_graph_reader.py drops empty anchor projects before checking that all agree."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-recheck-issue720-context-limits-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": "37f1efe3-03e9-4171-b527-349546939ce2",
+  "repository": "Archolith/menhir",
+  "review_uuid": "4e740e77-ebaa-4091-87dd-71f41bb410e7",
+  "reviewed_at": "2027-01-01T04:57:23Z",
+  "reviewed_commit": "f1427c2bc1fecb2c7c60ca5563595387e8ee59c5",
+  "reviewer": "Claude Code (orchestrator)",
+  "schema": 1,
+  "scope_notes": "Recheck of 37f1efe3-03e9-4171-b527-349546939ce2 after the optional recall limits on build_context (#720), not a second full review. The diff since 6d87b58e7 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "37f1efe3-03e9-4171-b527-349546939ce2",
+  "unit": "S3.1.2",
+  "unknowns": [
+    "The facet query was not run on FalkorDB, so engine agreement is unproven here.",
+    "recall_pipeline_run.py and several watched files were read only in part.",
+    "Whether archolith-bench uses the lane was not checked."
+  ],
+  "unwired_code": [
+    {
+      "disposition": "undecided",
+      "evidence": "Part of the facet lane. Its only production route is recall's facet pass, behind enable_facet_candidates and enable_facet_shadow. Both default to False, and no setting, environment variable, REST field or MCP argument sets them. Besides tests, only scripts/_measure_facet_generator.py uses the lane.",
+      "reachability": "UNWIRED",
+      "reason": "Issue #348 decides whether the whole facet lane is kept or removed.",
+      "symbol": "src/menhir/domain/facets.py#MemoryFacetSet"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Part of the facet lane. Its only production route is recall's facet pass, behind enable_facet_candidates and enable_facet_shadow. Both default to False, and no setting, environment variable, REST field or MCP argument sets them. Besides tests, only scripts/_measure_facet_generator.py uses the lane.",
+      "reachability": "UNWIRED",
+      "reason": "Issue #348 decides whether the whole facet lane is kept or removed.",
+      "symbol": "src/menhir/domain/facets.py#FacetedMemory"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Part of the facet lane. Its only production route is recall's facet pass, behind enable_facet_candidates and enable_facet_shadow. Both default to False, and no setting, environment variable, REST field or MCP argument sets them. Besides tests, only scripts/_measure_facet_generator.py uses the lane.",
+      "reachability": "UNWIRED",
+      "reason": "Issue #348 decides whether the whole facet lane is kept or removed.",
+      "symbol": "src/menhir/domain/facets.py#FacetedQuery"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Part of the facet lane. Its only production route is recall's facet pass, behind enable_facet_candidates and enable_facet_shadow. Both default to False, and no setting, environment variable, REST field or MCP argument sets them. Besides tests, only scripts/_measure_facet_generator.py uses the lane.",
+      "reachability": "UNWIRED",
+      "reason": "Issue #348 decides whether the whole facet lane is kept or removed.",
+      "symbol": "src/menhir/domain/facets.py#MemoryFacetIndex"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Part of the facet lane. Its only production route is recall's facet pass, behind enable_facet_candidates and enable_facet_shadow. Both default to False, and no setting, environment variable, REST field or MCP argument sets them. Besides tests, only scripts/_measure_facet_generator.py uses the lane.",
+      "reachability": "UNWIRED",
+      "reason": "Issue #348 decides whether the whole facet lane is kept or removed.",
+      "symbol": "src/menhir/domain/facets.py#MeetPointWeights"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Part of the facet lane. Its only production route is recall's facet pass, behind enable_facet_candidates and enable_facet_shadow. Both default to False, and no setting, environment variable, REST field or MCP argument sets them. Besides tests, only scripts/_measure_facet_generator.py uses the lane.",
+      "reachability": "UNWIRED",
+      "reason": "Issue #348 decides whether the whole facet lane is kept or removed.",
+      "symbol": "src/menhir/domain/facets.py#MeetPointExplanation"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Part of the facet lane. Its only production route is recall's facet pass, behind enable_facet_candidates and enable_facet_shadow. Both default to False, and no setting, environment variable, REST field or MCP argument sets them. Besides tests, only scripts/_measure_facet_generator.py uses the lane.",
+      "reachability": "UNWIRED",
+      "reason": "Issue #348 decides whether the whole facet lane is kept or removed.",
+      "symbol": "src/menhir/domain/facets.py#MeetPointReranker"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Part of the facet lane. Its only production route is recall's facet pass, behind enable_facet_candidates and enable_facet_shadow. Both default to False, and no setting, environment variable, REST field or MCP argument sets them. Besides tests, only scripts/_measure_facet_generator.py uses the lane.",
+      "reachability": "UNWIRED",
+      "reason": "Issue #348 decides whether the whole facet lane is kept or removed.",
+      "symbol": "src/menhir/domain/facet_candidate_source.py#FacetInputs"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Part of the facet lane. Its only production route is recall's facet pass, behind enable_facet_candidates and enable_facet_shadow. Both default to False, and no setting, environment variable, REST field or MCP argument sets them. Besides tests, only scripts/_measure_facet_generator.py uses the lane.",
+      "reachability": "UNWIRED",
+      "reason": "Issue #348 decides whether the whole facet lane is kept or removed.",
+      "symbol": "src/menhir/domain/facet_candidate_source.py#FacetGraphReader"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Part of the facet lane. Its only production route is recall's facet pass, behind enable_facet_candidates and enable_facet_shadow. Both default to False, and no setting, environment variable, REST field or MCP argument sets them. Besides tests, only scripts/_measure_facet_generator.py uses the lane.",
+      "reachability": "UNWIRED",
+      "reason": "Issue #348 decides whether the whole facet lane is kept or removed.",
+      "symbol": "src/menhir/domain/facet_candidate_source.py#FacetCandidateSource"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Part of the facet lane. Its only production route is recall's facet pass, behind enable_facet_candidates and enable_facet_shadow. Both default to False, and no setting, environment variable, REST field or MCP argument sets them. Besides tests, only scripts/_measure_facet_generator.py uses the lane.",
+      "reachability": "UNWIRED",
+      "reason": "Issue #348 decides whether the whole facet lane is kept or removed.",
+      "symbol": "src/menhir/domain/facet_derivation.py#derive_facets"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Part of the facet lane. Its only production route is recall's facet pass, behind enable_facet_candidates and enable_facet_shadow. Both default to False, and no setting, environment variable, REST field or MCP argument sets them. Besides tests, only scripts/_measure_facet_generator.py uses the lane.",
+      "reachability": "UNWIRED",
+      "reason": "Issue #348 decides whether the whole facet lane is kept or removed.",
+      "symbol": "src/menhir/infrastructure/facet_graph_reader.py#Neo4jFacetGraphReader"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Part of the facet lane. Its only production route is recall's facet pass, behind enable_facet_candidates and enable_facet_shadow. Both default to False, and no setting, environment variable, REST field or MCP argument sets them. Besides tests, only scripts/_measure_facet_generator.py uses the lane.",
+      "reachability": "UNWIRED",
+      "reason": "Issue #348 decides whether the whole facet lane is kept or removed.",
+      "symbol": "src/menhir/services/hybrid_retrieval.py#HybridCandidate"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Part of the facet lane. Its only production route is recall's facet pass, behind enable_facet_candidates and enable_facet_shadow. Both default to False, and no setting, environment variable, REST field or MCP argument sets them. Besides tests, only scripts/_measure_facet_generator.py uses the lane.",
+      "reachability": "UNWIRED",
+      "reason": "Issue #348 decides whether the whole facet lane is kept or removed.",
+      "symbol": "src/menhir/services/hybrid_retrieval.py#FusionLane"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Part of the facet lane. Its only production route is recall's facet pass, behind enable_facet_candidates and enable_facet_shadow. Both default to False, and no setting, environment variable, REST field or MCP argument sets them. Besides tests, only scripts/_measure_facet_generator.py uses the lane.",
+      "reachability": "UNWIRED",
+      "reason": "Issue #348 decides whether the whole facet lane is kept or removed.",
+      "symbol": "src/menhir/services/hybrid_retrieval.py#weighted_rrf_multi"
+    }
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F05, F07, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F04, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F04, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F07.",
+      "verdict": "fail"
+    }
+  ]
+}

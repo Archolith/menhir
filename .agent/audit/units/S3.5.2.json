@@ -63,7 +63,7 @@
     },
     {
       "id": "I7",
-      "text": "GET /bootstrap/flagged resolves the namespace with _resolve_namespace(request, None) and records the receipt from the raw workspace plus that namespace. The stray POST /context is a wrapper over backend.build_context: an invalid preset or an InvalidTemporalCutoff becomes 422, the namespace is _resolve_namespace(request, body.namespace), warden_notice is forwarded when set and warden_status only when the request sets include_warden_status. It belongs to the S3.5.1 operation but is filed here with its module."
+      "text": "GET /bootstrap/flagged resolves the namespace with _resolve_namespace(request, None) and records the receipt from the raw workspace plus that namespace. The stray POST /context is a wrapper over backend.build_context: an invalid preset or an InvalidTemporalCutoff becomes 422, the namespace is _resolve_namespace(request, body.namespace), warden_notice is forwarded when set and warden_status only when the request sets include_warden_status. An optional limit (1..50) and counted_verdict_limit (0..50) are passed to backend.build_context only when set. It belongs to the S3.5.1 operation but is filed here with its module."
     }
   ],
   "audits": [
