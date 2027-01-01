@@ -196,7 +196,7 @@ class TypedScalarPerceptionService:
         write is admitted against it (ADR 0028). A write refused because its source is marked erased
         is counted in `refused`; any other refusal raises ``CopyFenced``. The same epoch and
         `write_guard` are checked before every model and embedding call, so text erased during one
-        call is not sent in the next.
+        call is not sent in the next. A rate-limit retry inside one call is not checked again.
 
         `report_clean_turns` adds `clean_turns`: the episode uuids every sample read in full, the
         only turns where an empty result is evidence of no output (ADR 0011 evaluation receipt).
