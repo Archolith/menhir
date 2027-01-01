@@ -40,6 +40,12 @@ APPROVAL_TIERS: tuple[str, ...] = ("user", "agent")
 #: across processes and retries for one candidate.
 TURN_ID_NAMESPACE = uuidlib.UUID("6f0f2b2c-7f5a-4e2c-9b1e-0d5c2a7e9a41")
 
+
+def approval_turn_id(candidate_uuid: str) -> str:
+    """The deterministic approval turn id of a structured candidate."""
+    return str(uuidlib.uuid5(TURN_ID_NAMESPACE, "cand:" + candidate_uuid))
+
+
 #: ``time_basis`` for a row that states its own world-time (row ``at`` non-blank). Mirrors
 #: ``_resolve_valid_time`` in services/typed_scalar_rules_temporal.py: an explicit ``when`` is
 #: ``'explicit'``.
@@ -135,7 +141,7 @@ def build_candidate_write(
     if len(evidence_text) > EVIDENCE_TEXT_CAP:
         raise ValueError("evidence too long")
 
-    turn_id = str(uuidlib.uuid5(TURN_ID_NAMESPACE, "cand:" + candidate_uuid))
+    turn_id = approval_turn_id(candidate_uuid)
     turn_key = "cand:" + candidate_uuid
 
     assertions: list[TypedAssertion] = []
@@ -195,6 +201,7 @@ __all__ = [
     "EVIDENCE_TEXT_CAP",
     "TURN_ID_NAMESPACE",
     "CandidateWrite",
+    "approval_turn_id",
     "build_candidate_write",
     "evidence_text_for",
     "turn_evidence_metadata",
