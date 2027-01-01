@@ -147,6 +147,30 @@ class TypedScalarPerceptionService:
         seam = getattr(self._adapter, "find_entities_by_relation_said_seam", None)
         return seam if callable(seam) else None
 
+    def _send_check(
+        self, namespace: str | None, read_epoch: int, write_guard: Callable[[], None] | None,
+    ) -> Callable[[], None]:
+        """The check `perceive_and_persist` runs before each model and embedding call."""
+        def _check() -> None:
+            # The erase first: it also ends a counting claim, and is the better reason.
+            refuse_if_gate_moved(self._adapter.read_gate_fence(namespace), read_epoch)
+            if write_guard is not None:
+                write_guard()
+        return _check
+
+    def _checked_embed(
+        self, before_send: Callable[[], None],
+    ) -> Callable[[str], list[float] | None] | None:
+        """The embedder with `before_send` run ahead of each call, or None without one."""
+        embed = self._embed
+        if embed is None:
+            return None
+
+        def _embed_checked(text: str) -> list[float] | None:
+            before_send()
+            return embed(text)
+        return _embed_checked
+
     def perceive_and_persist(
         self, episodes: list[Any], llm_complete: LlmComplete, *, read_epoch: int, k: int = 3,
         threshold: float = 2 / 3, namespace: str | None = None,
@@ -230,14 +254,10 @@ class TypedScalarPerceptionService:
         unclean: list[set[int | None]] = []
         track_unclean = defer_rebuild or report_clean_turns
 
-        def _before_send() -> None:
-            # The erase first: it also ends a counting claim, and is the better reason.
-            refuse_if_gate_moved(self._adapter.read_gate_fence(namespace), read_epoch)
-            if write_guard is not None:
-                write_guard()
+        before_send = self._send_check(namespace, read_epoch, write_guard)
 
         def _extract_once() -> list[TypedScalarProposal]:
-            _before_send()
+            before_send()
             extra: dict[str, Any] = {}
             if track_unclean:
                 marks: set[int | None] = set()
@@ -306,11 +326,6 @@ class TypedScalarPerceptionService:
             def record_assertion(*args: Any, _record=record_assertion, **kwargs: Any) -> Any:
                 write_guard()
                 return _record(*args, **kwargs)
-        embed = self._embed
-        if embed is not None:
-            def embed(text: str, _embed=self._embed) -> list[float] | None:
-                _before_send()
-                return _embed(text)
         out = bind_and_persist_typed_scalars(
             decisions,
             linked_entities_for_episode=self._adapter.fetch_linked_entities_for_episode,
@@ -323,7 +338,7 @@ class TypedScalarPerceptionService:
             lookup_namespace_entities=getattr(
                 self._adapter, "lookup_entities_by_normalized_names", None),
             lookup_relation_entities=self._relation_binding_seam(),
-            embed=embed, embed_version=self._embed_version,
+            embed=self._checked_embed(before_send), embed_version=self._embed_version,
         )
         out["decisions"] = len(decisions)
         out["committed"] = sum(1 for d in decisions if d.committed)
