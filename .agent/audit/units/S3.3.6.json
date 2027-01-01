@@ -38,7 +38,8 @@
     "tests/test_s3_c10_frontier.py",
     "tests/test_warden_execution_status.py",
     "tests/test_recall_future_replacement.py",
-    "tests/infrastructure/test_future_replacement_backend_parity.py"
+    "tests/infrastructure/test_future_replacement_backend_parity.py",
+    "tests/test_all_warden_labels.py"
   ],
   "invariants": [
     {
@@ -51,7 +52,7 @@
     },
     {
       "id": "I3",
-      "text": "Gate, note and receipt: if tuning.enable_warden_gate, candidates whose uuid is in outcome.refused are dropped and flagged candidates are replaced with replace(s, warden_label=...) in the post-ordering sequence. The note lists the active portions in the order oracle_combined, oracle_ranking (only when not combined), warden_gate, intent_lens as 'frontier: a,b,...'; intent_lens is listed whenever it is on and the pipeline ran. If warden_status is given, state under the gate is 'applied' when every scored candidate was ranked and outcome.oracle_failures is 0, else 'partial'; without the gate it is 'computed_not_applied'. evaluated=len(ranked) and unassessed=max(0, len(scored)-len(ranked)) are always set; applied_guards (warden names when anything was ranked, else ()), refused and flagged are set only under the gate; oracle_failures > 0 adds the 'oracle_failed' gap regardless of the gate."
+      "text": "Gate, note and receipt: if tuning.enable_warden_gate, candidates whose uuid is in outcome.refused are dropped and flagged candidates get warden_label and warden_labels (every label that applies, warden_label first) in the post-ordering sequence. The note lists the active portions in the order oracle_combined, oracle_ranking (only when not combined), warden_gate, intent_lens as 'frontier: a,b,...'; intent_lens is listed whenever it is on and the pipeline ran. If warden_status is given, state under the gate is 'applied' when every scored candidate was ranked and outcome.oracle_failures is 0, else 'partial'; without the gate it is 'computed_not_applied'. evaluated=len(ranked) and unassessed=max(0, len(scored)-len(ranked)) are always set; applied_guards (warden names when anything was ranked, else ()), refused and flagged are set only under the gate; oracle_failures > 0 adds the 'oracle_failed' gap regardless of the gate."
     },
     {
       "id": "I4",

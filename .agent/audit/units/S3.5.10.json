@@ -30,7 +30,8 @@
   "tests": [
     "tests/test_context_builder.py",
     "tests/test_context_packing_172.py",
-    "tests/test_context_builder_history_verdict.py"
+    "tests/test_context_builder_history_verdict.py",
+    "tests/test_all_warden_labels.py"
   ],
   "invariants": [
     {
