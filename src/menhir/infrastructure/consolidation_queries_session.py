@@ -118,8 +118,8 @@ class SessionMixin:
         query = f"""
             MATCH (n:Entity)
             WHERE n.uuid IN $uuids AND n.scope = 'SESSION'
-            SET n._promote_lock = true
-            REMOVE n._promote_lock
+            SET n._conflict_group_lock = true
+            REMOVE n._conflict_group_lock
             WITH n
             WHERE n.scope = 'SESSION'
               AND NOT {memory_removed_cypher("n")}

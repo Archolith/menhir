@@ -31,6 +31,7 @@ _PROPERTY_IS_ENOUGH = {
     ("consolidation_queries_conflict_status.py", "lockm", "_conflict_group_lock"): "deletes nothing",
     ("consolidation_queries_core.py", "locked", "_bridge_lock"): "locks neighbours, which are kept",
     ("consolidation_queries_decay.py", "n", "_decay_compress_lock"): "deletes nothing",
+    ("consolidation_queries_session.py", "n", "_conflict_group_lock"): "deletes nothing",
     ("correlation_queries_merge.py", "survivor", "_merge_lock"): "the survivor is kept",
     ("correlation_queries_split.py", "o", "_merge_lock"): "the original is kept",
     ("falkor_backend/todos_and_artifacts_work.py", "s", "_reconcile_unresolved_lock"): "deletes nothing",
