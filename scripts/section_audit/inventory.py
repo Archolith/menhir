@@ -224,11 +224,13 @@ def _parse_cat_file_batch(data: bytes) -> dict[str, bytes]:
             break
         fields = data[pos:end].split()
         pos = end + 1
-        if len(fields) == 3 and fields[1] == b"blob" and fields[2].isdigit():
+        if len(fields) == 3 and fields[2].isdigit():
             size = int(fields[2])
             if pos + size > len(data):
                 break
-            found[fields[0].decode("ascii", errors="replace")] = data[pos : pos + size]
+            if fields[1] == b"blob":
+                found[fields[0].decode("ascii", errors="replace")] = data[pos : pos + size]
+            # Skip every object's body, or a commit message could pose as a blob header.
             pos += size + 1  # the content is followed by one newline
     return found
 
@@ -243,19 +245,17 @@ def prefetch_tracked(inventory: Inventory, paths: Iterable[str]) -> None:
     if inventory.ref is None:
         return
     root = str(inventory.root)
-    wanted = sorted(
-        {
-            oid
-            for path in paths
-            if (oid := inventory.blobs.get(path)) is not None and (root, oid) not in _BLOB_CACHE
-        }
-    )
+    wanted = {
+        oid
+        for path in paths
+        if (oid := inventory.blobs.get(path)) is not None and (root, oid) not in _BLOB_CACHE
+    }
     if not wanted:
         return
     try:
         result = subprocess.run(
             ["git", "-C", root, "cat-file", "--batch"],
-            input="".join(f"{oid}\n" for oid in wanted).encode("ascii"),
+            input="".join(f"{oid}\n" for oid in sorted(wanted)).encode("ascii"),
             capture_output=True,
             check=False,
         )
@@ -264,7 +264,8 @@ def prefetch_tracked(inventory: Inventory, paths: Iterable[str]) -> None:
     if result.returncode != 0:
         return
     for oid, content in _parse_cat_file_batch(result.stdout).items():
-        _BLOB_CACHE[(root, oid)] = content
+        if oid in wanted:
+            _BLOB_CACHE[(root, oid)] = content
 
 
 def read_tracked_text(inventory: Inventory, rel_path: str) -> str:

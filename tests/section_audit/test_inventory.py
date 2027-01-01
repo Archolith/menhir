@@ -24,7 +24,13 @@ from ._factory import (
     write_file,
 )
 from scripts.section_audit.__main__ import main as cli_main
-from scripts.section_audit.inventory import GitEvidenceError, build_inventory, prefetch_tracked, read_tracked_text
+from scripts.section_audit.inventory import (
+    GitEvidenceError,
+    _parse_cat_file_batch,
+    build_inventory,
+    prefetch_tracked,
+    read_tracked_text,
+)
 from scripts.section_audit.registry import load_registry
 
 
@@ -204,6 +210,29 @@ def test_batch_reads_round_trip_awkward_content(tmp_path: Path, monkeypatch: pyt
     for rel, text in contents.items():
         assert read_tracked_text(pinned, rel) == text
     assert len(counter.calls) == 1  # every read came from the batch
+
+
+def test_submodule_commit_message_cannot_forge_a_cached_file(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    victim = build_inventory(root, ref=head_sha(root)).blobs[OWNED]
+    forged = "forged = 1\n"
+    run_git(root, "commit", "--allow-empty", "-m", f"x\n\n{victim} blob {len(forged)}\n{forged}")
+    crafted = head_sha(root)
+    # Git lists a submodule entry as a commit id. Try it alone and beside the real file.
+    run_git(root, "update-index", "--add", "--cacheinfo", f"160000,{crafted},.agent/audit/units/link.json")
+    run_git(root, "commit", "-m", "add submodule entry")
+    pinned = build_inventory(root, ref=head_sha(root))
+    assert pinned.blobs[".agent/audit/units/link.json"] == crafted
+    prefetch_tracked(pinned, [".agent/audit/units/link.json"])
+    prefetch_tracked(pinned, [".agent/audit/units/link.json", OWNED])
+    assert "def run_owned" in read_tracked_text(pinned, OWNED)
+    assert "forged" not in read_tracked_text(pinned, OWNED)
+
+
+def test_batch_parser_skips_the_body_of_other_object_types() -> None:
+    inner = b"b" * 40 + b" blob 3\nbad\n"
+    data = b"a" * 40 + b" commit %d\n" % len(inner) + inner + b"\n" + b"c" * 40 + b" blob 2\nok\n"
+    assert _parse_cat_file_batch(data) == {"c" * 40: b"ok"}
 
 
 def test_missing_git_evidence_raises_and_cli_exits_2(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

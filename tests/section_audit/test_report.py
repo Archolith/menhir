@@ -399,6 +399,12 @@ def test_targeted_entries_equal_full_report_entries(
     assert cov["records"] == [r for r in full_cov["records"] if r["unit"] == "S1.3.5"]
     assert cov["counts"]["records"] == 1
     assert cov["counts"]["resolved_findings"] == 1
+    assert cov["unwired_code"]["units_total"] == 1
+    _, other = _targeted_json(root, capsys, "--unit", "S3.5.1")
+    other_cov = other["coverage"]
+    assert isinstance(other_cov, dict)
+    assert other_cov["findings"] == []  # it resolved the finding but does not own it
+    assert {r["unit"] for r in other_cov["records"]} == {"S3.5.1"}
 
 
 def test_targeted_report_sees_caller_outside_the_selection(
