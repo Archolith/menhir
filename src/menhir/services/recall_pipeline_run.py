@@ -76,7 +76,7 @@ from menhir.domain.recall import (
 from menhir.domain.oracles import OracleResult, QueryContext
 from menhir.domain.temporal import TemporalRole, temporal_fact_metadata, temporal_role
 from menhir.domain.temporal_intent import asks_about_past_period, capture_recall_temporal
-from menhir.domain.truth.labels import WardenLabel
+from menhir.domain.truth.labels import WardenLabel, merge_labels
 from menhir.domain.retrieval_tuning import (
     RANKER_ORACLE_COMBINED,
     RANKER_ORACLE_ONLY,
@@ -1755,10 +1755,16 @@ async def _run_recall(
 
     # The explicit future and historical qualifiers also apply when the optional Warden is off.
     scored = [
-        replace(row, warden_label=WardenLabel.FUTURE, is_scalar_authority=False)
+        replace(
+            row, warden_label=WardenLabel.FUTURE, is_scalar_authority=False,
+            warden_labels=merge_labels((WardenLabel.FUTURE,), (row.warden_label,), row.warden_labels),
+        )
         if temporal_roles[row.uuid] is TemporalRole.FUTURE else (
-            replace(row, warden_label=WardenLabel.HISTORICAL, is_scalar_authority=False)
-            if row.warden_label is None and (
+            replace(
+                row, warden_label=row.warden_label or WardenLabel.HISTORICAL, is_scalar_authority=False,
+                warden_labels=merge_labels((row.warden_label,), row.warden_labels, (WardenLabel.HISTORICAL,)),
+            )
+            if WardenLabel.HISTORICAL not in merge_labels((row.warden_label,), row.warden_labels) and (
                 temporal_roles[row.uuid] is TemporalRole.EXPIRED_WORLD
                 # An explicit date admits withdrawn beliefs under the historical lens; they
                 # come back as former beliefs, never as plain facts.

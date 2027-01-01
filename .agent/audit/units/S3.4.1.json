@@ -27,6 +27,7 @@
   "tests": [
     "tests/domain/test_exhaustion.py",
     "tests/domain/test_warden.py",
+    "tests/test_all_warden_labels.py",
     "tests/test_assertion_pipeline.py",
     "tests/test_conflict_recall_flags.py",
     "tests/test_s3_c12_warden.py",
@@ -35,7 +36,7 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "WardenChain copies its wardens list on construction. WardenChain.evaluate runs every warden over the same WardenContext and picks the winner with max(verdicts, key=_RESTRICTIVENESS[v.decision]), where ADMIT=0, FLAG=1, ATTENUATE=2, REFUSE=3. max returns the first of equally restrictive verdicts, so on a tie the earlier warden in the list supplies the label. The result is a new WardenVerdict with warden='chain', the winner's decision and label, and reason='; '.join(f'{warden}:{decision.value}') over all verdicts in list order. When the winner is ATTENUATE with no label, the first FLAG verdict's label is copied onto it. An empty chain returns ADMIT with warden='chain' and reason='no wardens'."
+      "text": "WardenChain copies its wardens list on construction. WardenChain.evaluate runs every warden over the same WardenContext and picks the winner with max(verdicts, key=_RESTRICTIVENESS[v.decision]), where ADMIT=0, FLAG=1, ATTENUATE=2, REFUSE=3. max returns the first of equally restrictive verdicts, so on a tie the earlier warden in the list supplies the label. The result is a new WardenVerdict with warden='chain', the winner's decision and label, and reason='; '.join(f'{warden}:{decision.value}') over all verdicts in list order. When the winner is ATTENUATE with no label, the first FLAG verdict's label is copied onto it. For a FLAG or ATTENUATE winner, labels holds the winner's label first and then the labels of every other FLAG verdict in list order, without duplicates; a REFUSE or ADMIT result has none (F02). An empty chain returns ADMIT with warden='chain' and reason='no wardens'."
     },
     {
       "id": "I2",
@@ -59,7 +60,7 @@
     },
     {
       "id": "I7",
-      "text": "The module is decision-only. Every evaluate returns a frozen WardenVerdict built from the WardenContext and performs no I/O, graph read, mutation or scoring. WardenVerdict.label is a WardenLabel on every FLAG this module produces and None on ADMIT, REFUSE and ATTENUATE, except that the chain may copy a FLAG label onto an ATTENUATE winner. WardenContext defaults are intent=QueryIntent.CURRENT, temporal_role=TemporalRole.UNKNOWN, no stats, no scopes, no packet, and all three conflict booleans False."
+      "text": "The module is decision-only. Every evaluate returns a frozen WardenVerdict built from the WardenContext and performs no I/O, graph read, mutation or scoring. WardenVerdict.label is a WardenLabel on every FLAG this module produces and None on ADMIT, REFUSE and ATTENUATE, except that the chain may copy a FLAG label onto an ATTENUATE winner. WardenVerdict.labels always starts with label when label is set. WardenContext defaults are intent=QueryIntent.CURRENT, temporal_role=TemporalRole.UNKNOWN, no stats, no scopes, no packet, and all three conflict booleans False."
     },
     {
       "id": "I8",

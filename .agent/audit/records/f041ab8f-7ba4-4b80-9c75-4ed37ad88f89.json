@@ -1,0 +1,471 @@
+{
+ "audits": [
+  "A01",
+  "A02",
+  "A03",
+  "A04",
+  "A05",
+  "A06",
+  "A07",
+  "A08",
+  "A09",
+  "A10",
+  "A11",
+  "A12",
+  "A13",
+  "A14",
+  "A15",
+  "X01",
+  "X02",
+  "X03"
+ ],
+ "end_to_end_path": null,
+ "evidence": {
+  "configurations": [
+   "Neo4j 2026.11.0 community, throwaway container",
+   "embedded FalkorDB, private store per process",
+   "stub embedding and model server"
+  ],
+  "contracts_checked": [],
+  "files": [
+   {
+    "blob": "74def9ff9acc475095ef3030e5b1d8b450d5b3f0",
+    "path": ".agent/endpoints.md"
+   },
+   {
+    "blob": "882a4feb0a6a153ab7145a68fce4cff25453ac96",
+    "path": "docs/your-data.md"
+   },
+   {
+    "blob": "02233d7864a4064815052f995f01307fdbb087b2",
+    "path": "src/menhir/core/backend_runtime_admin_ops.py"
+   },
+   {
+    "blob": "d98967befb8585bb461abe00c7e98d9e7eea5f11",
+    "path": "src/menhir/domain/candidate_write.py"
+   },
+   {
+    "blob": "b1875befd1420d4c03f2399801f890ff13767845",
+    "path": "src/menhir/domain/entity_kinds.py"
+   },
+   {
+    "blob": "3d941422bea645120547d00de2874f5ce4d3cbec",
+    "path": "src/menhir/domain/ingest.py"
+   },
+   {
+    "blob": "e9db9603e5bca61f63ac192bd270190c3f9d2a99",
+    "path": "src/menhir/domain/mention_subject.py"
+   },
+   {
+    "blob": "25d2745b9c277517c486b02dadf28f448dc0988f",
+    "path": "src/menhir/domain/relation_said.py"
+   },
+   {
+    "blob": "03a22ac1cab2188169d5c95784b4fd1255d0ef63",
+    "path": "src/menhir/domain/session.py"
+   },
+   {
+    "blob": "80d5f92a212dfcf8a44df136f403fcd3143b3869",
+    "path": "src/menhir/domain/structural_memory.py"
+   },
+   {
+    "blob": "b4dd7276dca5e5b99ba03b1d890c7ee33bf1297b",
+    "path": "src/menhir/domain/structured_candidate.py"
+   },
+   {
+    "blob": "1873eda222d097d6021ed6b97aacb22d45eb97a7",
+    "path": "src/menhir/infrastructure/base/graph_reads.py"
+   },
+   {
+    "blob": "4ba211a5f42cd7bd20a17005f53f8fc565d65596",
+    "path": "src/menhir/infrastructure/candidate_approval_repository.py"
+   },
+   {
+    "blob": "e31e02b3552abdcf2c33ff7f05fec4cc984eadae",
+    "path": "src/menhir/infrastructure/candidate_repository.py"
+   },
+   {
+    "blob": "438df122bcb273bc237beaba80c25a7408bc6ad8",
+    "path": "src/menhir/infrastructure/candidate_write_repository.py"
+   },
+   {
+    "blob": "140abbf3b921979b750ac34f9c9ab2abf3ed22a6",
+    "path": "src/menhir/infrastructure/episode_lifecycle_pending.py"
+   },
+   {
+    "blob": "bc68362c69190bafa03e412d8dd311e5a0a8568a",
+    "path": "src/menhir/infrastructure/episode_lifecycle_twins.py"
+   },
+   {
+    "blob": "464e821ae25637559024189a2bdf45a579bca92d",
+    "path": "src/menhir/infrastructure/falkor_instant.py"
+   },
+   {
+    "blob": "4c6017b7871ae737018928ad0e9a6b0f595d7362",
+    "path": "src/menhir/infrastructure/memory_graph_adapter.py"
+   },
+   {
+    "blob": "e0abaac8c5de7ae4991eedf280a3bbd6987d7bb3",
+    "path": "src/menhir/infrastructure/scalar_view_repository.py"
+   },
+   {
+    "blob": "4c95c82277fc5e6fa789e5b7d0e5aeaa60b46f18",
+    "path": "src/menhir/infrastructure/turn_evidence_repository_core.py"
+   },
+   {
+    "blob": "484f4fd7e63202eb70f72a2d7f5635b7bd7171c7",
+    "path": "src/menhir/infrastructure/typed_assertion_repair_repository.py"
+   },
+   {
+    "blob": "6104279992e261222e56057c0033cd710b58ca87",
+    "path": "src/menhir/infrastructure/typed_assertion_write_repository.py"
+   },
+   {
+    "blob": "92187232193650ea8d8fe0a2a9b68faa05ad366b",
+    "path": "src/menhir/mcp/tools/ingest/add_candidate.py"
+   },
+   {
+    "blob": "8fce3c0f53b3d9f59215346d9ef1beaf8cd46144",
+    "path": "src/menhir/services/candidate_approval.py"
+   },
+   {
+    "blob": "24a95d1b8582114ffc465c4efa26f02e657c0f7f",
+    "path": "src/menhir/services/candidate_service.py"
+   },
+   {
+    "blob": "22f76c1f5494616ddc3f78f5e715cf048894c561",
+    "path": "src/menhir/services/erasure_coordinator.py"
+   },
+   {
+    "blob": "60a390ea16dd470844545536d7f499f0c768e819",
+    "path": "src/menhir/services/ingest_service.py"
+   },
+   {
+    "blob": "ebce86aa47e4b705c754d6fa4fd362aa44c01715",
+    "path": "src/menhir/services/recall_pipeline_run.py"
+   },
+   {
+    "blob": "67e35c62d2c5c550d77a7a3721260fb56f5189ed",
+    "path": "src/menhir/services/scheduler_tasks_candidates.py"
+   },
+   {
+    "blob": "e1cd6ed2936f561e812cc0f8c7995070d4c77ada",
+    "path": "src/menhir/services/typed_scalar_persistence.py"
+   },
+   {
+    "blob": "91e7b1e593b581b7c25da9ed230b665bd32400b5",
+    "path": "tests/infrastructure/test_candidate_approval_backend_parity.py"
+   },
+   {
+    "blob": "8a639bf9b4a393d61c797bf2eee6bbad227d2cde",
+    "path": "tests/infrastructure/test_candidate_approval_scheduler_parity.py"
+   },
+   {
+    "blob": "9aad6e742f14d065a1dded2923d5434c19ada9c9",
+    "path": "tests/infrastructure/test_candidate_mention_backend_parity.py"
+   },
+   {
+    "blob": "492e4c34d20215cd8f6252c4c083d43c927e79c7",
+    "path": "tests/infrastructure/test_candidate_write_backend_parity.py"
+   },
+   {
+    "blob": "2b0f06310006681f7d2ec8eda24c8c2115aac0b5",
+    "path": "tests/infrastructure/test_profile_lookup_erasure_guards.py"
+   },
+   {
+    "blob": "02f691397129b0f49f8b3adeddd859fb20aafefa",
+    "path": "tests/infrastructure/test_structured_candidate_backend_parity.py"
+   },
+   {
+    "blob": "c106faec0b2550f268a9ab708b06b51e016abba8",
+    "path": "tests/test_candidate_approval_repository.py"
+   },
+   {
+    "blob": "04fdbb0537f5b65cfea52e1ccb06a8b7f1bf74a7",
+    "path": "tests/test_candidate_approval_scheduler.py"
+   },
+   {
+    "blob": "4434d843ecd0ce2873da117ecfbfdb7df6533be3",
+    "path": "tests/test_candidate_approval_te_origin.py"
+   },
+   {
+    "blob": "77f793b78106e2c6d762f388dd99108b63c43101",
+    "path": "tests/test_candidate_mention_approve.py"
+   },
+   {
+    "blob": "92cb981689b498a1ab60bd947c187087f3c3e4f1",
+    "path": "tests/test_candidate_mention_repository.py"
+   },
+   {
+    "blob": "752ac4e31710e28c4add4e64793c960b3adf231c",
+    "path": "tests/test_candidate_repository.py"
+   },
+   {
+    "blob": "588ae626d6e44f226f0028fcf4e9a687c407e371",
+    "path": "tests/test_candidate_write.py"
+   },
+   {
+    "blob": "bd58f9741d6d98f75c7fc080470f29fc76085f61",
+    "path": "tests/test_erasure_evidence_closure.py"
+   },
+   {
+    "blob": "67548e1e58beca00579f3a922c687fe81a52c84f",
+    "path": "tests/test_structured_candidate.py"
+   },
+   {
+    "blob": "361f4db75c322f5ef80c1ae5f14cf8cc584b2595",
+    "path": "tests/test_view_erase_fence.py"
+   },
+   {
+    "blob": "f8b046a11edb0b32eba4d56477b243de8c45a5a6",
+    "path": "tests/test_write_admission.py"
+   },
+   {
+    "blob": "fe462bc5db28c0708e0981f479a866a5a223a285",
+    "path": "tests/test_write_admission_online.py"
+   }
+  ],
+  "observed_callers": [
+   "src/menhir/core/backend_client_ops_candidates.py",
+   "src/menhir/core/backend_runtime_admin_ops.py",
+   "src/menhir/infrastructure/candidate_repository.py",
+   "src/menhir/infrastructure/episode_lifecycle_twins.py",
+   "src/menhir/infrastructure/falkor_backend/backend_reads.py",
+   "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+   "src/menhir/infrastructure/graph_backend.py",
+   "src/menhir/infrastructure/graph_repository_contracts.py",
+   "src/menhir/infrastructure/memory_graph_adapter_temporal_candidates.py",
+   "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+   "src/menhir/mcp/tools/ingest/add_candidate.py",
+   "src/menhir/services/candidate_service.py",
+   "src/menhir/services/scheduler_tasks.py"
+  ],
+  "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+  "test_results": [
+   {
+    "command": "pytest --run-online on the 18 registered test files at 26c59bdf, Neo4j and FalkorDB [647 passed, 3 skipped]",
+    "result": "pass"
+   },
+   {
+    "command": "reproduction scripts of 2026-12-31 (L2/a1, L2/a3, L2/b1, L2/e1, L2/e2, L2/k1, L2/r1, L2/v1, M1/r1, M1/s1, M1/w1), old code (f8801301) against the code of 2027-01-01, both engines",
+    "result": "pass"
+   },
+   {
+    "command": "n1.py and n4.py: nine ways to erase approved evidence, both engines",
+    "result": "pass"
+   },
+   {
+    "command": "n5.py: an approval between an erase lookup and its seal, both engines [the evidence or the fact stays behind, #2035]",
+    "result": "fail"
+   },
+   {
+    "command": "lead_ab.py: a structured candidate that holds a key, staged, listed and approved, both engines [F03 and F04 as before]",
+    "result": "fail"
+   }
+  ],
+  "unit_definition_digest": "952fc77f39b70ba38d157fbd554727e6fab708ab1587ff8471b66d1aa669c8c6"
+ },
+ "exclusions": [],
+ "findings": [
+  {
+   "audit": "A09",
+   "finding_id": "561677e0-aa80-405a-a418-438547c54520/F01",
+   "status": "open",
+   "summary": "Facts written by approving a structured candidate never reach recall_memories [P1]"
+  },
+  {
+   "audit": "X01",
+   "finding_id": "561677e0-aa80-405a-a418-438547c54520/F02",
+   "resolution_review_uuid": "f041ab8f-7ba4-4b80-9c75-4ed37ad88f89",
+   "status": "resolved",
+   "summary": "Erasing the evidence of an approved candidate leaves its quote and value stored, and the value is still served [P1]"
+  },
+  {
+   "audit": "A07",
+   "finding_id": "561677e0-aa80-405a-a418-438547c54520/F03",
+   "status": "open",
+   "summary": "Structured candidate rows store a secret in value, attribute, scope and unit unredacted [P2]"
+  },
+  {
+   "audit": "A15",
+   "finding_id": "561677e0-aa80-405a-a418-438547c54520/F04",
+   "status": "open",
+   "summary": "An operator approves structured facts without being shown them [P2]"
+  },
+  {
+   "audit": "X03",
+   "finding_id": "561677e0-aa80-405a-a418-438547c54520/F05",
+   "status": "open",
+   "summary": "A candidate approved late overwrites a newer value, because a row without a date takes the approval time [P2]"
+  },
+  {
+   "audit": "A02",
+   "finding_id": "561677e0-aa80-405a-a418-438547c54520/F06",
+   "status": "open",
+   "summary": "add_candidate accepts operation \"occurrence\", which approval can never write [P3]"
+  },
+  {
+   "audit": "A02",
+   "finding_id": "561677e0-aa80-405a-a418-438547c54520/F07",
+   "status": "open",
+   "summary": "Approving again after subject_not_found reuses the same processed episode, so it fails the same way each time [P3]"
+  },
+  {
+   "audit": "A02",
+   "finding_id": "561677e0-aa80-405a-a418-438547c54520/F08",
+   "status": "open",
+   "summary": "Subject match lets a shared relation outvote or replace the name [P3]"
+  },
+  {
+   "audit": "A08",
+   "finding_id": "561677e0-aa80-405a-a418-438547c54520/F09",
+   "status": "open",
+   "summary": "As-of and expired verdicts from approved facts can only be advisory [P3]"
+  },
+  {
+   "audit": "A13",
+   "finding_id": "561677e0-aa80-405a-a418-438547c54520/F10",
+   "status": "open",
+   "summary": "Approval of structured candidates is not described for users, and the text that exists says something else [P3]"
+  },
+  {
+   "audit": "A15",
+   "finding_id": "561677e0-aa80-405a-a418-438547c54520/F11",
+   "status": "open",
+   "summary": "A reject that loses to a running approval says the candidate \"was already approved\" [P3]"
+  },
+  {
+   "audit": "A15",
+   "finding_id": "561677e0-aa80-405a-a418-438547c54520/F12",
+   "status": "open",
+   "summary": "An approval whose value could not be projected reports plain success [P3]"
+  },
+  {
+   "audit": "X01",
+   "finding_id": "f041ab8f-7ba4-4b80-9c75-4ed37ad88f89/F13",
+   "status": "open",
+   "summary": "An approval saved between an erase's lookup and its seal leaves its evidence message, or for a named subject its message, fact and current value, behind [P2]; #2035"
+  },
+  {
+   "audit": "A15",
+   "finding_id": "f041ab8f-7ba4-4b80-9c75-4ed37ad88f89/F14",
+   "status": "open",
+   "summary": "Erasing an evidence message also erases the suggestion it came from, even one still waiting for a decision, and the reply does not say so [P3]"
+  }
+ ],
+ "linked_review_path": ".agent/reviews/menhir-section-audit-S4-recheck-2027-01-01.md",
+ "method_version": 1,
+ "prior_review_uuid": "561677e0-aa80-405a-a418-438547c54520",
+ "repository": "Archolith/menhir",
+ "review_uuid": "f041ab8f-7ba4-4b80-9c75-4ed37ad88f89",
+ "reviewed_at": "2027-01-01T18:51:25Z",
+ "reviewed_commit": "92e41e8ca703bc541353287a98a09757c7776ed2",
+ "reviewer": "claude-code",
+ "schema": 1,
+ "scope_notes": "Recheck of 561677e0-aa80-405a-a418-438547c54520, not a second full review. Of the files this unit relies on, 7 changed since f8801301; their diff was read against the invariants and open findings. The registered tests and the reproduction scripts were run again, as the test results say. Findings run again on 2027-01-01: F01, F03, F04, F05, F06, F07, F08, F11, F12, F13, F14. Read on 2026-12-31, not run: F09, F10. Each verdict note ends with what it rests on. A verdict is fail whenever a finding on that check is open, also a P3.",
+ "supersedes_review_uuid": "561677e0-aa80-405a-a418-438547c54520",
+ "unit": "S4.1.8",
+ "unknowns": [
+  "tests/infrastructure/test_candidate_mention_service_parity.py covers this unit but is missing from its tests list.",
+  "Findings were not run on origin/release/0.4.0.",
+  "The live runs used a stub model, so mention matching ran on seeded MENTIONS edges.",
+  "candidate_approval.py logs a failed write with the exception text (logger.exception). In s1.py a quote reached the log because the injected error contained it; whether a real driver error can contain a quote was not shown.",
+  "Watched file not fully read: partly read: infrastructure/typed_assertion_models.py (_record_cypher), services/maintenance_scheduler*.py",
+  "Watched file not fully read: other watched files not read again in this pass",
+  "n5.py makes the approval run inside the gap on purpose; how often that happens in real use was not measured.",
+  "Mention matching and enrichment ran with a stand-in model."
+ ],
+ "unwired_code": [],
+ "verdicts": [
+  {
+   "audit": "A01",
+   "notes": "Every entry point reaches an effect on both engines, run live. The consumer gap in recall is graded under A09. Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A02",
+   "notes": "Open here: F06, F07, F08. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A03",
+   "notes": "I1, I2, I3 exercised live: token/state compare-and-set, one write, tier from the claim, agent/readonly refused, scheduler never claims. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A04",
+   "notes": "Live races on both engines: 6 parallel approves, 3+3 approve/reject, 5 parallel mention approves. One write, one evidence episode, no orphan. P3 F11 is only the wording a losing reject gets. Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A05",
+   "notes": "Live fault injection on both engines: before the write, after the write with the reply lost, permanent error, between enqueue and compare-and-set, between reject erase and delete. All resumed or closed. Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A06",
+   "notes": "No duplicate or missing assertion, evidence or episode in the race and crash runs. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A07",
+   "notes": "Open here: F03. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A08",
+   "notes": "See F09. Open here: F09. Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A09",
+   "notes": "Open here: F01. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A10",
+   "notes": "Live on both engines (s1.py). One approval: about 13 statements plus 4 per row and per stored slot of the subject (1, 5, 20 rows: 13, 29, 89 on Neo4j), and a payload has at most 20 rows. Scheduler: 20 candidates per pass, 61 statements, oldest checked first, so 45 waiting ones were all visited in 3 passes. Queue and pending reads use an index. The mention read uses index seeks on Neo4j once statistics exist (72 dbHits with 5,000 mentions); on Falkor it grows with the graph (36 ms at 20,000 mentions) and runs once per approval. Basis: run on 2027-01-01, and reading.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A11",
+   "notes": "No test covers recall after a structured approval (F01), a late approval of an older value (F05), or an approval saved between an erase lookup and its seal (F13). The erase of approved evidence now has live tests on both engines (#2034). Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A12",
+   "notes": "The assertion part of the write statement is a second copy of typed_assertion_models._record_cypher. Compared: the same properties are set and the row parameters come from the shared builder, so there is no drift now. _lost_claim_outcome and _claim_lost_outcome are near copies with a different last reason. No wrong result traced to either. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A13",
+   "notes": "Open here: F10. Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A14",
+   "notes": "F05: the older value wins. Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A15",
+   "notes": "F04, F11, F12, F14. Otherwise good: a failed claim shows approval_error in list_candidates, the scheduler result counts listed, advanced, failed and errors, and the reply names the phase. Open here: F04, F11, F12, F14. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "X01",
+   "notes": "F02 is fixed by #2034: erasing any copy of approved evidence, its processed copy, its turn or a row written before the fix leaves no copy of the quote and no current value, live on both engines. F13 stays: an approval saved between the erase lookup and its seal is not covered. The write itself is fenced (parity tests pass). Open here: F13. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "X02",
+   "notes": "Live: client-b refused for tenant_a, a tenant_b subject cannot be bound to a tenant_a candidate, unpinned default works. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "X03",
+   "notes": "F05. Future-dated rows are handled: a 2099 row stayed activation_pending and did not replace the current value (both engines, first review). Open here: F05. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  }
+ ]
+}

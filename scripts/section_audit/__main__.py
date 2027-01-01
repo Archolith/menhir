@@ -153,6 +153,9 @@ def build_parser() -> argparse.ArgumentParser:
     report.add_argument("--unit", action="append", default=[], metavar="Sx.y.z",
                         help="Limit to one unit; repeatable, combined with --section as a union")
 
+    radius = sub.add_parser("blast-radius", help="Show declared audit links for one tracked path at --ref")
+    radius.add_argument("path", help="Exact repository-relative file path")
+
     impact = sub.add_parser("impact", help="Compare two pinned trees: changed paths, affected units, new callers")
     impact.add_argument("--base", required=True, help="Base commit/ref to compare from")
     impact.add_argument("--head", required=True, help="Head commit/ref to compare to")
@@ -219,6 +222,17 @@ def main(argv: list[str] | None = None) -> int:
     except GitEvidenceError as exc:
         sys.stderr.write(f"error: {exc}\n")
         return 2
+
+    if args.command == "blast-radius":
+        from .blast_radius import audit_impact
+
+        try:
+            result = audit_impact(inventory, args.path)
+        except (GitEvidenceError, KeyError, TypeError, ValueError) as exc:
+            sys.stderr.write(f"Cannot read audit links: {exc}\n")
+            return 2
+        _dump_json(result)
+        return 0 if result["status"] != "unavailable" else 2
 
     if args.command == "inventory":
         payload = inventory.payload()

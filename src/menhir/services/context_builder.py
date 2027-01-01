@@ -26,6 +26,7 @@ from menhir.domain.recall import (
 from menhir.domain.profile_line import render_profile_line
 from menhir.domain.recall_provenance import provenance_label
 from menhir.domain.recall_visibility import memory_lifecycle_note
+from menhir.domain.truth.labels import WardenLabel
 from menhir.domain.value_change import (
     MAX_LABELLED_CHANGES,
     PUNCTUATION_RE,
@@ -113,11 +114,17 @@ def _jaccard(a: set[str], b: set[str]) -> float:
     return len(a & b) / len(union)
 
 
+def _all_labels(memory: ScoredMemory) -> tuple[WardenLabel, ...]:
+    """Every warden label on the row; a row with only the single label has just that one."""
+    return memory.warden_labels or ((memory.warden_label,) if memory.warden_label is not None else ())
+
+
 def _dedup_annotations(memory: ScoredMemory) -> tuple[object, ...]:
     """Only combine rows when doing so cannot discard a visible qualification."""
     return (
         memory.preference_scope, memory.view_kind, memory.status, memory.artifact_status, memory.superseded_by,
-        memory.is_superseded_view, memory.is_scalar_authority, memory.warden_label,
+        memory.is_superseded_view, memory.is_scalar_authority,
+        frozenset(_all_labels(memory)),
         memory.stale_anchor_info, memory.needs_review, memory.review_reason,
         # Only the said-by label is rendered; first-seen times and turn IDs differ per copy.
         memory.verifier_evidence, provenance_label(memory.provenance),
@@ -481,10 +488,11 @@ def _name_markers(mem: ScoredMemory) -> list[str]:
         markers.append("current authority")
     if mem.is_superseded_view:
         markers.append("superseded view")
-    if mem.warden_label is not None:
-        label = mem.warden_label.value
-        markers.append("future at the requested cutoff, not current" if label == "future"
-                       else f"flagged: {label}")
+    labels = [label.value for label in _all_labels(mem)]
+    if "future" in labels:
+        markers.append("future at the requested cutoff, not current")
+    if others := [label for label in labels if label != "future"]:
+        markers.append(f"flagged: {', '.join(others)}")
     if mem.breakdown.conflict_bonus == 1.0:
         markers.append("unresolved conflict")
     provenance_marker = provenance_label(mem.provenance)

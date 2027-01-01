@@ -27,6 +27,7 @@
   ],
   "tests": [
     "tests/domain/test_cf60_scoring_constants_owned_by_domain.py",
+    "tests/test_all_warden_labels.py",
     "tests/test_recall_ranking_strategies.py",
     "tests/test_recall_trace_boundaries.py",
     "tests/test_retrieval_trace.py",
@@ -59,7 +60,7 @@
     },
     {
       "id": "I7",
-      "text": "build_ranking_rows returns one RankingExplainRow per result, in result order, with a 1-based rank. rerank_logit is the logit from the rerank mapping, or None when the uuid is absent (past rerank_top_n or no rerank). role_logits and rationale are filled only when the frontier recorded a packet for that uuid. contributions, weights (one per contributing role, 1.0 when unconfigured) and ranking_score are filled only for a packet under a strategy other than reranker_only; under reranker_only the combiner may run for warden decisions but does not order results, so they stay empty. combiner_rank, decision, reason and label are filled only when the frontier recorded a decision. Unfilled fields are empty, None or the empty string."
+      "text": "build_ranking_rows returns one RankingExplainRow per result, in result order, with a 1-based rank. rerank_logit is the logit from the rerank mapping, or None when the uuid is absent (past rerank_top_n or no rerank). role_logits and rationale are filled only when the frontier recorded a packet for that uuid. contributions, weights (one per contributing role, 1.0 when unconfigured) and ranking_score are filled only for a packet under a strategy other than reranker_only; under reranker_only the combiner may run for warden decisions but does not order results, so they stay empty. combiner_rank, decision, reason, label and labels (every label that applies, label first) are filled only when the frontier recorded a decision. Unfilled fields are empty, None or the empty string."
     },
     {
       "id": "I8",

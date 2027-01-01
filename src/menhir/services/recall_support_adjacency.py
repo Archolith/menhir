@@ -318,6 +318,7 @@ class RecallAdjacencyMixin:
                 decision=r.decision.value,
                 score=r.score,
                 label=r.label,
+                labels=r.labels,
             )
             for r in outcome.ranked
         ]

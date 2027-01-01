@@ -1,0 +1,414 @@
+{
+ "audits": [
+  "A01",
+  "A02",
+  "A03",
+  "A04",
+  "A05",
+  "A06",
+  "A07",
+  "A08",
+  "A09",
+  "A10",
+  "A11",
+  "A12",
+  "A13",
+  "A14",
+  "A15",
+  "X01",
+  "X02",
+  "X03"
+ ],
+ "end_to_end_path": null,
+ "evidence": {
+  "configurations": [
+   "Neo4j 2026.11.0 community, throwaway container",
+   "embedded FalkorDB, private store per process",
+   "stub embedding and model server"
+  ],
+  "contracts_checked": [],
+  "files": [
+   {
+    "blob": "b0ce3e02cb7c98277914bd2fab883d7b0b3dfec9",
+    "path": "src/menhir/core/backend_client_ops_conflicts.py"
+   },
+   {
+    "blob": "02233d7864a4064815052f995f01307fdbb087b2",
+    "path": "src/menhir/core/backend_runtime_admin_ops.py"
+   },
+   {
+    "blob": "dcca5958884bde40b7de65ad7ab4e36a28107afc",
+    "path": "src/menhir/infrastructure/consolidation_queries.py"
+   },
+   {
+    "blob": "d018a052b410511503af2cb9d011a2fff3904ce1",
+    "path": "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py"
+   },
+   {
+    "blob": "667a63f020d3e94096844c9cc75ef3b96091d183",
+    "path": "src/menhir/infrastructure/consolidation_queries_core.py"
+   },
+   {
+    "blob": "62737cb2880b49410746637385f1f556c19ef4f9",
+    "path": "src/menhir/infrastructure/consolidation_queries_resolve.py"
+   },
+   {
+    "blob": "ae340a99af780deb7542b1d0936a7772e49f0b13",
+    "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py"
+   },
+   {
+    "blob": "5bfc88227225914184a145f0b7910bf621242337",
+    "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_gates.py"
+   },
+   {
+    "blob": "eee2f24575249d196535ccf1fe9e75e71cfa6117",
+    "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_helpers.py"
+   },
+   {
+    "blob": "1d11640285f70b17ac2d3a619f2bf56f0f89a6ce",
+    "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py"
+   },
+   {
+    "blob": "fedcae20fe10294d6d8524c9861773d8e2dba642",
+    "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py"
+   },
+   {
+    "blob": "b40e55c6b95332df91af59842195d8080cbe8934",
+    "path": "src/menhir/infrastructure/falkor_backend/clock.py"
+   },
+   {
+    "blob": "44c568b131b1551861c38421b3ff4682415b060f",
+    "path": "src/menhir/infrastructure/falkor_backend/consolidation.py"
+   },
+   {
+    "blob": "e7a797a4bfefb6f029bf538ed28ba4a7317f7b16",
+    "path": "src/menhir/infrastructure/fence_reasons.py"
+   },
+   {
+    "blob": "7df365ae4c5ab583d9652396292b35feb24e1ebb",
+    "path": "src/menhir/infrastructure/memory_graph_adapter_conflicts.py"
+   },
+   {
+    "blob": "5459845c4e65054e3c81e9aa05b0539a35012289",
+    "path": "src/menhir/infrastructure/memory_queries_core.py"
+   },
+   {
+    "blob": "a31e8218eab41f204fe36ec835711de651bd6ed7",
+    "path": "src/menhir/infrastructure/memory_queries_overview.py"
+   },
+   {
+    "blob": "302e2a0f4cceb5983f87f9ea3eb16e9c980ab353",
+    "path": "src/menhir/infrastructure/publish_fence.py"
+   },
+   {
+    "blob": "89518c10aaa1878b2c52fcdf8af00b94b1af45f9",
+    "path": "src/menhir/infrastructure/startup_memory_reads.py"
+   },
+   {
+    "blob": "745a56e0208c94008a72cffb1c83cbcb278e7fcd",
+    "path": "src/menhir/mcp/formatters_memory.py"
+   },
+   {
+    "blob": "42e819150e022e533dd367d8cc73caf62bb2182f",
+    "path": "src/menhir/mcp/tools/conflict/list_conflicts.py"
+   },
+   {
+    "blob": "94c7670dd7189114c74df09b8d6c628fd2d21820",
+    "path": "src/menhir/mcp/tools/conflict/resolve_conflict.py"
+   },
+   {
+    "blob": "5dbd77b23d8bb380e1c7708550a2164e7913979e",
+    "path": "src/menhir/mcp/tools/ops/get_memory_stats.py"
+   },
+   {
+    "blob": "b187465425eee068344df5477d047a3b04aa1738",
+    "path": "src/menhir/services/correlation_service.py"
+   },
+   {
+    "blob": "66aa99f804f249e5f79020ebe99876a8bca3ce21",
+    "path": "src/menhir/services/lifecycle_conflicts.py"
+   },
+   {
+    "blob": "795572691b9b5b2f0fdf55d2a12596e97913e04c",
+    "path": "src/menhir/services/lifecycle_consolidation.py"
+   },
+   {
+    "blob": "c61a6a1af3151c27ca787d826bea5f529e3a9435",
+    "path": "src/menhir/services/recall_policies.py"
+   },
+   {
+    "blob": "eca64cc94f1255a89ac0c41a07be4f75c81e46bd",
+    "path": "tests/infrastructure/test_falkor_pipeline.py"
+   },
+   {
+    "blob": "64d6684664c0dbf841a54091460ea81fa1de084f",
+    "path": "tests/infrastructure/test_falkor_tier3.py"
+   },
+   {
+    "blob": "8e84c3981243286f3a3d667424a6aa6744a79a51",
+    "path": "tests/test_backend_estimate_bridges.py"
+   },
+   {
+    "blob": "47f56a6f3e373a81aeb5ea5d4449b438651778b9",
+    "path": "tests/test_cf120b_conflict_created_at_live.py"
+   },
+   {
+    "blob": "979bb9cde8166e7c1ba9cfe32f0fbf6991aa9c67",
+    "path": "tests/test_conflict_namespace_scope.py"
+   },
+   {
+    "blob": "c6d0080e2e7492a9102239f5f84bb0e51a076b5d",
+    "path": "tests/test_conflict_resolve_tx.py"
+   },
+   {
+    "blob": "d32be91e60d4f5f436377b465e1ac79314711469",
+    "path": "tests/test_conflict_resolve_tx_online.py"
+   },
+   {
+    "blob": "0975ad6b9c90070ac3ae8f4c8f93fa8de0a7024a",
+    "path": "tests/test_decay_delete_bridges_live.py"
+   },
+   {
+    "blob": "f725e76bbb0c9a1349261cd00dab37273e525808",
+    "path": "tests/test_decay_delete_saga.py"
+   },
+   {
+    "blob": "94a4d1c5c960e7b830175dc82e5783492d9c98a1",
+    "path": "tests/test_erasure_r2_absorption_online.py"
+   },
+   {
+    "blob": "0daf399901c2c02707d7b42588b051b198ca60d6",
+    "path": "tests/test_memory_graph_adapter_methods.py"
+   },
+   {
+    "blob": "a5fc9237659b795b2814630fa20a1c4a9de0281d",
+    "path": "tests/test_same_tenant_links_live.py"
+   }
+  ],
+  "observed_callers": [
+   "src/menhir/infrastructure/consolidation_queries.py",
+   "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py"
+  ],
+  "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+  "test_results": [
+   {
+    "command": "pytest --run-online on the 12 registered test files at 26c59bdf, Neo4j and FalkorDB [307 passed, 0 skipped]",
+    "result": "pass"
+   },
+   {
+    "command": "reproduction scripts of 2026-12-31 (L3/e2, L3/m1, L3/m4, L3/x1, M3/t1, M3/t10, M3/t3, M3/t4, M3/t5, M3/t6, M3/t8, M3/t9), old code (f8801301) against the code of 2027-01-01, both engines",
+    "result": "pass"
+   }
+  ],
+  "unit_definition_digest": "e529fa8849f9afde4f50d0e60237f9cd140e06e0b49229ac6acb93fc5382c695"
+ },
+ "exclusions": [],
+ "findings": [
+  {
+   "audit": "A04",
+   "finding_id": "547dc41b-926b-4491-9a88-d4e4b91c9269/F02",
+   "status": "open",
+   "summary": "Falkor replace has no member lock between read and atomic write, overwrites a concurrent edit to keep (src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py:174-216,271-321) [P3]"
+  },
+  {
+   "audit": "A04",
+   "finding_id": "547dc41b-926b-4491-9a88-d4e4b91c9269/F03",
+   "status": "open",
+   "summary": "Falkor bridge creation is check-then-create per pair, no MERGE (src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py:199-212 (delegating to _consolidation_cypher_gates.py:156-188)) [P3]"
+  },
+  {
+   "audit": "A08",
+   "finding_id": "547dc41b-926b-4491-9a88-d4e4b91c9269/F04",
+   "status": "open",
+   "summary": "bridge/estimate pass namespace unnormalized (`\"\"`, `\" ns1 \"`) while list/resolve strip (src/menhir/infrastructure/consolidation_queries_conflict_bridges.py:214,251; src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py:182,223,229) [P3]"
+  },
+  {
+   "audit": "A08",
+   "finding_id": "547dc41b-926b-4491-9a88-d4e4b91c9269/F05",
+   "status": "open",
+   "summary": "estimate silently omits filtered nodes and skips lifecycle filters on the source node (src/menhir/infrastructure/consolidation_queries_conflict_bridges.py:226-256; src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py:215-238) [P3]"
+  },
+  {
+   "audit": "A11",
+   "finding_id": "547dc41b-926b-4491-9a88-d4e4b91c9269/F06",
+   "status": "open",
+   "summary": "no Falkor tests for invalid action, unstripped namespace, stale-keep (tests/test_conflict_resolve_tx.py (Neo4j-only offline coverage); tests/infrastructure/test_falkor_pipeline.py:315,330 (valid actions only)) [P3]"
+  },
+  {
+   "audit": "A10",
+   "finding_id": "547dc41b-926b-4491-9a88-d4e4b91c9269/F07",
+   "status": "open",
+   "summary": "Falkor estimate/bridge issue one query per node (src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py:183-212,224-235) [P3]"
+  },
+  {
+   "audit": "A15",
+   "finding_id": "547dc41b-926b-4491-9a88-d4e4b91c9269/F08",
+   "status": "open",
+   "summary": "Falkor catches broad Exception and reports member_changed (_consolidation_cypher_resolve.py:164-169) (src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py:164-169) [P3]"
+  },
+  {
+   "audit": "A02",
+   "finding_id": "daa38520-cafc-490c-b819-eeb4eaa0cb11/F09",
+   "status": "open",
+   "summary": "resolve_conflict replace and discard_new drop the removed memory's text instead of absorbing it, for memories made by normal enrichment [P2]"
+  },
+  {
+   "audit": "A02",
+   "finding_id": "daa38520-cafc-490c-b819-eeb4eaa0cb11/F10",
+   "status": "open",
+   "summary": "replace without remove_uuid also removes and absorbs a retired member that the list and the dry run do not show [P2]"
+  },
+  {
+   "audit": "A08",
+   "finding_id": "daa38520-cafc-490c-b819-eeb4eaa0cb11/F11",
+   "status": "open",
+   "summary": "The internal resolve op stores any resolution_status text [P3]"
+  },
+  {
+   "audit": "A15",
+   "finding_id": "daa38520-cafc-490c-b819-eeb4eaa0cb11/F12",
+   "status": "open",
+   "summary": "A group with an erase-marked hidden member can never be replaced and the message says to retry [P3]"
+  }
+ ],
+ "linked_review_path": ".agent/reviews/menhir-section-audit-S4-recheck-2027-01-01.md",
+ "method_version": 1,
+ "prior_review_uuid": "daa38520-cafc-490c-b819-eeb4eaa0cb11",
+ "repository": "Archolith/menhir",
+ "review_uuid": "ad89734d-9e10-4db5-8b0d-7054228c5e99",
+ "reviewed_at": "2027-01-01T18:51:25Z",
+ "reviewed_commit": "92e41e8ca703bc541353287a98a09757c7776ed2",
+ "reviewer": "claude-code",
+ "schema": 1,
+ "scope_notes": "Recheck of daa38520-cafc-490c-b819-eeb4eaa0cb11, not a second full review. Of the files this unit relies on, 3 changed since f8801301; their diff was read against the invariants and open findings. The registered tests and the reproduction scripts were run again, as the test results say. Findings run again on 2027-01-01: F02, F09, F10, F11, F12. Read again on 2027-01-01, not run: F06. Read on 2026-12-31, not run: F03, F04, F05, F07, F08. Each verdict note ends with what it rests on. A verdict is fail whenever a finding on that check is open, also a P3.",
+ "supersedes_review_uuid": "daa38520-cafc-490c-b819-eeb4eaa0cb11",
+ "unit": "S4.2.4",
+ "unknowns": [
+  "v0.3.22 has the same content-only absorption in consolidation_queries.py:1782 (read, not run).",
+  "A COMPRESSED keep was not run live here; repo online tests cover it on Neo4j.",
+  "Watched file not fully read: src/menhir/infrastructure/falkor_backend/_consolidation_cypher_gates.py",
+  "Watched file not fully read: src/menhir/infrastructure/graph_text_inventory.py"
+ ],
+ "unwired_code": [
+  {
+   "disposition": "undecided",
+   "evidence": "Word search in src/: only the adapter delegate and sibling wrappers call it; tests do.",
+   "reachability": "UNWIRED",
+   "reason": "Compatibility wrapper, already noted in #1293.",
+   "symbol": "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py#ConflictBridgesMixin.list_conflict_pairs"
+  },
+  {
+   "disposition": "undecided",
+   "evidence": "Word search in src/: only the adapter delegate and sibling wrappers call it; tests do.",
+   "reachability": "UNWIRED",
+   "reason": "Compatibility wrapper, already noted in #1293.",
+   "symbol": "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py#ConflictBridgesMixin.bridge_edges_for_node"
+  },
+  {
+   "disposition": "undecided",
+   "evidence": "Word search in src/: only the adapter delegate and sibling wrappers call it; tests do.",
+   "reachability": "UNWIRED",
+   "reason": "Compatibility wrapper, already noted in #1293.",
+   "symbol": "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py#ConflictBridgesMixin.bridge_edges_for_nodes"
+  },
+  {
+   "disposition": "undecided",
+   "evidence": "Called only by FalkorConsolidationRepository.bridge_edges_for_nodes_detailed, which only the adapter delegate reaches; the FalkorDB resolve does not use it. No test names it.",
+   "reachability": "UNWIRED",
+   "reason": "Needed only if a caller outside the resolve appears.",
+   "symbol": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py#bridge_edges_for_nodes_detailed_falkor"
+  }
+ ],
+ "verdicts": [
+  {
+   "audit": "A01",
+   "notes": "resolve, listing, estimate and in-transaction bridging reached live; wrappers without callers are in unwired_code. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A02",
+   "notes": "replace and discard_new drop the removed text for ordinary memories; hidden members are absorbed. Open here: F09, F10. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A03",
+   "notes": "A retired member is changed by a resolve that does not show it. Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A04",
+   "notes": "Known 1581 S4.2.4 F02 stands: on FalkorDB an edit of the keep between the read and the atomic write is overwritten (t10.py, edit injected at that point: the edit is lost). Real races of opposite replaces and replace against keep_both, 25 rounds each on both engines, gave one winner and no lost text. Open here: F02, F03. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A05",
+   "notes": "A failure injected before the bridge step rolls everything back on both engines, and the retry absorbs the text exactly once (t4.py FalkorDB, t5.py Neo4j). Basis: run on 2027-01-01, and reading.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A06",
+   "notes": "Text lost or misplaced on absorption. Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A07",
+   "notes": "A foreign keep_uuid is \"not a member\" and the bridge estimate for a foreign node is empty (t6.py). Under an erase, text is null in the group lookup and names are withheld in the PROMOTED refusal (2026-12-31, and read). Logs carry uuids and sizes. Basis: run on 2027-01-01, and reading.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A08",
+   "notes": "See F11. Open here: F04, F05, F11. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A09",
+   "notes": "Both backends implement every method; remote client run for list, estimate and resolve. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A10",
+   "notes": "Groups are clamped to 200, bridges to 20 neighbours. t5.py: replace makes 7, 10, 15 and 25 graph calls for 2, 5, 10 and 20 members on FalkorDB; on Neo4j it is a fixed set plus one absorb statement per removed member (read). Members per group are not capped. Open here: F07. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A11",
+   "notes": "Absorption tests seed content on the members; none uses an entity shaped like enrichment writes it (summary only). Of F06, the FalkorDB tests for a bad action and a padded namespace exist now; a stale keep has none. Open here: F06. Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A12",
+   "notes": "Listing and resolve each state who is a member; resolve lacks the retired and marker tests, which is the P2. Both engines repeat the validation and absorption code. Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A13",
+   "notes": "docs/your-data.md and the docstring say the removed content is absorbed into the survivor; for memories that hold only a summary it is dropped (P1). Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A14",
+   "notes": "Recall shows the keep summary, never the absorbed text. Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A15",
+   "notes": "First-pass P3: a permanent erase marker is reported as \"retry\". Other refusals carry a reason code. Open here: F08, F12. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "X01",
+   "notes": "replace refused under an active fence and for a marked member, both engines (x1.py, m4.py). Basis: run on 2027-01-01, and reading.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "X02",
+   "notes": "A mixed group is refused without a namespace; with one, only its members change. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "X03",
+   "notes": "t5.py on both engines: created_before is applied to the group age, future and undated groups are not returned as stale, undated ones sort first in newest and last in oldest. Absorbed blocks carry a UTC date. Basis: run on 2027-01-01, and reading.",
+   "verdict": "pass"
+  }
+ ]
+}

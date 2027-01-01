@@ -156,10 +156,26 @@ python -m scripts.section_audit snapshot S1.9.5 --audit A05 --format json
 python -m scripts.section_audit report --format markdown
 python -m scripts.section_audit report --section S3 --unit S1.9.5 --format json
 python -m scripts.section_audit impact --base <sha> --head <sha>
+python -m scripts.section_audit --ref HEAD blast-radius src/menhir/infrastructure/telemetry/async_writer.py
 python -m scripts.section_audit ci-report --event-name pull_request --event-path <event.json> [--summary <file>]
 python -m pytest -q tests/section_audit/
 python -m pytest -q -m section_audit_live tests/section_audit/  # live-tree checks; deselected in CI until P4
 ```
+
+With this checkout installed, use `blast-radius` before editing one tracked file.
+Pin the revision with `--ref`. The JSON lists distinct units and combines their
+ownership, watch, test and unsuperseded evidence links. The traversal returns up
+to 100 examples and reports omissions. A complete result covers declared links
+only. Run `report` to check freshness and `impact` to compare two commits.
+No review state changes. A missing path is unavailable and exits with code 2.
+
+Other registries can implement `menhir.domain.impact.ImpactAdapter` or build a
+`SnapshotAdapter` from stable keys and `Reference(caller, dependency, relation)`
+records. Supply the revision, isolated keys and evidence gaps. Complete coverage
+requires explicit opt-in. Include intermediary nodes even if they have no source
+anchor (`mapped=False`). A changing provider must reject a changed revision in
+`unchanged()`. The caller supplies the adapter directly. No repository plugins
+are loaded by the server.
 
 `report` takes `--section Sx` and `--unit Sx.y.z`, both repeatable and combined as a
 union (`--section S1` matches S1.x.y, not S10). An id that matches no registered unit

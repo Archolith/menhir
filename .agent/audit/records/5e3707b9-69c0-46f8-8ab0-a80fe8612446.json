@@ -1,0 +1,242 @@
+{
+ "audits": [
+  "A01",
+  "A02",
+  "A03",
+  "A04",
+  "A05",
+  "A06",
+  "A07",
+  "A08",
+  "A09",
+  "A10",
+  "A11",
+  "A12",
+  "A13",
+  "A14",
+  "A15",
+  "X01",
+  "X02",
+  "X03"
+ ],
+ "end_to_end_path": null,
+ "evidence": {
+  "configurations": [
+   "Neo4j 2026.11.0 community, throwaway container",
+   "embedded FalkorDB, private store per process",
+   "stub embedding and model server"
+  ],
+  "contracts_checked": [],
+  "files": [
+   {
+    "blob": "ff5cb647e90c5e7d79dfadba580b50153274aebb",
+    "path": "scripts/backfill_todo_locations.py"
+   },
+   {
+    "blob": "1fee978fb7a1981ddf27f587deb3a3d1eb283afa",
+    "path": "src/menhir/domain/todo_location.py"
+   },
+   {
+    "blob": "5da94b3bbccbca89e17f20e68f0e69c33ab33208",
+    "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_core.py"
+   },
+   {
+    "blob": "053a157f21a156432e0fea95506037cce61a7df4",
+    "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py"
+   },
+   {
+    "blob": "c45505adbb96ca367c3daf23f5435e5220df26cc",
+    "path": "src/menhir/infrastructure/todo_repository_core.py"
+   },
+   {
+    "blob": "bb1b29090067f2f189001722b7099eb3a2dd2ccb",
+    "path": "src/menhir/infrastructure/todo_repository_create.py"
+   },
+   {
+    "blob": "a5151e94b86678d17d246314e867ee3fee37f154",
+    "path": "src/menhir/infrastructure/todo_repository_links.py"
+   },
+   {
+    "blob": "5e0eb8612bae4d26e3f35aeacc9c8e7eb3f830b6",
+    "path": "src/menhir/mcp/tools/ops/link_memory_to_todo.py"
+   },
+   {
+    "blob": "59049d99c0566354f9bdeff888bd5911166adbc3",
+    "path": "tests/domain/test_cf61_workspace_marker.py"
+   },
+   {
+    "blob": "2f293960bc50df0a1e6bb73e28427fd40469b131",
+    "path": "tests/test_cf76_default_namespace_single_source.py"
+   },
+   {
+    "blob": "fa74e513a41622088020698f6033a7dcdde43c04",
+    "path": "tests/test_high_wave3_retention_scans.py"
+   },
+   {
+    "blob": "57c2ce10d17cb0736284bfaa1a3d911b068b195e",
+    "path": "tests/test_todo.py"
+   },
+   {
+    "blob": "9369ebd374395dc9fc4d9b0a8e5fc4f6591c757b",
+    "path": "tests/test_todo_location.py"
+   }
+  ],
+  "observed_callers": [
+   "src/menhir/infrastructure/base/work_artifact_base_write.py",
+   "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py",
+   "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_core.py",
+   "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py",
+   "src/menhir/infrastructure/graph_structure_reads.py",
+   "src/menhir/infrastructure/todo_repository.py",
+   "src/menhir/infrastructure/todo_repository_core.py",
+   "src/menhir/infrastructure/todo_repository_create.py",
+   "src/menhir/infrastructure/todo_repository_lifecycle.py",
+   "src/menhir/infrastructure/todo_repository_links.py",
+   "src/menhir/infrastructure/todo_repository_read.py",
+   "src/menhir/infrastructure/todo_repository_search.py",
+   "src/menhir/mcp/tools/ops/link_memory_to_todo.py"
+  ],
+  "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+  "test_results": [
+   {
+    "command": "pytest --run-online on the 5 registered test files at 26c59bdf, Neo4j and FalkorDB [214 passed, 0 skipped]",
+    "result": "pass"
+   },
+   {
+    "command": "reproduction scripts of 2026-12-31 (L4/loc, L4/t6, L4/t7, M3/t6, M3/t7), old code (f8801301) against the code of 2027-01-01, both engines",
+    "result": "pass"
+   }
+  ],
+  "unit_definition_digest": "884dbd2580c8f21f38531ce3e4b360f6e784547ffe1a570c29e14e20d7abe1da"
+ },
+ "exclusions": [],
+ "findings": [
+  {
+   "audit": "A08",
+   "finding_id": "b7b73612-c737-46a4-ab63-ea01454ed05d/F06",
+   "status": "open",
+   "summary": "Falkor get_todo drops locations with path None (todos_and_artifacts_todo_read.py:145-147) while Neo4j returns them (src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py:145-147; cf. src/menhir/infrastructure/todo_repository_read.py:172-177) [P3]"
+  },
+  {
+   "audit": "A02",
+   "finding_id": "78ec5568-e1e1-4f52-801e-dcb5bb84ed3c/F09",
+   "status": "open",
+   "summary": "Common references are misparsed: file:line:column, nested pytest ids, #L42, and paths with ( ) or @ [P3]"
+  },
+  {
+   "audit": "X02",
+   "finding_id": "78ec5568-e1e1-4f52-801e-dcb5bb84ed3c/F10",
+   "status": "open",
+   "summary": "backfill_todo_locations.py ignores namespaces and marks every parsed path resolved [P3]"
+  }
+ ],
+ "linked_review_path": ".agent/reviews/menhir-section-audit-S4-recheck-2027-01-01.md",
+ "method_version": 1,
+ "prior_review_uuid": "78ec5568-e1e1-4f52-801e-dcb5bb84ed3c",
+ "repository": "Archolith/menhir",
+ "review_uuid": "5e3707b9-69c0-46f8-8ab0-a80fe8612446",
+ "reviewed_at": "2027-01-01T18:51:25Z",
+ "reviewed_commit": "92e41e8ca703bc541353287a98a09757c7776ed2",
+ "reviewer": "claude-code",
+ "schema": 1,
+ "scope_notes": "Recheck of 78ec5568-e1e1-4f52-801e-dcb5bb84ed3c, not a second full review. No file this unit relies on changed since f8801301. The registered tests and the reproduction scripts were run again, as the test results say. Findings run again on 2027-01-01: F09, F10. Run on 2026-12-31 and not repeated, the code is unchanged: F06. Each verdict note ends with what it rests on. A verdict is fail whenever a finding on that check is open, also a P3.",
+ "supersedes_review_uuid": "78ec5568-e1e1-4f52-801e-dcb5bb84ed3c",
+ "unit": "S4.3.6",
+ "unknowns": [
+  "Unit invariants I6 and I7 describe the FalkorDB whitelist gap that is fixed",
+  "Watched file not fully read: src/menhir/infrastructure/base/work_artifact_base_write.py"
+ ],
+ "unwired_code": [],
+ "verdicts": [
+  {
+   "audit": "A01",
+   "notes": "Reached from todo create on both engines, work-artifact write, link tool and scripts/backfill_todo_locations.py. Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A02",
+   "notes": "The misparsed forms of F09; POSIX, UNC, range, workspace and conflict cases are correct. Open here: F09. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A03",
+   "notes": "Absolute, escaping and prose refs never yield a path. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A04",
+   "notes": "Pure function. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A05",
+   "notes": "The parser is a pure function. Its version constant drives scripts/backfill_todo_locations.py: t7.py on Neo4j shows a second run adds nothing, a failure after the write keeps the old rows, and the retry replaces them once. Basis: run on 2027-01-01, and reading.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A06",
+   "notes": "Raw segment kept, no fabricated path in 21 sampled refs. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A07",
+   "notes": "code_ref is scrubbed before parsing, live. Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A08",
+   "notes": "Known F06, live: FalkorDB get_todo hides unresolved locations. Open here: F06. Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A09",
+   "notes": "workspace marker and known projects passed by both creators. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A10",
+   "notes": "Known projects read once per todo. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A11",
+   "notes": "Known #1520, now mostly fixed. Basis: reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "A12",
+   "notes": "Whitelist and predicate have one definition. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A13",
+   "notes": "Predicate docstring matches its two users. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A14",
+   "notes": "t6.py on both engines: a location is resolved only with one visible file; ambiguous, missing, prose and outside-workspace refs stay unresolved with a reason, and a reversed line range is dropped and reported. The misparsed forms are A02; the backfill script differs (finding). Basis: run on 2027-01-01, and reading.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "A15",
+   "notes": "Known 1581 S4.3.6 F06, still open: FalkorDB get_todo drops locations without a path, so a rejected ref looks like none given. add_todo prints each reason on both engines. Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "X01",
+   "notes": "The file reads no stored text; it parses the caller's ref. The writes that use it, create_todo and the backfill script, run under execute_copy_fenced (read), and add_todo during an erase is refused (2026-12-31, live). Basis: the run on 2026-12-31 that this note describes, reading, and the registered tests.",
+   "verdict": "pass"
+  },
+  {
+   "audit": "X02",
+   "notes": "add_todo is right on both engines (t6.py): a file and a project of tenant_b are not found for tenant_a, own and shared files are linked. The backfill script crosses namespaces (P3 finding). Open here: F10. Basis: run on 2027-01-01, and reading.",
+   "verdict": "fail"
+  },
+  {
+   "audit": "X03",
+   "notes": "No time value is read or produced: ParsedLocation has no date field and the file imports no clock. Basis: reading, and the registered tests.",
+   "verdict": "pass"
+  }
+ ]
+}

@@ -278,6 +278,9 @@ def _compact_scored_item(
     warden_label = getattr(scored, "warden_label", None)
     if warden_label:
         item["warden_label"] = warden_label
+        # Every label that applies; a row without the array has just its single label.
+        labels = getattr(scored, "warden_labels", None) or (warden_label,)
+        item["warden_labels"] = [str(getattr(label, "value", label)) for label in labels]
     if getattr(scored, "needs_review", False):
         item["needs_review"] = True
         item["review_reason"] = getattr(scored, "review_reason", None)

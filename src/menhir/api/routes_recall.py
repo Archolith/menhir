@@ -98,6 +98,9 @@ async def recall(request: Request, body: RecallRequest) -> RecallResponse:
                     if m.get("needs_review") is True else None
                 ),
                 warden_label=m.get("warden_label"),
+                warden_labels=list(
+                    m.get("warden_labels") or ([m["warden_label"]] if m.get("warden_label") else [])
+                ),
                 status=m.get("status"),
                 artifact_status=m.get("artifact_status"),
                 superseded_by=m.get("superseded_by"),

@@ -124,6 +124,7 @@ def test_scored_memory_has_required_fields() -> None:
     assert fields - required == {
         "changed_values", "preference_scope",
         "warden_label",
+        "warden_labels",
         "temporal_facts",
         "is_superseded_view",
         "view_kind",
