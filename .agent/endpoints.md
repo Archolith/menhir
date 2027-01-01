@@ -908,7 +908,7 @@ Create a persistent TODO item that survives across sessions. TODOs are stored as
 - **`priority`** (str, optional): `low`, `normal`, or `high` (default: `normal`).
 - **`episode_uuid`** (str, optional): UUID of an episodic memory that triggered this TODO. Creates a `CREATED_FROM` edge when that memory is in the TODO's own namespace; otherwise the TODO is saved and the response says the source was not linked.
 - **`structure_project`** (str, optional): Project name for scoped `REFERENCES_FILE` linking. Supply it when paths are shared across projects.
-- **`due_date`** (str, optional): ISO date (`YYYY-MM-DD`). Creates a linked TEMPORAL reminder that surfaces within 30 days of that day. Any other text, a date with a time included, is refused with `invalid_argument` and nothing is stored. Blank means no reminder.
+- **`due_date`** (str, optional): ISO date, stored as `YYYY-MM-DD`. Creates a linked TEMPORAL reminder that surfaces within 30 days of that day. Text that is not an ISO date, a date with a time included, is refused with `invalid_argument` and nothing is stored. Blank means no reminder.
 - **`namespace`** (str, optional): Silo to scope the TODO to. Empty means the shared `default` silo — a stored TODO always carries a non-null namespace.
 - Response includes `uuid`, priority tag, linked files, and an explicit reason for every unresolved or ambiguous location. A file edge is created only for one unique visible match per normalized location.
 - See `model.todo` in `data_models.md` for the full node schema and edge semantics.

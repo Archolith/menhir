@@ -20,10 +20,12 @@ pytestmark = pytest.mark.online
 
 _OLD = "2024-01-01T00:00:00Z"
 
-#: Texts that name no day. None may count as past: a passed day lets decay delete the reminder.
+#: Texts that name no day. None may count as past while the reminder is open: a passed day lets decay
+#: delete it.
 UNREADABLE: list[Any] = [
     "next friday", "tomorrow", "", "x", "01/05/2027", "1 Jan 2020", "12-05-2020", "12052020",
     "2020-13-01", "2020-00-10", "2020-01-32", "2020-1-5", "2020", "2020-01", "abcd-ef-gh",
+    "2020 9 5", "2020- 9- 5", "2020-+1-+5", "0000-00-00",
     True, ["2020-01-05"],
 ]
 #: Texts that do name a past day, and were or could be stored before the check.
@@ -111,6 +113,17 @@ def test_recall_metadata_reads_a_passed_day_only_from_a_day(graph: Any) -> None:
     assert {repr(value) for uid, value in unreadable.items() if passed[uid] is not False} == set()
     assert {repr(value) for uid, value in past.items() if passed[uid] is not True} == set()
     assert passed[ahead] is False and passed[today] is False
+
+
+def test_a_completed_reminder_with_an_unreadable_day_can_still_decay(graph: Any) -> None:
+    """Otherwise closing a bad to-do and adding it again leaves the old reminder in recall for good."""
+    unreadable, _ = _seed_all(graph, status="completed")
+    ahead = _seed(graph, _today(1), status="completed")
+
+    rows = MemoryGraphAdapter(neo4j=graph).fetch_candidate_metadata([*unreadable, ahead])
+
+    passed = {row["uuid"]: row["target_date_passed"] for row in rows}
+    assert passed == {**dict.fromkeys(unreadable, True), ahead: False}
 
 
 def test_decay_reads_a_passed_day_only_from_a_day(graph: Any) -> None:
