@@ -119,10 +119,12 @@ class EpisodeIntakeMixin:
         return self._episodes.episodic_twin_uuids(node_uuid, caller_namespace=caller_namespace)
 
     def erasure_evidence_uuids(
-        self, node_uuid: str, *, caller_namespace: str | None = None
+        self, node_uuid: str, *, caller_namespace: str | None = None, include_owner: bool = True
     ) -> list[str]:
         """See EpisodeLifecycleRepository.erasure_evidence_uuids."""
-        return self._episodes.erasure_evidence_uuids(node_uuid, caller_namespace=caller_namespace)
+        return self._episodes.erasure_evidence_uuids(
+            node_uuid, caller_namespace=caller_namespace, include_owner=include_owner
+        )
 
     def erase_target_namespace_keys(self, node_uuid: str) -> list[str]:
         """See MemoryQueries.erase_target_namespace_keys."""

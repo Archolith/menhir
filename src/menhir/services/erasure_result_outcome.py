@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
+from functools import partial
 
 from menhir.domain.erasure import (
     SAVED_QUERIES_UNCHECKED,
@@ -320,6 +321,33 @@ def erase_late_twin(
         outcome, follow, finished=finished,
         erased_incomplete=erased_incomplete, succeeded=succeeded,
     )
+
+
+def erase_late_twins(
+    journal: GraphOperationsJournal,
+    graph_adapter: object,
+    targets: Sequence[str],
+    outcome: Mapping[str, object],
+    *,
+    erase: Callable[[str], dict[str, object]],
+    erased_incomplete: str,
+    succeeded: frozenset[str],
+) -> dict[str, object]:
+    """Follow up a late twin on every erased target: one erase can cover several queue nodes.
+
+    Stops at the first follow-up that did not finish, so a later one cannot drop its failure
+    code; the flags that are left stay for the sweep.
+    """
+    merged = dict(outcome)
+    for target in targets:
+        merged = erase_late_twin(
+            journal, graph_adapter, target, merged,
+            erase=partial(erase, target),
+            erased_incomplete=erased_incomplete, succeeded=succeeded,
+        )
+        if _LATE_TWIN_ERASE_FAILED in _follow_reasons(merged):
+            break
+    return merged
 
 
 def _late_twin_unknown(

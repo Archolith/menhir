@@ -111,15 +111,18 @@ def _sqlite_context(rows: list[dict[str, Any]], hit: Any, canary: str) -> str:
     return f"sqlite {hit.where} key={hit.key} col={hit.prop}"
 
 
-def _scan(stage: str, repo: Any, tmp_path: Path, leaks: list[Leak]) -> list[Any]:
+def _scan(
+    stage: str, repo: Any, tmp_path: Path, leaks: list[Leak],
+    canaries: tuple[str, ...] = A_CANARIES,
+) -> list[Any]:
     records = graph_records(repo)
-    for canary in A_CANARIES:
+    for canary in canaries:
         for hit in find_markers(records, canary):
             reader = f"{hit.store}:{hit.where}.{hit.prop}"
             leaks.append((stage, reader, canary, _graph_context(records, hit, canary)))
     for path in _db_files(tmp_path):
         rows = sqlite_records(path)
-        for canary in A_CANARIES:
+        for canary in canaries:
             for hit in find_markers(rows, canary):
                 reader = f"sqlite:{path.name}:{hit.where}.{hit.prop}"
                 leaks.append((stage, reader, canary, _sqlite_context(rows, hit, canary)))

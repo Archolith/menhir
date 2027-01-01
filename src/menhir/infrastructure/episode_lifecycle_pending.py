@@ -62,7 +62,9 @@ class PendingEpisodeMixin:
 
         Raises ``CopyFenced``, having written nothing, while an erase holds the namespace or when an
         erase recorded ``ingest_key``. ``copy_source`` is set when the text was copied from another
-        row: the write is then also refused if that row or its namespace was erased since.
+        row: the write is then also refused if that row or its namespace was erased since, and the
+        sources are stored as ``copied_from_uuids``. Only server code passes it, so unlike
+        ``source`` and ``session_id`` that property proves where the text came from.
         """
         name = str(ensure_scrubbed(name))
         content = ensure_scrubbed(content)
@@ -95,6 +97,9 @@ class PendingEpisodeMixin:
             params["preference_key"] = preference_key(content)
             params["preference_json"] = preference.to_json()
             ingest_key_set += ", n.preference_key = $preference_key, n.preference_json = $preference_json"
+        if copy_source is not None:
+            params["copied_from_uuids"] = list(copy_source.source_uuids)
+            ingest_key_set += ", n.copied_from_uuids = $copied_from_uuids"
         if ingest_key is not None:
             params["ingest_key"] = ingest_key
             params["ingest_request_sha256"] = ingest_request_sha256

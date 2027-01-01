@@ -123,10 +123,10 @@ class _RefusesOne:
         self._rig = rig
         self._refused = refused
 
-    def erase_memory(self, uuid: str) -> dict:
+    def erase_memory(self, uuid: str, *, include_owner: bool = True) -> dict:
         if uuid == self._refused:
             return {"reason": "namespace_erase_unfinished"}
-        return self._rig.coord.erase_memory(uuid)
+        return self._rig.coord.erase_memory(uuid, include_owner=include_owner)
 
 
 @pytest.mark.parametrize("stuck", [0, 1])

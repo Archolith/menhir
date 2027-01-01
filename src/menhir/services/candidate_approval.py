@@ -848,7 +848,10 @@ async def reject_structured_candidate(
 
     for episode in episodes:
         result = await asyncio.to_thread(
-            erasure_coordinator.erase_memory, episode, caller_namespace=data_ns
+            erasure_coordinator.erase_memory,
+            episode,
+            caller_namespace=data_ns,
+            include_owner=False,
         )
         outcome = result or {}
         reason = outcome.get("reason")

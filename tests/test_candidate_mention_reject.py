@@ -399,3 +399,15 @@ def test_the_erasure_coordinator_is_built_lazily_and_cached(
     assert first is second
     assert len(built) == 1
     assert first.graph_adapter is adapter
+
+
+# --------------------------------------------------------------------------- owner opt-out
+
+
+def test_a_reject_erases_its_episode_without_expanding_to_the_owner() -> None:
+    adapter = MentionAdapter(approval=_failed(), begin_result=dict(BEGIN_RESULT))
+    erasure = FakeErasure("erased")
+    outcome = _run(adapter, erasure, namespace=NAMESPACE)
+
+    assert outcome["status"] == "rejected"
+    assert erasure.include_owner == [False]

@@ -106,7 +106,7 @@ from menhir.services.erasure_self_release import (
 )
 from menhir.services.erasure_result_outcome import (
     derived_reason_codes,
-    erase_late_twin,
+    erase_late_twins,
     finish_erasure_outcome,
     replay_erasure_result,
     verification_reasons,
@@ -221,6 +221,7 @@ class ErasureCoordinator:
         *,
         dry_run: bool = False,
         caller_namespace: str | None = None,
+        include_owner: bool = True,
         _follow_late_twin: bool = True,
     ) -> dict[str, Any]:
         """Erase one memory -- the node, its `:Episodic` twin, and every sidecar row addressable to them.
@@ -262,11 +263,13 @@ class ErasureCoordinator:
         evidence_lookup = getattr(self.graph_adapter, "erasure_evidence_uuids", None)
         evidence: list[str] = []
         if callable(evidence_lookup):
+            # Fakes pin the old signature, so the opt-out is passed only when it applies.
+            owner_args: dict[str, Any] = {} if include_owner else {"include_owner": False}
             for base in [node_uuid, *twins]:
                 found = (
-                    evidence_lookup(base, caller_namespace=scope)
+                    evidence_lookup(base, caller_namespace=scope, **owner_args)
                     if scope
-                    else evidence_lookup(base)
+                    else evidence_lookup(base, **owner_args)
                 )
                 evidence.extend(str(u) for u in (found or []) if u)
         targets: list[str] = []
@@ -294,10 +297,18 @@ class ErasureCoordinator:
         namespace_keys = (
             [] if dry_run else self._target_namespace_keys([*targets, *derived_uuids])
         )
+        absent_evidence: set[str] = set()
+        if dry_run:
+            keys_of = getattr(self.graph_adapter, "erase_target_namespace_keys", None)
+            if callable(keys_of):
+                # A dry run counts only ids the graph holds; an absent evidence id is no subject.
+                absent_evidence = {
+                    t for t in evidence if t not in {node_uuid, *twins} and not keys_of(t)
+                }
         outcome = self._run(
             # Previewed derived items are not proven deleted yet; the receipt or cascade records
             # them as DERIVED_UUID once they are. FLAGGED_UUID is never denylisted.
-            subjects=[("NODE_UUID", target) for target in targets]
+            subjects=[("NODE_UUID", target) for target in targets if target not in absent_evidence]
             + [("FLAGGED_UUID", u) for u in derived_uuids],
             purge=_subjects_for_uuids(set(targets) | set(derived_uuids)),
             request={"targets": targets, "fence_uuids": fence, "namespace": None,
@@ -325,10 +336,11 @@ class ErasureCoordinator:
         # tombstone (B-1). Erase it now; the sweep's pending retry covers a crash before this.
         if not _follow_late_twin or dry_run:
             return outcome
-        return erase_late_twin(
-            self.journal, self.graph_adapter, node_uuid, outcome,
-            erase=lambda: self.erase_memory(
-                node_uuid, caller_namespace=caller_namespace, _follow_late_twin=False
+        return erase_late_twins(
+            self.journal, self.graph_adapter, targets, outcome,
+            erase=lambda target: self.erase_memory(
+                target, caller_namespace=caller_namespace, include_owner=include_owner,
+                _follow_late_twin=False
             ),
             erased_incomplete=ERASED_INCOMPLETE,
             succeeded=DELETION_SUCCEEDED_REASONS,

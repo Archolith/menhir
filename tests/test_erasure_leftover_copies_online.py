@@ -167,12 +167,12 @@ class _WorkerWinsAfterMatch:
 
 
 class _Refusing:
-    def erase_memory(self, _uuid: str) -> dict:
+    def erase_memory(self, _uuid: str, *, include_owner: bool = True) -> dict:
         return {"reason": "prepare_failed"}
 
 
 class _Crashing:
-    def erase_memory(self, _uuid: str) -> dict:
+    def erase_memory(self, _uuid: str, *, include_owner: bool = True) -> dict:
         raise KeyboardInterrupt
 
 
@@ -236,8 +236,10 @@ def test_linked_copy_waits_for_its_queue_node_when_that_erase_fails(rig: _Rig) -
     assert rig.worker(rig.seed_copy(), coordinator=_Refusing()) == {"error": "RuntimeError"}
 
     class _RefusesQueueNode:
-        def erase_memory(self, uuid: str) -> dict:
-            return (_Refusing() if uuid == rig.queue else rig.coord).erase_memory(uuid)
+        def erase_memory(self, uuid: str, *, include_owner: bool = True) -> dict:
+            return (_Refusing() if uuid == rig.queue else rig.coord).erase_memory(
+                uuid, include_owner=include_owner
+            )
 
     failed = sweep_erased_twin_compensations(
         rig.adapter, coordinator_factory=lambda _: _RefusesQueueNode()

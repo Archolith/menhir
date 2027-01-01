@@ -27,6 +27,7 @@ CANARY_A_MERGED = "amergedcanary03"
 CANARY_A_COMPRESSED = "acompressedcanary04"
 CANARY_A_TYPED = "atypedcanary05"
 CANARY_B = "bcanary06"
+CANARY_SUGGESTED = "scanary07"
 
 A_CANARIES = (
     CANARY_A_RAW,
@@ -63,6 +64,10 @@ A_MERGED_TEXT = (
 A_SUMMARY = f"{CANARY_A_COMPRESSED} Harbor Relay keeps the green notebook on the shelf."
 B_SUMMARY = f"{CANARY_B} Harbor Relay keeps the blue folder in the drawer."
 A_TYPED_TEXT = f"{CANARY_A_TYPED} wake time 07:30"
+
+#: The approved suggestion: its value is a number no other text or id here holds.
+SUGGESTED_VALUE = 83920417
+SUGGESTED_QUOTE = f"{CANARY_SUGGESTED} Harbor Relay stores {SUGGESTED_VALUE} brass seals"
 
 _EPISODE_ID = re.compile(r"episode_id=([0-9a-fA-F-]{36})")
 
@@ -184,6 +189,8 @@ def _schema_default(schema: dict[str, Any], root: dict[str, Any] | None = None) 
 
 
 def _memory_from_prompt(prompt: str) -> tuple[str, str, str, str] | None:
+    if CANARY_SUGGESTED in prompt:
+        return SHARED_ENTITY, "Brass Seal", SUGGESTED_QUOTE, SUGGESTED_QUOTE
     if _mentions_a(prompt):
         return SHARED_ENTITY, A_UNIQUE_ENTITY, A_FACT, A_SUMMARY
     if CANARY_B in prompt:

@@ -21,7 +21,7 @@ def _erase(graph_adapter: object, episode_uuid: str, factory: Callable[[Any], An
     from menhir.services.erasure_coordinator import DELETION_SUCCEEDED_REASONS, NOTHING_TO_ERASE
 
     coordinator = (factory or _default_coordinator)(graph_adapter)
-    outcome = coordinator.erase_memory(episode_uuid)
+    outcome = coordinator.erase_memory(episode_uuid, include_owner=False)
     finished = outcome.get("reason") in DELETION_SUCCEEDED_REASONS or (
         only_saved_queries_unchecked(outcome)
     )

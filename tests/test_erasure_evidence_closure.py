@@ -275,6 +275,439 @@ def test_repair_failure_does_not_fail_the_pass() -> None:
     assert "view_repairs" not in out and len(graph.repair_calls) == 1
 
 
+# --------------------------------------------------- owner lookup of erasure evidence
+
+
+HOME = "ns-owner"
+FOREIGN = "ns-foreign"
+CAND = "cand-owner-1"
+OWNER_QUERY = "c.candidate_structured"
+FIRST_QUERY = "p.evidence_projection_of = t.turn_id"
+TURN_QUERY = "MATCH (t:TurnEvidence {turn_id: $turn_id})"
+EPISODES_QUERY = "e.uuid IN $listed"
+
+
+def _candidate_turn(candidate: str = CAND) -> str:
+    """The deterministic approval turn id of a structured candidate."""
+    from menhir.domain.candidate_write import TURN_ID_NAMESPACE
+
+    return str(uuidlib.uuid5(TURN_ID_NAMESPACE, "cand:" + candidate))
+
+
+class _EvidenceGraph:
+    """Answers the erasure-evidence queries by content and records every call."""
+
+    def __init__(
+        self,
+        rows: dict[str, list[dict]] | None = None,
+        *,
+        entities: dict[str, dict] | None = None,
+        twins: dict[str, list[dict]] | None = None,
+        turns: dict[str, list[dict]] | None = None,
+        episodes: dict[str, dict] | None = None,
+    ) -> None:
+        self.episodes = episodes or {}
+        self.rows = rows or {}
+        self.entities = entities or {}
+        self.twins = twins or {}
+        self.turns = turns or {}
+        self.calls: list[tuple[str, dict]] = []
+
+    def execute(self, query: str, params: dict | None = None, **_kwargs) -> list[dict]:
+        bound = dict(params or {})
+        self.calls.append((query, bound))
+        if OWNER_QUERY in query:
+            return self._owners(bound)
+        if EPISODES_QUERY in query:
+            return [
+                {"uuid": uuid, "namespace": node["namespace"], "group_id": None}
+                for uuid, node in sorted(self.episodes.items())
+                if uuid in bound["listed"] or bound["candidate"] in node.get("copied_from", [])
+            ]
+        if TURN_QUERY in query:
+            return list(self.turns.get(bound["turn_id"], []))
+        if "q.resolved_episode_uuid = $uuid" in query:
+            return []
+        if "resolved_episode_uuid = n.uuid" in query:
+            return list(self.twins.get(bound["uuid"], []))
+        return list(self.rows.get(bound["uuid"], []))
+
+    def _owners(self, params: dict) -> list[dict]:
+        """Honour the owner WHERE: ``$uuid`` in the episodes, or ``c.uuid IN $named``."""
+        wanted, named = params["uuid"], params["named"]
+        found: list[dict] = []
+        for uuid, entity in self.entities.items():
+            linked = wanted in (entity.get("approval_episode_uuids") or [])
+            if linked or uuid in named:
+                found.append({"uuid": uuid, "namespace": entity.get("namespace"),
+                              "group_id": entity.get("group_id")})
+        return found
+
+    def params_for(self, needle: str) -> list[dict]:
+        """The params of every call whose query text contains ``needle``."""
+        return [params for query, params in self.calls if needle in query]
+
+
+def _first_row(*, is_episode: bool = False, is_turn: bool = False,
+               is_candidate: bool = False, turn_id: str | None = None, silo: str = HOME,
+               turn_session: str | None = None, copied_from: list[str] | None = None,
+               approval_episodes: list[str] | None = None, **extra: object) -> dict:
+    """One row of the first evidence query."""
+    return {
+        "n_namespace": silo, "n_group_id": None, "turn_id": turn_id, "t_namespace": silo,
+        "projection_uuid": None, "p_namespace": None, "p_group_id": None,
+        "approval_episodes": approval_episodes, "is_episode": is_episode,
+        "is_turn_evidence": is_turn, "is_candidate": is_candidate,
+        "turn_session": turn_session, "copied_from": copied_from, **extra,
+    }
+
+
+def _owner_entity(episodes: list[str] | None = None, *, silo: str = HOME) -> dict:
+    """The stored fields of a structured candidate entity the owner query matches."""
+    return {"namespace": silo, "group_id": None,
+            "approval_episode_uuids": list(episodes or [])}
+
+
+def _repo(graph: _EvidenceGraph) -> EpisodeLifecycleRepository:
+    repo = EpisodeLifecycleRepository()
+    repo.neo4j = graph
+    return repo
+
+
+@pytest.mark.unit
+def test_a_candidate_in_another_silo_naming_the_episode_is_no_owner() -> None:
+    graph = _EvidenceGraph(
+        {"ep-erased": [_first_row(is_episode=True, source="candidate-approval")]},
+        entities={CAND: _owner_entity(["ep-erased"], silo=FOREIGN)},
+    )
+
+    assert _repo(graph).erasure_evidence_uuids("ep-erased") == []
+    owner = graph.params_for(OWNER_QUERY)
+    assert [(p["uuid"], p["named"]) for p in owner] == [("ep-erased", [])]
+    assert len(graph.calls) == 2
+
+
+@pytest.mark.unit
+def test_a_linked_approval_episode_returns_its_owner_other_evidence_and_turn() -> None:
+    turn = _candidate_turn()
+    graph = _EvidenceGraph(
+        {
+            "ep-erased": [_first_row(is_episode=True, source="candidate-approval")],
+            CAND: [_first_row(is_candidate=True, approval_episodes=["ep-erased", "ep-other"])],
+        },
+        entities={CAND: _owner_entity(["ep-erased", "ep-other"])},
+    )
+
+    found = _repo(graph).erasure_evidence_uuids("ep-erased")
+
+    assert found == [CAND, "ep-other", turn]
+    assert "ep-erased" not in found
+    assert len(graph.params_for(FIRST_QUERY)) == 2
+    assert len(graph.params_for(OWNER_QUERY)) == 1
+    assert [p["turn_id"] for p in graph.params_for(TURN_QUERY)] == [turn]
+
+
+@pytest.mark.unit
+def test_an_unlinked_episode_of_a_candidate_approval_finds_its_owner() -> None:
+    turn = _candidate_turn()
+    graph = _EvidenceGraph(
+        {
+            "ep-unlinked": [_first_row(is_episode=True, copied_from=[CAND])],
+            CAND: [_first_row(is_candidate=True)],
+        },
+        entities={CAND: _owner_entity()},
+    )
+
+    assert _repo(graph).erasure_evidence_uuids("ep-unlinked") == [CAND, turn]
+    owner = graph.params_for(OWNER_QUERY)
+    assert [(p["uuid"], p["named"]) for p in owner] == [("ep-unlinked", [CAND])]
+
+
+@pytest.mark.unit
+def test_a_candidate_turn_returns_its_owner_and_never_itself() -> None:
+    turn = _candidate_turn()
+    graph = _EvidenceGraph(
+        {
+            turn: [_first_row(is_turn=True, turn_id=turn, turn_session=f"candidate:{CAND}")],
+            CAND: [_first_row(is_candidate=True, approval_episodes=["ep-1"])],
+        },
+        entities={CAND: _owner_entity(["ep-1"])},
+        turns={turn: [{"namespace": HOME, "group_id": None}]},
+    )
+
+    found = _repo(graph).erasure_evidence_uuids(turn)
+
+    assert found == [CAND, "ep-1"]
+    assert turn not in found
+    assert len(graph.params_for(OWNER_QUERY)) == 1
+
+
+@pytest.mark.unit
+def test_a_forged_session_id_on_a_turn_is_no_owner_and_asks_no_owner_query() -> None:
+    graph = _EvidenceGraph(
+        {"turn-forged": [_first_row(
+            is_turn=True, turn_id="turn-forged", turn_session=f"candidate:{CAND}",
+        )]},
+        entities={CAND: _owner_entity()},
+    )
+
+    assert _repo(graph).erasure_evidence_uuids("turn-forged") == []
+    assert graph.params_for(OWNER_QUERY) == []
+    assert len(graph.calls) == 1
+
+
+@pytest.mark.unit
+def test_a_client_written_source_and_session_id_name_no_owner() -> None:
+    """Both are the caller's to choose, so an episode carrying them proves nothing."""
+    graph = _EvidenceGraph(
+        {"ep-forged": [_first_row(
+            is_episode=True, source="candidate-approval", session_id=f"candidate:{CAND}",
+        )]},
+        entities={CAND: _owner_entity()},
+    )
+
+    assert _repo(graph).erasure_evidence_uuids("ep-forged") == []
+    owner = graph.params_for(OWNER_QUERY)
+    assert [(p["uuid"], p["named"]) for p in owner] == [("ep-forged", [])]
+    assert "n.source" not in graph.calls[0][0] and "n.session_id" not in graph.calls[0][0]
+
+
+@pytest.mark.unit
+def test_a_memory_admitted_on_the_approval_turn_finds_the_owner() -> None:
+    turn = _candidate_turn()
+    graph = _EvidenceGraph(
+        {
+            "memory": [
+                _first_row(is_episode=True, turn_id="turn-plain", turn_session="chat-1"),
+                _first_row(is_episode=True, turn_id=turn, turn_session=f"candidate:{CAND}"),
+            ],
+            CAND: [_first_row(is_candidate=True, turn_id=turn, approval_episodes=["ep-1"])],
+        },
+        entities={CAND: _owner_entity(["ep-1"])},
+    )
+
+    found = _repo(graph).erasure_evidence_uuids("memory")
+
+    assert found == ["turn-plain", turn, CAND, "ep-1"]
+
+
+@pytest.mark.unit
+def test_a_candidate_returns_the_episodes_copied_from_it_that_it_never_listed() -> None:
+    graph = _EvidenceGraph(
+        {CAND: [_first_row(is_candidate=True, approval_episodes=["ep-1"])]},
+        episodes={
+            "ep-1": {"namespace": HOME, "copied_from": [CAND]},
+            "ep-2": {"namespace": HOME, "copied_from": [CAND]},
+            "ep-3": {"namespace": HOME, "copied_from": ["cand-other"]},
+            "ep-4": {"namespace": FOREIGN, "copied_from": [CAND]},
+        },
+        twins={"ep-2": [{"uuid": "twin-2", "n_namespace": HOME, "t_namespace": HOME}]},
+    )
+
+    assert _repo(graph).erasure_evidence_uuids(CAND) == ["ep-1", "ep-2", "twin-2"]
+
+
+@pytest.mark.unit
+def test_a_listed_episode_in_another_silo_is_skipped_and_a_gone_one_is_kept() -> None:
+    graph = _EvidenceGraph(
+        {CAND: [_first_row(is_candidate=True, approval_episodes=["ep-foreign", "ep-gone"])]},
+        episodes={"ep-foreign": {"namespace": FOREIGN}},
+    )
+
+    assert _repo(graph).erasure_evidence_uuids(CAND) == ["ep-gone"]
+
+
+@pytest.mark.unit
+def test_the_deterministic_turn_is_added_unless_another_silo_holds_it() -> None:
+    turn = _candidate_turn()
+    rows = {
+        "ep-1": [_first_row(is_episode=True, copied_from=[CAND])],
+        CAND: [_first_row(is_candidate=True)],
+    }
+
+    absent = _EvidenceGraph(rows, entities={CAND: _owner_entity()})
+    assert _repo(absent).erasure_evidence_uuids("ep-1") == [CAND, turn]
+
+    foreign = _EvidenceGraph(
+        rows, entities={CAND: _owner_entity()},
+        turns={turn: [{"namespace": FOREIGN, "group_id": None}]},
+    )
+    assert _repo(foreign).erasure_evidence_uuids("ep-1") == [CAND]
+
+
+@pytest.mark.unit
+def test_an_entity_target_and_an_absent_target_issue_no_owner_query() -> None:
+    entity = _EvidenceGraph({CAND: [_first_row(is_candidate=True)]}, entities={CAND: _owner_entity()})
+    assert _repo(entity).erasure_evidence_uuids(CAND) == []
+    assert entity.params_for(OWNER_QUERY) == []
+    assert len(entity.calls) == 2  # the target, then its own evidence episodes
+
+    absent = _EvidenceGraph({}, entities={CAND: _owner_entity()})
+    assert _repo(absent).erasure_evidence_uuids("ep-missing") == []
+    assert absent.params_for(OWNER_QUERY) == []
+    assert len(absent.calls) == 1
+
+
+@pytest.mark.unit
+def test_include_owner_false_skips_the_owner_query() -> None:
+    graph = _EvidenceGraph(
+        {
+            "ep-unlinked": [_first_row(is_episode=True, copied_from=[CAND])],
+            CAND: [_first_row(is_candidate=True)],
+        },
+        entities={CAND: _owner_entity()},
+    )
+
+    assert _repo(graph).erasure_evidence_uuids("ep-unlinked", include_owner=False) == []
+    assert graph.params_for(OWNER_QUERY) == []
+    assert len(graph.calls) == 1
+
+
+class _OwnerArgsAdapter(EvidenceAdapter):
+    """EvidenceAdapter recording the keywords the coordinator hands the evidence lookup."""
+
+    def __init__(
+        self, twins: dict[str, list[str]], evidence: dict[str, list[str]], *,
+        late_twin: bool = False,
+    ) -> None:
+        super().__init__(twins, evidence)
+        self.late_twin = late_twin
+        self.owner_args: list[dict] = []
+
+    def erasure_evidence_uuids(self, node_uuid: str, **kwargs) -> list[str]:
+        self.owner_args.append(dict(kwargs))
+        return super().erasure_evidence_uuids(node_uuid)
+
+    def erasure_compensation_pending(self, episode_uuid: str) -> bool:
+        return self.late_twin
+
+
+@pytest.mark.unit
+def test_erase_memory_passes_the_owner_opt_out_to_the_evidence_lookup(tmp_path) -> None:
+    adapter = _OwnerArgsAdapter(twins={}, evidence={"queue-1": [], "queue-2": []})
+    coord, _db = _coordinator(tmp_path, adapter)
+
+    coord.erase_memory("queue-1", include_owner=False)
+    assert adapter.owner_args == [{"include_owner": False}]
+
+    adapter.owner_args.clear()
+    coord.erase_memory("queue-2")
+    assert adapter.owner_args == [{}]
+
+
+@pytest.mark.unit
+def test_a_late_twin_follow_up_keeps_the_owner_opt_out(tmp_path) -> None:
+    adapter = _OwnerArgsAdapter(twins={}, evidence={"queue-1": []}, late_twin=True)
+    coord, _db = _coordinator(tmp_path, adapter)
+
+    coord.erase_memory("queue-1", include_owner=False)
+
+    assert adapter.owner_args == [{"include_owner": False}, {"include_owner": False}]
+
+
+class _SiblingTwinAdapter(EvidenceAdapter):
+    """EvidenceAdapter where chosen erased queue nodes still link a twin until it is cleared."""
+
+    def __init__(self, evidence: dict[str, list[str]], flagged: set[str]) -> None:
+        super().__init__({}, evidence)
+        self.flagged = flagged
+
+    def delete_memory(self, node_uuid: str) -> bool:
+        was = super().delete_memory(node_uuid)
+        if node_uuid in self.flagged:  # a flagged queue node stays as a tombstone
+            self.present.add(node_uuid)
+        return was
+
+    def erasure_compensation_pending(self, episode_uuid: str) -> bool:
+        return episode_uuid in self.flagged
+
+    def clear_erasure_compensation(self, episode_uuid: str) -> bool:
+        self.flagged.discard(episode_uuid)
+        return True
+
+
+@pytest.mark.unit
+def test_a_late_twin_on_a_sibling_episode_is_erased_at_once(tmp_path) -> None:
+    adapter = _SiblingTwinAdapter({"queue-1": ["queue-2", "queue-3"]}, {"queue-2", "queue-3"})
+    coord, _db = _coordinator(tmp_path, adapter)
+
+    out = coord.erase_memory("queue-1")
+
+    assert adapter.flagged == set()
+    assert out["reason"] == ERASED and out["late_twin_erased"] == ERASED
+
+
+@pytest.mark.unit
+def test_a_failed_sibling_follow_up_is_not_hidden_by_a_later_one(tmp_path, monkeypatch) -> None:
+    adapter = _SiblingTwinAdapter({"queue-1": ["queue-2", "queue-3"]}, {"queue-2", "queue-3"})
+    coord, _db = _coordinator(tmp_path, adapter)
+    real = coord.erase_memory
+
+    def erase(target: str, **kwargs):
+        if target == "queue-2":
+            raise RuntimeError("graph down")
+        return real(target, **kwargs)
+
+    monkeypatch.setattr(coord, "erase_memory", erase)
+
+    out = real("queue-1")
+
+    assert out["incomplete_reasons"] == ["late_twin_erase_failed"]
+    assert adapter.flagged == {"queue-2", "queue-3"}, "both stay flagged for the sweep"
+
+
+class _GhostEvidenceAdapter(EvidenceAdapter):
+    """EvidenceAdapter whose listed evidence target is not present in the graph."""
+
+    def __init__(
+        self, twins: dict[str, list[str]], evidence: dict[str, list[str]], *, ghost: str
+    ) -> None:
+        super().__init__(twins, evidence)
+        self.present.discard(ghost)
+
+
+@pytest.mark.unit
+def test_an_absent_evidence_target_leaves_the_erase_result_identical(tmp_path) -> None:
+    plain = EvidenceAdapter(twins={}, evidence={"queue-1": ["turn-1"]})
+    coord, _db = _coordinator(tmp_path, plain)
+    without = coord.erase_memory("queue-1")
+
+    ghost = _GhostEvidenceAdapter(
+        twins={}, evidence={"queue-1": ["turn-1", "ghost-1"]}, ghost="ghost-1"
+    )
+    ghost_coord, _db = _coordinator(tmp_path, ghost)
+    with_ghost = ghost_coord.erase_memory("queue-1")
+
+    assert ghost.deleted == ["queue-1", "turn-1", "ghost-1"]
+    assert without["reason"] == ERASED
+    keys = ("reason", "graph_deleted", "purged")
+    assert {key: with_ghost[key] for key in keys} == {key: without[key] for key in keys}
+
+
+class _KeysEvidenceAdapter(EvidenceAdapter):
+    """EvidenceAdapter that knows the namespace of each node its graph still holds."""
+
+    def erase_target_namespace_keys(self, node_uuid: str) -> list[str]:
+        return ["ns-1"] if node_uuid in self.present else []
+
+
+@pytest.mark.unit
+def test_a_dry_run_ignores_an_absent_evidence_target_but_a_real_erase_keeps_it(tmp_path) -> None:
+    plain = _KeysEvidenceAdapter(twins={}, evidence={"queue-1": ["turn-1"]})
+    coord, _db = _coordinator(tmp_path, plain)
+    without = coord.erase_memory("queue-1", dry_run=True)
+
+    ghost = _KeysEvidenceAdapter(twins={}, evidence={"queue-1": ["turn-1", "ghost-1"]})
+    ghost.present.discard("ghost-1")
+    ghost_coord, _db = _coordinator(tmp_path, ghost)
+    with_ghost = ghost_coord.erase_memory("queue-1", dry_run=True)
+
+    assert without["subjects"] == with_ghost["subjects"] == 2
+
+    ghost_coord.erase_memory("queue-1")
+    assert "ghost-1" in ghost.deleted
+
+
 # ---------------------------------------------------------------- online (real graph)
 
 

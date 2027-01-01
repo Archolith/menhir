@@ -26,7 +26,6 @@ _WRITE = "Changes data; stored text its reply could echo is what the database sc
 _SETTINGS = "Reports counts or settings, never memory text."
 _CODE = "Reads the code index, not memories."
 _BY_ID = "Opens one todo or artifact by id; the setup writes none."
-_CANDIDATES = "An erase does not follow an approved suggestion yet (#1974)."
 
 #: Extra reader: the same tool with invalidated facts included.
 _VARIANTS = {"recall_memories_invalidated"}
@@ -41,7 +40,7 @@ _TOOLS_NOT_READ: dict[str, str] = {
         "mint_client", "pause_scheduler", "promote_memory", "recover_orphans",
         "relocate_artifact_source", "reopen_todo", "repair_stale_enrichment",
         "requeue_conflicts_for_llm_review", "resolve_conflict", "resolve_todo", "restore_memory",
-        "resume_scheduler", "retire_memory", "review_merge", "review_split", "revoke_client",
+        "resume_scheduler", "retire_memory", "review_candidate", "review_merge", "review_split", "revoke_client",
         "run_llm_conflict_review", "scan_for_conflicts", "supersede_artifact", "supersede_todo",
         "transition_artifact", "unflag_memory", "unhost_repository",
     ), _WRITE),
@@ -51,7 +50,6 @@ _TOOLS_NOT_READ: dict[str, str] = {
         "query_structure",
     ), _CODE),
     **dict.fromkeys(("get_artifact", "get_artifact_relationships", "get_todo"), _BY_ID),
-    **dict.fromkeys(("list_candidates", "review_candidate"), _CANDIDATES),
 }
 
 _ROUTES_READ: dict[str, str] = {
