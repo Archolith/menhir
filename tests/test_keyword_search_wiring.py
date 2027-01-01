@@ -383,6 +383,7 @@ async def test_only_the_entity_lane_leaves_out_code_index_rows_and_statistics_co
     for lane in sorted(set(_LANES) - {"node"}):
         driver = _scripted(lane)
         await _LANES[lane](MenhirSearchOperations(), driver)
+        assert driver.queries()
         assert all("structure_role" not in query for query in driver.queries())
 
 
