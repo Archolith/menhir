@@ -651,6 +651,37 @@ jobs:
               drv.close()
           PY
 
+      # The first erase on a fresh Neo4j can outlast the 60s per-test limit, because the server is
+      # still cold when it plans the large delete query. Run one erase on each database first, with a
+      # longer limit. Exit 1 (the test failed or timed out) only warns, because a shard runs that test
+      # itself. Any other code, such as a renamed test, fails the step so the warm-up cannot quietly stop.
+      - name: Warm up each test Neo4j with one erase
+        if: steps.scope.outputs.run == 'true'
+        timeout-minutes: 7
+        working-directory: menhir
+        env:
+          MENHIR_TEST_NEO4J_USER: neo4j
+          MENHIR_TEST_NEO4J_PASSWORD: testpassword
+          MENHIR_TEST_NEO4J_DATABASE: neo4j
+          WARM_UP_TEST: tests/test_erasure_leftover_copies_online.py::test_sweep_loses_the_link_to_a_worker[neo4j]
+        run: |
+          IFS=, read -ra uris <<< "$TEST_NEO4J_URIS"
+          pids=()
+          for i in "${!uris[@]}"; do
+            MENHIR_TEST_NEO4J_URI="${uris[$i]}" pytest "$WARM_UP_TEST" --run-online -q -rs --durations=1 \
+              --timeout=300 -o faulthandler_timeout=0 --basetemp="$RUNNER_TEMP/warm-up-$i" &
+            pids+=("$!")
+          done
+          for pid in "${pids[@]}"; do
+            code=0
+            wait "$pid" || code=$?
+            case "$code" in
+              0) ;;
+              1) echo "::warning::A Neo4j warm-up erase failed; the first erase tests may time out" ;;
+              *) echo "::error::The Neo4j warm-up did not run (pytest exit $code)"; exit 1 ;;
+            esac
+          done
+
       # SCOPE: every graph-backed online test, selected by marker rather than by filename.
       #
       # This job supplies disposable Neo4j and FalkorDBLite. `needs_llm` marks the
