@@ -16,6 +16,7 @@ variant; this is the falsifiable floor that needs no model. It feeds temporal.ma
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
 
@@ -102,10 +103,15 @@ _MONTH = (
 )
 _DAY = r"(?:mon|tues|wednes|thurs|fri|satur|sun)day"
 _SPAN = r"(?:day|night|week|weekend|month|quarter|year|decade|spring|summer|fall|autumn|winter)"
+_HOLIDAY = (
+    r"(?:christmas|xmas|thanksgiving|easter|halloween|hanukkah|passover|ramadan|eid|diwali|birthday"
+    r"|new\s+year'?s|valentine'?s|(?:fourth|4th)\s+of\s+july)"
+)
 _PART = r"(?:(?:early|mid|late)[\s-]+)?"
 _PAST_PERIOD_RE = re.compile(
     # "in the last year" is a window that reaches today, so "the last/past ..." does not count.
-    rf"\b(?:(?<!the )(?:last|past)|previous|prior)\s+(?:{_SPAN}|{_MONTH}|{_DAY})\b"
+    rf"\b(?:(?<!the )(?:last|past)|previous|prior)\s+(?:{_SPAN}|{_MONTH}|{_DAY}|{_HOLIDAY})\b"
+    r"|\bthe\s+other\s+(?:day|night|week|weekend|month)\b"
     # "how many years ago" and "how long ago" ask for a date; they do not name a period.
     rf"|(?<!how )\b\w+\s+{_SPAN}s?\s+ago\b|(?<!how )\b(?:a\s+while|long)\s+ago\b|\byesterday\b",
     re.IGNORECASE,
@@ -119,6 +125,8 @@ _YEAR_RE = re.compile(
     rf"\b(?:in|during|of|by|until)\s+{_PART}(?:(?:{_MONTH}|q[1-4])\s+)?((?:19|20)\d\d)\b(?!-)",
     re.IGNORECASE,
 )
+_SHORT_YEAR_RE = re.compile(
+    rf"\b(?:in|during|of|by|until)\s+{_PART}(?:(?:{_MONTH}|q[1-4])\s+)?'(\d\d)(?![\w'-])", re.IGNORECASE)
 _CHANGE_OVER_TIME_RE = re.compile(
     r"\bchang\w*\b.{0,200}?\bover\s+(?:time|the\s+(?:\w+\s+)?(?:days|weeks|months|years))\b",
     re.IGNORECASE,
@@ -140,17 +148,26 @@ _FIRST_VERB_RE = re.compile(
 )
 
 
+def _names_a_past_year(text: str, current_year: int) -> bool:
+    if any(int(m.group(1)) < current_year for m in _YEAR_RE.finditer(text)):
+        return True
+    # "'23" is the nearest such year, allowing ten years ahead: in 2027, '30 is 2030 and '98 is 1998.
+    latest = current_year + 10
+    return any(
+        latest - (latest - int(m.group(1))) % 100 < current_year for m in _SHORT_YEAR_RE.finditer(text))
+
+
 def asks_about_past_period(text: str, *, current_year: int) -> bool:
     """True when a question is about a named past period, or compares now with one (#1945).
 
     The first verb decides: "how many did I have last year" counts, "how many do I have that I
     bought last year" does not. "More now than last year" counts as a comparison. Without one, an
-    explicit current cue ("now", "currently") keeps the question about the present."""
-    text = text.replace("’", "'")
+    explicit current cue ("now", "currently") keeps the question about the present, and so does a plain
+    remark beside a question about now ("Last year I had 10, how many do I have?")."""
+    text = text.replace("’", "'").replace("‘", "'")
     if _CHANGE_OVER_TIME_RE.search(text):
         return True
-    named = bool(_PAST_PERIOD_RE.search(text)) or any(
-        int(m.group(1)) < current_year for m in _YEAR_RE.finditer(text))
+    named = bool(_PAST_PERIOD_RE.search(text)) or _names_a_past_year(text, current_year)
     if not named and not _MONTH_OR_DAY_RE.search(text):
         return False
     if _COMPARISON_RE.search(text):
@@ -158,7 +175,9 @@ def asks_about_past_period(text: str, *, current_year: int) -> bool:
     if any(_compile_cue(cue).search(text.lower()) for cue in _current_cues()):
         return False
     verb = _FIRST_VERB_RE.search(_REQUEST_PREFIX_RE.sub(" ", text))
-    return bool(verb["past"]) if verb else named
+    if not verb:
+        return named
+    return bool(verb["past"]) and not _past_period_is_an_aside(text)
 
 
 # An explicit "now" question with a past word only in a side remark (S3.6.1 F14). Every clause must fit
@@ -191,29 +210,65 @@ _BEFORE_NEXT_STEP_RE = re.compile(
     r"|spend|make|commit|switch)\b" + _REMARK_TAIL, re.IGNORECASE)
 
 
-def _past_word_is_an_aside(text: str) -> bool:
-    """True when the text is one question for the value now plus plain remarks that mention the past.
-
-    "What is my current count? I counted earlier" asks about now. Every clause has to be recognised: a
-    comparison, a second question, or any other wording keeps the question about the past."""
-    parts = _CLAUSE_BREAK_RE.split(text.replace("’", "'"))
+def _is_one_question_with_remarks(
+    text: str, is_question: Callable[[str], bool], is_remark: Callable[[str, str], bool],
+) -> bool:
+    """True when every clause is recognised and exactly one is a plain question for a value."""
+    parts = _CLAUSE_BREAK_RE.split(text)
     questions = 0
     for clause, mark in zip(parts[::2], [*parts[1::2], ""], strict=True):
-        lowered = clause.lower()
-        if not clause.strip() or _BEFORE_NEXT_STEP_RE.fullmatch(clause):
-            continue
-        if _PAST_REMARK_RE.fullmatch(clause) and mark != "?":
+        if not clause.strip() or _BEFORE_NEXT_STEP_RE.fullmatch(clause) or is_remark(clause, mark):
             continue
         if (
             not _VALUE_QUESTION_RE.match(clause)
             or _MORE_THAN_NOW_RE.search(clause)
             or _COMPARISON_RE.search(clause)
-            or any(_compile_cue(cue).search(lowered) for cue in _history_cues())
-            or not any(_compile_cue(cue).search(lowered) for cue in _current_cues())
+            or not is_question(clause)
         ):
             return False
         questions += 1
     return questions == 1
+
+
+# With no "now" in the question, it must ask about the user and not point back at the remark:
+# "I had a flat last year, what is the address?" is about the old flat.
+_ABOUT_ME_RE = re.compile(r"\b(?:i|we|my|our)\b", re.IGNORECASE)
+_POINTS_BACK_RE = re.compile(
+    r"\b(?:it|its|that|then|there|they|them|their|those|these|he|him|his|she|her|to|back|when)\b", re.IGNORECASE)
+_PRESENT_VERB_RE = re.compile(r"\b(?:do|does|is|are|have|has)\b|'s\b", re.IGNORECASE)
+_ANY_PERIOD_RE = re.compile(
+    "|".join(f"(?:{p.pattern})" for p in (_PAST_PERIOD_RE, _MONTH_OR_DAY_RE, _YEAR_RE, _SHORT_YEAR_RE)),
+    re.IGNORECASE)
+
+
+def _past_period_is_an_aside(text: str) -> bool:
+    """True for "Last year I had 10 coins, how many do I have?": the period is only in a remark."""
+    def is_question(clause: str) -> bool:
+        return bool(_ABOUT_ME_RE.search(clause) and _PRESENT_VERB_RE.search(clause)) and not (
+            _POINTS_BACK_RE.search(clause) or _ANY_PERIOD_RE.search(clause))
+
+    def is_remark(clause: str, mark: str) -> bool:
+        rest = _ANY_PERIOD_RE.sub(" ", clause)
+        if not rest.strip():
+            return mark == ","  # "Last year, I had 10 coins."
+        return mark != "?" and bool(_PAST_REMARK_RE.fullmatch(rest))
+
+    return _is_one_question_with_remarks(text, is_question, is_remark)
+
+
+def _past_word_is_an_aside(text: str) -> bool:
+    """True when the text is one question for the value now plus plain remarks that mention the past.
+
+    "What is my current count? I counted earlier" asks about now. Every clause has to be recognised: a
+    comparison, a second question, or any other wording keeps the question about the past."""
+    def is_question(clause: str) -> bool:
+        lowered = clause.lower()
+        return any(_compile_cue(cue).search(lowered) for cue in _current_cues()) and not any(
+            _compile_cue(cue).search(lowered) for cue in _history_cues())
+
+    return _is_one_question_with_remarks(
+        text.replace("’", "'"), is_question,
+        lambda clause, mark: mark != "?" and bool(_PAST_REMARK_RE.fullmatch(clause)))
 
 
 @dataclass(frozen=True)
