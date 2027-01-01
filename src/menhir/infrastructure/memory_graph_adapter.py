@@ -118,6 +118,8 @@ class MemoryGraphAdapter(
     embedding_dimensions: int | None = field(default=None, kw_only=True)
     # unit 4R: counted Views fold by count decision; only effective with counting on.
     counting_match_enabled: bool = field(default=True, kw_only=True)
+    # Whether rebuilt history Views are shown in recall, for callers that don't say (#1919).
+    scalar_history_enabled: bool = field(default=False, kw_only=True)
     extensions: RuntimeExtensions | None = field(default=None, kw_only=True, repr=False)
 
     #: The structure query types this adapter will dispatch (CF-164).
@@ -345,22 +347,24 @@ class MemoryGraphAdapter(
         return self._typed_assertions.mark_orphan_repair_attempted(work_items, at=at)
 
     def scalar_state_service(
-        self, *, scalar_history_enabled: bool = False, counting_enabled: bool | None = None,
-        count_match: bool | None = None,
+        self, *, scalar_history_enabled: bool | None = None,
+        counting_enabled: bool | None = None, count_match: bool | None = None,
     ) -> Any:
         """Build a `ScalarStateService` bound to this adapter's typed-assertion store (fold input) and
         its scalar-state View sink. Used by the C.4.3 perception path to rebuild Views after persist.
-        Every fold path builds its service here, so the counting and match fold modes are set once."""
+        Every fold path builds its service here, so the history, counting
+        and match modes are set once."""
         from menhir.services.scalar_state_service import ScalarStateService
         return ScalarStateService(
             self._typed_assertions, self,
-            scalar_history_enabled=scalar_history_enabled,
+            scalar_history_enabled=(self.scalar_history_enabled
+                                    if scalar_history_enabled is None else scalar_history_enabled),
             counting_enabled=self.counting_enabled if counting_enabled is None else counting_enabled,
             count_match=self.counting_match_enabled if count_match is None else count_match)
 
     def run_view_projection_repairs(
-        self, namespaces: list[str], *, owner_id: str, scalar_history_enabled: bool = False,
-        limit: int = 25,
+        self, namespaces: list[str], *, owner_id: str,
+        scalar_history_enabled: bool | None = None, limit: int = 25,
     ) -> dict[str, Any]:
         """One bounded pass over `namespaces`' View projection-repair receipts."""
         from menhir.services.view_projection_repair import ViewProjectionRepairService

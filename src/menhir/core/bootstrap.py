@@ -174,6 +174,7 @@ def build_graph_adapter(
             getattr(settings, "personal_memory_counting_enabled", False)
             and getattr(settings, "personal_memory_scalar_state_enabled", False)
         ),
+        scalar_history_enabled=scalar_history_recall_effective(settings),
         **({"embedding_dimensions": embedding_dimensions} if embedding_dimensions is not None else {}),
         **({"extensions": registry} if registry else {}),
     )
