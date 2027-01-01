@@ -1846,3 +1846,38 @@ def test_add_todo_tool_reports_whether_the_source_was_linked(linked: bool, expec
     tool.get_backend = lambda: backend  # type: ignore[method-assign]
 
     assert expected in asyncio.run(tool.endpoint(text="Task", episode_uuid="ep-1"))
+
+
+# ---------------------------------------------------------------------------
+# due_date (#1979): only a day is stored, because Neo4j readers compare it as one
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("due_date", ["next friday", "2027-01-05T10:00:00Z", "2027-02-30", 20270105])
+def test_create_todo_refuses_a_due_date_that_is_not_an_iso_date(due_date) -> None:
+    neo4j = _StubNeo4j()
+
+    with pytest.raises(ValueError, match="due_date must be a valid ISO date"):
+        TodoRepository(neo4j).create_todo(content="x", due_date=due_date, code_ref="src/a.py:1")
+
+    assert neo4j.calls == []
+
+
+@pytest.mark.unit
+def test_create_todo_stores_one_spelling_of_the_due_date() -> None:
+    neo4j = _StubNeo4j()
+
+    result = TodoRepository(neo4j).create_todo(content="x", due_date="20270216")
+
+    assert result["due_date"] == "2027-02-16"
+    assert [call["params"]["due_date"] for call in neo4j.calls[:2]] == ["2027-02-16", "2027-02-16"]
+
+
+@pytest.mark.unit
+def test_create_todo_reads_a_blank_due_date_as_none() -> None:
+    neo4j = _StubNeo4j()
+
+    result = TodoRepository(neo4j).create_todo(content="x", due_date="  ")
+
+    assert result["due_date"] is None and result["reminder_uuid"] is None

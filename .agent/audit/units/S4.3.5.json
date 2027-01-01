@@ -6,6 +6,7 @@
   "parent": "S4.3",
   "risk": "medium",
   "owns": [
+    "src/menhir/domain/reminder_date.py",
     "src/menhir/infrastructure/todo_repository.py",
     "src/menhir/infrastructure/todo_repository_core.py",
     "src/menhir/infrastructure/todo_repository_create.py",
@@ -63,6 +64,7 @@
     "tests/test_object_ownership_at_load.py",
     "tests/test_secret_scrub_writers.py",
     "tests/test_context_todo_namespace_live.py",
+    "tests/infrastructure/test_unreadable_target_dates_online.py",
     "tests/test_erase_in_progress_reads_online.py"
   ],
   "invariants": [
@@ -108,6 +110,10 @@
     },
     {
       "id": "I11",
+      "text": "Only a day is stored as due_date. normalize_due_date (src/menhir/domain/reminder_date.py) returns YYYY-MM-DD, or None for a blank value, and raises ValueError for anything else, a date with a time included. Both create_todo repositories call it before their first query, so a refusal stores nothing, and add_todo turns it into an invalid_argument refusal before any backend call. Rows stored before the check are not rewritten: every reader of target_date goes through target_day_cypher (src/menhir/infrastructure/cypher.py), which returns null for text that names no day and never raises."
+    },
+    {
+      "id": "I12",
       "text": "While an erase covers a todo, get_todo returns it without its text and with 'withheld' set; the list, the context search and the reminder window leave it out."
     }
   ],

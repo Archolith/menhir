@@ -14,7 +14,11 @@ from menhir.domain.namespace import (
 )
 from menhir.domain.recall import adjacency_edge_pattern
 from menhir.domain.retention import canonical_tenant_cypher
-from menhir.infrastructure.cypher import memory_recency_cypher, non_derived_view_cypher
+from menhir.infrastructure.cypher import (
+    memory_recency_cypher,
+    non_derived_view_cypher,
+    target_date_passed_cypher,
+)
 from menhir.infrastructure.cypher_dialect import FALKOR
 from menhir.infrastructure.erasure_fence import fence_key_cypher
 from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
@@ -119,8 +123,7 @@ def fetch_decay_candidates_falkor(
                coalesce(n.decay_exempt, false) AS decay_exempt,
                {canonical_tenant_cypher("n")} AS namespace,
                coalesce(toInteger(n.rehydration_count), 0) AS rehydration_count,
-               CASE WHEN n.target_date IS NOT NULL AND n.target_date < $today
-                    THEN true ELSE false END AS target_date_passed,
+               {target_date_passed_cypher("n", today="$today")} AS target_date_passed,
                n.created_at AS created_at,
                fence_key AS fence_key,
                coalesce(f.erasure_epoch, 0) AS fence_epoch
