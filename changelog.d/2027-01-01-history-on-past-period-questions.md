@@ -1,0 +1,3 @@
+## 2027-01-01 - Questions about a past period also show the earlier values
+
+- Menhir keeps a list of the earlier values of things like a rent amount or a count. Recall showed it on "what was my rent before?" but not on "what was my rent last year?", "is my rent higher than last year?" or "how has my rent changed over time?", which returned only today's value. Those questions now show the list too. It is still background (`advisory`), never the answer, and appears only when more than one value was recorded. Questions about the present do not change, and neither do counted values, which their own count already covers.
