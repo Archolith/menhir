@@ -11,7 +11,7 @@ suppressing it from hook output and triggering fast compress.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
@@ -21,6 +21,8 @@ from menhir.domain.namespace import (
     tenant_scope_cypher,
     tenant_scope_params,
 )
+from menhir.domain.reminder_date import normalize_reminder_date
+from menhir.infrastructure.cypher import target_day_cypher
 from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.erase_refusal import refusing_erased_writes
 from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
@@ -133,12 +135,7 @@ class TemporalRepository:
         node_uuid = str(uuid4())
 
         # Validate and normalise the target date on both dialects before anything is written.
-        try:
-            target_date = date.fromisoformat(target_date).isoformat()
-        except ValueError as exc:
-            raise ValueError(
-                f"target_date must be a valid ISO date (YYYY-MM-DD), got {target_date!r}"
-            ) from exc
+        target_date = normalize_reminder_date(target_date, field="target_date")
 
         # A bootstrap pin is a retained startup pin; it requires flagged=true.
         bootstrap_scope = normalize_bootstrap_scope_for_flag(bootstrap_scope, user_flagged)
@@ -267,6 +264,9 @@ class TemporalRepository:
         The shared namespace predicate decides membership: a reminder with no
         namespace property belongs to its ``group_id``, and one with neither reads as ``default``
         rather than being stranded. A blank scope means the default silo here, not every silo.
+
+        A stored ``target_date`` that names no day is left out instead of failing the query
+        (``target_day_cypher``, #1979). ``target_date`` is returned as it was stored.
         """
         safe_window = max(1, min(window_days, 365))
         # CF-44: unbounded before. Every returned row becomes a line in the hook block, so the
@@ -281,8 +281,8 @@ class TemporalRepository:
             "" if read_scope is None else f"              AND {tenant_scope_cypher('n')}\n"
         )
         date_predicate = (
-            "date(n.target_date) >= date() - duration({days: $window}) "
-            "AND date(n.target_date) <= date() + duration({days: $window})"
+            "target_day >= toString(date() - duration({days: $window})) "
+            "AND target_day <= toString(date() + duration({days: $window}))"
         )
         params: dict[str, Any] = {
             "window": safe_window, "limit": safe_limit, **tenant_scope_params(read_scope),
@@ -293,24 +293,22 @@ class TemporalRepository:
                 window_start=(today - timedelta(days=safe_window)).isoformat(),
                 window_end=(today + timedelta(days=safe_window)).isoformat(),
             )
-            date_predicate = (
-                "n.target_date >= $window_start"
-                " AND n.target_date <= $window_end"
-            )
+            date_predicate = "target_day >= $window_start AND target_day <= $window_end"
         return self.neo4j.execute(
             f"""
             MATCH (n:Entity)
             WHERE n.type = 'TEMPORAL'
               AND n.status = 'open'
               AND n.target_date IS NOT NULL
-              AND {date_predicate}
-{scope}            RETURN
+{scope}            WITH n, {target_day_cypher("n")} AS target_day
+            WHERE {date_predicate}
+            RETURN
                 n.uuid        AS uuid,
                 n.name        AS name,
                 n.content     AS content,
                 n.target_date AS target_date,
                 n.status      AS status
-            ORDER BY n.target_date ASC{bound}
+            ORDER BY target_day ASC{bound}
             """,
             params,
         )

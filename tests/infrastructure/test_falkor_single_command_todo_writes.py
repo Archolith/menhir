@@ -361,3 +361,21 @@ def test_neo4j_writer_keeps_its_four_statements_in_order(
         _NEO4J_CREATED_FROM_STATEMENT,
         _NEO4J_LOCATION_STATEMENT,
     ]
+
+
+@pytest.mark.parametrize("due_date", ["next friday", "2027-01-05T10:00:00Z", "2027-02-30"])
+def test_a_due_date_that_is_not_an_iso_date_is_refused_before_any_query(due_date: str) -> None:
+    """#1979: FalkorDB stored it without an error, and the reminder never surfaced."""
+    recorder = _FalkorRecorder(None)
+
+    with pytest.raises(ValueError, match="due_date must be a valid ISO date"):
+        FalkorTodoRepository(recorder).create_todo(content=CONTENT, due_date=due_date)
+
+    assert recorder.calls == []
+
+
+def test_the_due_date_is_stored_in_one_spelling(monkeypatch: pytest.MonkeyPatch) -> None:
+    result, recorder = _falkor_create(monkeypatch, due_date="20270216")
+
+    assert result["due_date"] == "2027-02-16"
+    assert _writing_calls(recorder)[0][1]["due_date"] == "2027-02-16"

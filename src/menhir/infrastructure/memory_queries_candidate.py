@@ -26,6 +26,7 @@ from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
 from menhir.infrastructure.cypher import (
     Cypher,
     ENTITY_METADATA_FIELDS,
+    target_date_passed_cypher,
     view_provenance_live_field,
 )
 from menhir.infrastructure.verifier_repository import candidate_verifier_evidence_cypher
@@ -248,7 +249,7 @@ class CandidateHydrationMixin(MemoryQueryBase):
                 if field.endswith(" AS view_provenance_live") else
                 f"{memory_retired_cypher('n', native=True)} AS memory_retired"
                 if field.endswith(" AS memory_retired") else
-                "CASE WHEN n.target_date IS NOT NULL AND toString(n.target_date) < $today THEN true ELSE false END AS target_date_passed"
+                f"{target_date_passed_cypher('n', native=True)} AS target_date_passed"
                 if field.endswith(" AS target_date_passed") else field
                 for field in metadata_fields
             )

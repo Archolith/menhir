@@ -188,3 +188,31 @@ async def test_list_namespace_memories_reads_an_empty_namespace_as_default() -> 
     backend = MagicMock(list_namespace_records=AsyncMock(return_value={"items": []}))
     await _tool(ListNamespaceMemoriesTool, backend).endpoint()
     assert backend.list_namespace_records.await_args.args[0] == "default"
+
+
+# --- #1979: a due_date that is not a day ------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("due_date", ["next friday", "2027-01-05T10:00:00Z", "2027-02-30", "01/05/2027"])
+async def test_add_todo_refuses_a_due_date_that_is_not_an_iso_date(due_date) -> None:
+    backend = MagicMock()
+    out = await _tool(AddTodoTool, backend).execute(text="t", due_date=due_date)
+    error = error_of(out, code="invalid_argument")
+    assert "due_date must be a valid ISO date (YYYY-MM-DD)" in error["message"]
+    assert repr(due_date) in error["message"] and "Nothing was stored" in error["message"]
+    assert "omit due_date" in error["hint"]
+    assert not backend.mock_calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("given", "stored"), [("2027-01-05", "2027-01-05"), (" 20270105 ", "2027-01-05"), ("", None), ("  ", None)]
+)
+async def test_add_todo_passes_on_one_spelling_of_the_due_date(given, stored) -> None:
+    backend = MagicMock(
+        create_todo=AsyncMock(return_value={"uuid": "u", "reminder_uuid": "r" if stored else None})
+    )
+    out = await _tool(AddTodoTool, backend).endpoint(text="t", due_date=given)
+    assert backend.create_todo.await_args.kwargs["due_date"] == stored
+    assert (f"reminder: TEMPORAL r due {stored}" in out) is (stored is not None)

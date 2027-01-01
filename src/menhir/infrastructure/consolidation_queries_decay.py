@@ -15,6 +15,7 @@ from menhir.infrastructure.cypher import (
     Cypher,
     memory_recency_cypher,
     memory_timestamp_cypher,
+    target_date_passed_cypher,
 )
 from menhir.infrastructure.erasure_fence import fence_key_cypher
 from menhir.infrastructure.neo4j import SAGA_MUTATION_TIMEOUT_S
@@ -90,7 +91,7 @@ class DecayMixin:
        coalesce(n.decay_exempt, false) AS decay_exempt,
        """ + canonical_tenant_cypher("n") + """ AS namespace,
        coalesce(toInteger(n.rehydration_count), 0) AS rehydration_count,
-       CASE WHEN n.target_date IS NOT NULL AND date(n.target_date) < date() THEN true ELSE false END AS target_date_passed,
+       """ + target_date_passed_cypher("n", native=False) + """ AS target_date_passed,
        n.created_at AS created_at,
        """ + fence_key_cypher("n") + """ AS fence_key,
        coalesce(head(COLLECT { MATCH (f:EvidenceNamespaceFence) WHERE f.namespace_key = """
@@ -334,8 +335,7 @@ class DecayMixin:
               AND NOT coalesce(n.rederive_pending, false)
               AND NOT coalesce(n.decay_exempt, false)
               AND coalesce(n.type, 'SEMANTIC') = $read_type
-              AND ($requires_target_date = false
-                   OR (n.target_date IS NOT NULL AND date(n.target_date) < date()))
+              AND ($requires_target_date = false OR {target_date_passed_cypher("n", native=False)})
               AND {memory_recency_cypher("n", native=False)} < datetime() - duration({{days: $min_days}})
               AND {memory_recency_cypher("n", native=False)} <= datetime($read_recency)
               AND coalesce(toInteger(n.edge_count), 0) < $max_edge_count

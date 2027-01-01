@@ -277,3 +277,20 @@ def test_cosine_similarity_py_uses_neo4j_scale() -> None:
     assert py([1.0, 0.0], [-1.0, 0.0]) == 0.0
     assert py([0.0, 0.0], [1.0, 0.0]) is None
     assert py([1.0], [1.0, 0.0]) is None
+
+
+def test_no_reader_hands_a_stored_target_date_to_date() -> None:
+    """#1979: Neo4j's date() raises on one bad stored value and fails the query for every namespace."""
+    import re
+    from pathlib import Path
+
+    import menhir
+
+    parses = re.compile(r"\bdate(time)?\(\s*\w+\.target_date")
+    root = Path(menhir.__file__).parent
+    found = [
+        str(path.relative_to(root))
+        for path in root.rglob("*.py")
+        if parses.search(path.read_text(encoding="utf-8"))
+    ]
+    assert found == [], "compare target_day_cypher() from menhir.infrastructure.cypher instead"
