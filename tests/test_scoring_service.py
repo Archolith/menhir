@@ -392,7 +392,8 @@ def test_build_ranking_rows_with_and_without_frontier_explain() -> None:
         rank=0,
         decision=WardenDecision.ADMIT,
         reason="ok",
-        label=None,
+        label="stale",
+        labels=("stale", "historical"),
     )
     rows = build_ranking_rows(
         results,
@@ -412,6 +413,7 @@ def test_build_ranking_rows_with_and_without_frontier_explain() -> None:
     assert rows[0].ranking_score == pytest.approx(0.9)
     assert rows[0].combiner_rank == 0
     assert rows[0].decision == "admit"
+    assert rows[0].labels == ("stale", "historical")
     assert rows[0].rationale == ["high relevance"]
     # Second item has no packet/decision in explain
     assert rows[1].candidate_id == "u2"
@@ -420,4 +422,5 @@ def test_build_ranking_rows_with_and_without_frontier_explain() -> None:
     assert rows[1].role_logits == {}
     assert rows[1].weights == {}
     assert rows[1].decision is None
+    assert rows[1].labels == ()
     assert rows[1].rationale == []
