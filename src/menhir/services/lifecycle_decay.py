@@ -355,9 +355,8 @@ class LifecycleDecayMixin:
             )
         return updated
 
-    async def _covered_by_erase(self, candidate: dict[str, Any]) -> bool:
+    async def _covered_by_erase(self, uuid: str, candidate: dict[str, Any]) -> bool:
         """Whether an erase has covered the candidate since the listing read its text."""
-        uuid = str(candidate.get("uuid") or "")
         since = {str(candidate.get("fence_key") or ""): int(candidate.get("fence_epoch") or 0)}
         return uuid not in await asyncio.to_thread(
             self.graph_adapter.readable_ids, [uuid], since=since
@@ -381,7 +380,7 @@ class LifecycleDecayMixin:
         if consecutive_llm_failures >= _MAX_CONSECUTIVE_LLM_FAILURES:
             await asyncio.to_thread(self.pending_actions.upsert, uuid, "compress", failure_reason="llm_breaker_open")
             return False, consecutive_llm_failures
-        if await self._covered_by_erase(candidate):
+        if await self._covered_by_erase(uuid, candidate):
             return False, consecutive_llm_failures
         summary = await self.llm.compress_content(raw)
         if not summary or not summary.strip():
@@ -452,7 +451,7 @@ class LifecycleDecayMixin:
         for candidate in active_candidates:
             uuid = str(candidate.get("uuid") or "")
             query = str(candidate.get("content") or candidate.get("summary") or candidate.get("name") or "")
-            if await self._covered_by_erase(candidate):
+            if await self._covered_by_erase(uuid, candidate):
                 continue  # its text must not reach the search embedder; a later run lists it again
             similar_count = await self._count_similar_nodes(
                 query, exclude_uuid=uuid, namespace=str(candidate.get("namespace") or "default")

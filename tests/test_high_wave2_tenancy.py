@@ -70,7 +70,8 @@ def test_cf126_an_unspecified_namespace_does_not_filter() -> None:
     params must stay clean so an unscoped read is byte-identical to before."""
     query, params = _linked_memories_call(None)
 
-    assert "group_id" not in query
+    # The erase gate reads the group id to find the fence; nothing else in the query may.
+    assert not [ln for ln in query.splitlines() if "group_id" in ln and "_episode_fence" not in ln]
     assert "tenant_namespaces" not in params
 
 
