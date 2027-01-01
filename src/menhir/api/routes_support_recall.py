@@ -75,6 +75,7 @@ class ValueChangeResponse(BaseModel):
 
 class RecallMemory(BaseModel):
     warden_label: str | None = None  # includes future for explicit future cutoffs
+    warden_labels: list[str] = Field(default_factory=list)  # every label that applies, first is warden_label
     verifier_evidence: list[VerifierEvidence] = Field(default_factory=list)
     needs_review: bool = False
     review_reason: str | None = None

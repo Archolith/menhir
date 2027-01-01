@@ -10,6 +10,7 @@ string (formatters, serialisers, tests) need no changes.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from enum import Enum
 
 
@@ -25,3 +26,13 @@ class WardenLabel(str, Enum):
     CONFLICT          = "conflict"           # contradicted, under active conflict
     POSSIBLE_CONFLICT = "possible_conflict"  # similarity-flagged, not yet LLM-reviewed (#651)
     UNSETTLED_CONFLICT = "unsettled_conflict"  # confirmed, auto-resolved without a decision (#652)
+
+
+def merge_labels(*groups: Iterable[WardenLabel | None]) -> tuple[WardenLabel, ...]:
+    """Join label groups in order: first occurrence wins, no duplicates, None skipped."""
+    merged: dict[WardenLabel, None] = {}
+    for group in groups:
+        for label in group:
+            if label is not None:
+                merged.setdefault(label, None)
+    return tuple(merged)

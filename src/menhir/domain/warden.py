@@ -39,7 +39,7 @@ from menhir.domain.exhaustion import (
 from menhir.domain.oracles import OraclePacket, OraclePolarity, OracleResult, OracleTarget
 from menhir.domain.scope import MemoryScope, scope_conflict
 from menhir.domain.temporal import TemporalRole
-from menhir.domain.truth.labels import WardenLabel
+from menhir.domain.truth.labels import WardenLabel, merge_labels
 
 
 class WardenDecision(str, Enum):
@@ -69,6 +69,11 @@ class WardenVerdict:
     reason: str = ""
     label: WardenLabel | None = None  # set for FLAG — always a WardenLabel value
     factor: float = 1.0               # score multiplier for ATTENUATE (1.0 otherwise)
+    labels: tuple[WardenLabel, ...] = ()  # every label that applies; first is ``label``
+
+    def __post_init__(self) -> None:
+        # Keep ``label`` first; a replaced ``label`` goes in front of the earlier ones.
+        object.__setattr__(self, "labels", merge_labels((self.label,), self.labels))
 
 
 @dataclass(frozen=True)
@@ -307,7 +312,12 @@ class WardenChain:
         label = winner.label
         if winner.decision is WardenDecision.ATTENUATE and label is None:
             label = next((v.label for v in verdicts if v.decision is WardenDecision.FLAG and v.label is not None), None)
+        labels: tuple[WardenLabel, ...] = ()
+        if winner.decision in (WardenDecision.FLAG, WardenDecision.ATTENUATE):
+            labels = merge_labels(
+                (label,), *(v.labels for v in verdicts if v.decision is WardenDecision.FLAG),
+            )
         return WardenVerdict(
             decision=winner.decision, warden="chain", reason=reason,
-            label=label, factor=round(factor, 6),
+            label=label, factor=round(factor, 6), labels=labels,
         )

@@ -256,9 +256,10 @@ class RecallFrontierMixin:
                 )
             if tuning.enable_warden_gate:
                 refused = {r.candidate_id for r in outcome.refused}
-                label_of = {r.candidate_id: r.label for r in outcome.flagged}
+                label_of = {r.candidate_id: (r.label, r.labels) for r in outcome.flagged}
                 result = [
-                    replace(s, warden_label=label_of[s.uuid]) if s.uuid in label_of else s
+                    replace(s, warden_label=label_of[s.uuid][0], warden_labels=label_of[s.uuid][1])
+                    if s.uuid in label_of else s
                     for s in result
                     if s.uuid not in refused
                 ]

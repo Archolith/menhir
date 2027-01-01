@@ -232,6 +232,8 @@ class ScoredMemory:
     # Values this memory's text states that have changed since, closest to the question first (#1672).
     changed_values: tuple[ValueChange, ...] = ()
     preference_scope: dict[str, Any] | None = None
+    # Every warden label that applies; the first equals ``warden_label``. Empty when unlabelled.
+    warden_labels: tuple[WardenLabel, ...] = ()
 
 
 @dataclass(frozen=True)

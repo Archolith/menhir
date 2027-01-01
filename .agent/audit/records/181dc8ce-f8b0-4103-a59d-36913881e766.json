@@ -1,0 +1,387 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "4fccafb5bccea4e0a57724b2541860dcfaabb7ec",
+        "path": "src/menhir/domain/git_staleness.py"
+      },
+      {
+        "blob": "69762db2c4f772108b0e3a02d8166388e29e7549",
+        "path": "src/menhir/domain/scalar_view_authority.py"
+      },
+      {
+        "blob": "3ba14e6c296ca0a02fad9cb8c9b940750c66d05d",
+        "path": "src/menhir/domain/structure_temporal.py"
+      },
+      {
+        "blob": "ca8b05ff461074609078efaa5d3c97ad2563926f",
+        "path": "src/menhir/domain/temporal.py"
+      },
+      {
+        "blob": "64076b6b6b9d0fdc4e1f6743fc0d48a4d4f1ba54",
+        "path": "src/menhir/domain/temporal_intent.py"
+      },
+      {
+        "blob": "43667c2a1fb2292fbffb2184ff399d58559c9ebe",
+        "path": "src/menhir/infrastructure/cypher.py"
+      },
+      {
+        "blob": "f5622ad2d4ef764f76bc70848f74fb209b27ccb3",
+        "path": "src/menhir/infrastructure/falkor_backend/reads_provenance.py"
+      },
+      {
+        "blob": "78e351c791a24649be2182ea3fdeb46c34bdfe9d",
+        "path": "src/menhir/infrastructure/memory_queries_candidate.py"
+      },
+      {
+        "blob": "8497d956b7642b99b0ae0fadc183382ac7690a07",
+        "path": "src/menhir/infrastructure/neo4j_backend/pending_reads.py"
+      },
+      {
+        "blob": "f0be337da564134f7df66cbeeafdd06e2bb5753e",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "c61a6a1af3151c27ca787d826bea5f529e3a9435",
+        "path": "src/menhir/services/recall_policies.py"
+      },
+      {
+        "blob": "90b29da0e608bb664a2329cbb56dcd49b2ad2711",
+        "path": "src/menhir/services/recall_support_frontier.py"
+      },
+      {
+        "blob": "40374d2ad1a4b7fa16d7b02f5288464f25e24a2e",
+        "path": "src/menhir/services/retrieval_oracles.py"
+      },
+      {
+        "blob": "3dadf6a80cb9e362acd3107e9ab040c6e3658e3a",
+        "path": "tests/domain/test_temporal.py"
+      },
+      {
+        "blob": "9ce7ac1725650c9da54c4cbabef3f2c81a51a490",
+        "path": "tests/domain/test_temporal_s3_f3r1.py"
+      },
+      {
+        "blob": "226d49194d04bd02615f14e2ce97f37d2cf831dd",
+        "path": "tests/infrastructure/test_as_of_replaced_facts_backend_parity.py"
+      },
+      {
+        "blob": "1687b3ae6a0481194fc7fae44ffb2b0dd6a5777e",
+        "path": "tests/infrastructure/test_future_replacement_backend_parity.py"
+      },
+      {
+        "blob": "5b4f4fc81a6121b37f5465e9c6a558ce6416fb4e",
+        "path": "tests/test_cf136_parser_copies.py"
+      },
+      {
+        "blob": "4f454015c301bb4a7a14bd796b3c4348fecf441f",
+        "path": "tests/test_high_wave8_domain_authority.py"
+      },
+      {
+        "blob": "3e88c4dca8b1187ccb1f17e02f1b8fb8cfb08ae7",
+        "path": "tests/test_oracle_live_inputs_579_566.py"
+      },
+      {
+        "blob": "d89e918953d04a02199b366fc3d66fa4610d3739",
+        "path": "tests/test_recall_future_replacement.py"
+      },
+      {
+        "blob": "d4333904faa225f217e9e20397d49f506dccc5f0",
+        "path": "tests/test_s3_f3_temporal_cutoffs.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/routes_bootstrap.py",
+      "src/menhir/api/routes_handlers.py",
+      "src/menhir/api/routes_recall.py",
+      "src/menhir/domain/entity_profile.py",
+      "src/menhir/domain/git_staleness.py",
+      "src/menhir/domain/oracles.py",
+      "src/menhir/domain/projection_coverage_parity.py",
+      "src/menhir/domain/scalar_changes.py",
+      "src/menhir/domain/scalar_history.py",
+      "src/menhir/domain/scalar_state_fold.py",
+      "src/menhir/domain/scalar_view_authority.py",
+      "src/menhir/domain/scalar_view_freshness.py",
+      "src/menhir/domain/structure_temporal.py",
+      "src/menhir/domain/structured_candidate.py",
+      "src/menhir/domain/temporal_intent.py",
+      "src/menhir/domain/warden.py",
+      "src/menhir/infrastructure/facet_graph_reader.py",
+      "src/menhir/infrastructure/falkor_instant.py",
+      "src/menhir/infrastructure/graphiti_client_search.py",
+      "src/menhir/infrastructure/memory_queries_candidate.py",
+      "src/menhir/infrastructure/memory_queries_episode_search.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/infrastructure/view_models.py",
+      "src/menhir/infrastructure/view_models_core.py",
+      "src/menhir/mcp/formatters_core.py",
+      "src/menhir/mcp/tools/recall/build_context.py",
+      "src/menhir/mcp/tools/recall/recall_context_memories.py",
+      "src/menhir/mcp/tools/recall/recall_memories.py",
+      "src/menhir/services/assertion_pipeline.py",
+      "src/menhir/services/enrichment_steps_helpers.py",
+      "src/menhir/services/grounded_event_time.py",
+      "src/menhir/services/lifecycle_conflicts.py",
+      "src/menhir/services/recall_pipeline_core.py",
+      "src/menhir/services/recall_pipeline_history.py",
+      "src/menhir/services/recall_pipeline_run.py",
+      "src/menhir/services/recall_pipeline_sources.py",
+      "src/menhir/services/recall_policies.py",
+      "src/menhir/services/recall_support_adjacency.py",
+      "src/menhir/services/recall_support_frontier.py",
+      "src/menhir/services/retire_judge.py",
+      "src/menhir/services/retrieval_oracles.py",
+      "src/menhir/services/scalar_projection_hash.py",
+      "src/menhir/services/value_change_labels.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/domain/test_temporal.py tests/domain/test_temporal_s3_f3r1.py tests/infrastructure/test_as_of_replaced_facts_backend_parity.py tests/test_cf136_parser_copies.py tests/test_high_wave8_domain_authority.py tests/test_oracle_live_inputs_579_566.py tests/test_s3_f3_temporal_cutoffs.py tests/test_recall_future_replacement.py tests/infrastructure/test_future_replacement_backend_parity.py [103 passed, 12 skipped]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "b14ef5c631b019f9b5194f776e331f3a6d2d75951156e9f5d04f7d5d6caec953"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A15",
+      "finding_id": "a1cbd214-70c4-4907-b063-60ebfe3ee3e9/F02",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Rows with an unreadable date are dropped without a trace. A bound that does not parse gives INVALID_BOUNDS, and recall removes the memory or fact with no log line, count or gap."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "a1cbd214-70c4-4907-b063-60ebfe3ee3e9/F03",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A compact date cutoff means the start of the day. '2026-01-05' covers the whole day, but '20260105' parses as midnight, so a fact from later that day is excluded. Only the as_of parameter can carry this form."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "a1cbd214-70c4-4907-b063-60ebfe3ee3e9/F04",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. was_known_at treats the 'superseded' marker as an unreadable date. temporal_role handles the marker; was_known_at returns False for it at any date. Nothing in src calls the function."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "a1cbd214-70c4-4907-b063-60ebfe3ee3e9/F05",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. temporal_role ignores as_of, check_known_at and now when a context is given. TemporalOracle passes both as_of and context. If they ever disagreed, as_of would lose without notice."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "a1cbd214-70c4-4907-b063-60ebfe3ee3e9/F06",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A blank date is absent in one check and unreadable in another. search_valid_at_allows('') is False, so search drops the row, while temporal_role treats a blank bound as absent. No writer of a blank date was found."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "a1cbd214-70c4-4907-b063-60ebfe3ee3e9/F07",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. parse_iso8601 rejects a lower-case z. '2026-01-01T00:00:00z' reads as no date. The databases and Python write upper case, so only outside input is affected."
+    },
+    {
+      "audit": "A13",
+      "finding_id": "a1cbd214-70c4-4907-b063-60ebfe3ee3e9/F08",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Two docstrings do not match the code. format_temporal_provenance documents 'stopped being true at' but prints 'stopped being true'. The module docstring names belief.py as a consumer; belief.py does not import it."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "38790489-18c6-47cb-bc7e-b666a1794ad7/F10",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Some time rules have no test. Missing: world_time_key across time zones, ties in the edge projection, and the 'superseded' marker in was_known_at. This is what is left of the old F09."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-recheck-show-all-warden-labels-2027-01-01.md",
+  "method_version": 1,
+  "prior_review_uuid": "d6c6f136-43be-4a17-85d9-c1d89b9277a5",
+  "repository": "Archolith/menhir",
+  "review_uuid": "181dc8ce-f8b0-4103-a59d-36913881e766",
+  "reviewed_at": "2027-01-01T19:08:41Z",
+  "reviewed_commit": "ca1db52219ad52beeab34d1db85397c0b6975b90",
+  "reviewer": "Claude Code (orchestrator)",
+  "schema": 1,
+  "scope_notes": "Recheck of d6c6f136-43be-4a17-85d9-c1d89b9277a5 after recalled memories got a list of every label that applies (#2042) and the structure scanner learned Lean (#1946), not a second full review. The diff since 40f69d69f in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "d6c6f136-43be-4a17-85d9-c1d89b9277a5",
+  "unit": "S3.3.3",
+  "unknowns": [
+    "The unit's tests were run offline for this record; the new both-engine recall test was skipped there. It passed on Neo4j 2026.11.0 and falkordblite 1.0.0 at a3a1b4091, with the same temporal and recall-frontier code."
+  ],
+  "unwired_code": [
+    {
+      "disposition": "undecided",
+      "evidence": "Searched src and scripts: nothing outside temporal.py calls it. .agent/plans/backlog/menhir-rung1-temporal-intent-reconciliation.md plans to route recall's fact filter through matches_query and says it is not wired.",
+      "reachability": "UNWIRED",
+      "reason": "Either carry out that plan or remove the three functions with their tests.",
+      "symbol": "src/menhir/domain/temporal.py#matches_query"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Searched src and scripts: nothing outside temporal.py calls it. .agent/plans/backlog/menhir-rung1-temporal-intent-reconciliation.md plans to route recall's fact filter through matches_query and says it is not wired.",
+      "reachability": "UNWIRED",
+      "reason": "Either carry out that plan or remove the three functions with their tests.",
+      "symbol": "src/menhir/domain/temporal.py#is_valid_at"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Searched src and scripts: nothing outside temporal.py calls it. .agent/plans/backlog/menhir-rung1-temporal-intent-reconciliation.md plans to route recall's fact filter through matches_query and says it is not wired.",
+      "reachability": "UNWIRED",
+      "reason": "Either carry out that plan or remove the three functions with their tests.",
+      "symbol": "src/menhir/domain/temporal.py#was_known_at"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Searched src and scripts: nothing outside temporal.py calls it. .agent/plans/backlog/menhir-temporal-chronostratum-plan.md lists it as a timeline step whose recall wiring is still held back.",
+      "reachability": "UNWIRED",
+      "reason": "Depends on whether the timeline plan is still wanted.",
+      "symbol": "src/menhir/domain/temporal.py#order_by_world_time"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Searched src and scripts: nothing outside temporal.py calls it. .agent/plans/backlog/menhir-temporal-chronostratum-plan.md lists it as a timeline step whose recall wiring is still held back.",
+      "reachability": "UNWIRED",
+      "reason": "Depends on whether the timeline plan is still wanted.",
+      "symbol": "src/menhir/domain/temporal.py#world_time_key"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Searched src and scripts: nothing outside temporal.py calls it. .agent/plans/backlog/menhir-temporal-chronostratum-plan.md lists it as a timeline step whose recall wiring is still held back.",
+      "reachability": "UNWIRED",
+      "reason": "Depends on whether the timeline plan is still wanted.",
+      "symbol": "src/menhir/domain/temporal.py#format_temporal_provenance"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Its src callers are matches_query and recall_policies._filter_to_current_beliefs. Nothing in src calls either; tests call both.",
+      "reachability": "TEST_ONLY",
+      "reason": "Goes with matches_query and _filter_to_current_beliefs.",
+      "symbol": "src/menhir/domain/temporal.py#is_current_belief"
+    }
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F03, F04, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "F01 fixed by #1899.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "F01 fixed by #1899.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "F01 fixed by #1899.",
+      "verdict": "pass"
+    }
+  ]
+}

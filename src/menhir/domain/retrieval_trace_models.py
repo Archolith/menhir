@@ -74,6 +74,7 @@ class AssertionShadowRow:
     decision: str                # admit | flag | attenuate | refuse
     score: float                 # combiner probability x warden attenuation
     label: WardenLabel | None = None  # warden FLAG qualifier
+    labels: tuple[WardenLabel, ...] = ()  # every label that applies; first is ``label``
 
 
 @dataclass(frozen=True)
@@ -164,6 +165,7 @@ class RankingExplainRow:
     reason: str = ""
     label: WardenLabel | None = None
     rationale: list[str] = field(default_factory=list)
+    labels: tuple[WardenLabel, ...] = ()
 
 
 @dataclass(frozen=True)
