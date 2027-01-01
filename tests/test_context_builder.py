@@ -382,6 +382,33 @@ async def test_mcp_build_context_refuses_bad_limits_without_backend_call(
 
 
 @pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("given", [{}, {"limit": 12, "counted_verdict_limit": 0}])
+async def test_mcp_build_context_function_passes_limits_to_the_tool(monkeypatch, given) -> None:
+    from menhir.mcp.tools.recall.build_context import build_context
+
+    execute = AsyncMock(return_value="packed")
+    monkeypatch.setattr(BuildContextTool, "execute", execute)
+    await build_context("q", **given)
+    sent = execute.await_args.kwargs
+    assert sent["limit"] == given.get("limit")
+    assert sent["counted_verdict_limit"] == given.get("counted_verdict_limit")
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("given", [{}, {"limit": 12}])
+async def test_mcp_build_context_logs_the_limit_only_when_given(monkeypatch, given) -> None:
+    tool, _backend = _mcp_tool(monkeypatch)
+    log = MagicMock()
+    monkeypatch.setattr("menhir.mcp.recall_query_log.log_recall_query", log)
+    await tool.endpoint("q", session_id="s", **given)
+    _operation, payload, context = log.call_args.args
+    assert payload["preset"] == "knowledge"
+    assert context == {"namespace": None, **given}
+
+
+@pytest.mark.unit
 def test_mcp_build_context_schema_publishes_limit_ranges() -> None:
     from menhir.mcp.tools.recall.build_context import build_context
     from pydantic import TypeAdapter
