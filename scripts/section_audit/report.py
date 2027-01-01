@@ -21,7 +21,9 @@ def _sort_diags(diags: list[Diagnostic]) -> list[Diagnostic]:
     return [Diagnostic(file=f, id=i, value=v, action=a) for f, i, v, a in unique]
 
 
-def build_report(inventory: Inventory) -> tuple[dict[str, object] | None, list[Diagnostic]]:
+def build_report(
+    inventory: Inventory, unit_ids: frozenset[str] | None = None
+) -> tuple[dict[str, object] | None, list[Diagnostic]]:
     registry = load_registry(inventory)
     registry_diags = validate_registry(inventory)
     loaded = load_records(inventory)
@@ -29,7 +31,7 @@ def build_report(inventory: Inventory) -> tuple[dict[str, object] | None, list[D
     if record_diags:
         # Malformed records block the report; registry drift does not (see below).
         return None, _sort_diags([*registry_diags, *record_diags])
-    coverage = compute_coverage(inventory, registry, loaded)
+    coverage = compute_coverage(inventory, registry, loaded, unit_ids)
     owned: set[str] = set()
     for unit in registry.units_by_id.values():
         owned.update(registry_string_list(unit.get("owns")))
@@ -49,6 +51,8 @@ def build_report(inventory: Inventory) -> tuple[dict[str, object] | None, list[D
         "registry_diagnostics": [d.payload() for d in registry_diags],
         "note": "Offline report: issue and coverage state is last observed in evidence records, not live state.",
     }
+    if unit_ids is not None:
+        payload["scope"] = sorted(unit_ids)
     # Registry-only drift still renders (exit 1 at the CLI) so coverage stays
     # visible on a drifted main; record-validation diagnostics block above.
     return payload, registry_diags
@@ -89,6 +93,15 @@ def render_markdown(payload: dict[str, object]) -> str:
         ),
         "",
     ]
+    scope = payload.get("scope")
+    if isinstance(scope, list):
+        lines[2:2] = [
+            (
+                f"Targeted report covering {', '.join(str(item) for item in scope)} only;"
+                " it does not replace the full report."
+            ),
+            "",
+        ]
     registry_diags = payload.get("registry_diagnostics") or []
     if registry_diags:
         lines.append("## Registry diagnostics")
@@ -120,7 +133,10 @@ def render_markdown(payload: dict[str, object]) -> str:
     lines.append("## End-to-end paths")
     lines.append("")
     e_paths = coverage.get("end_to_end_paths") or []
-    if not e_paths:
+    if not e_paths and isinstance(scope, list):
+        lines.append("Not included in a targeted report.")
+        lines.append("")
+    elif not e_paths:
         lines.append("None mapped.")
         lines.append("")
     for item in e_paths:

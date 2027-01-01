@@ -10,9 +10,28 @@ from pathlib import Path
 
 import pytest
 
-from ._factory import OTHER, OWNED, ROOT, build_repo, commit_all, head_sha, run_git, stage, write_file
+from ._factory import (
+    OTHER,
+    OWNED,
+    ROOT,
+    build_repo,
+    commit_all,
+    head_sha,
+    make_unit,
+    run_git,
+    save_json,
+    stage,
+    write_file,
+)
 from scripts.section_audit.__main__ import main as cli_main
-from scripts.section_audit.inventory import GitEvidenceError, build_inventory, read_tracked_text
+from scripts.section_audit.inventory import (
+    GitEvidenceError,
+    _parse_cat_file_batch,
+    build_inventory,
+    prefetch_tracked,
+    read_tracked_text,
+)
+from scripts.section_audit.registry import load_registry
 
 
 def test_counts_categories_and_initializers(tmp_path: Path) -> None:
@@ -104,6 +123,116 @@ def test_cli_inventory_json_is_byte_identical_across_runs(tmp_path: Path, capsys
     second = capsys.readouterr().out
     assert first == second
     assert json.loads(first)["counts"]["source_python"] == 5
+
+
+class _RunCounter:
+    """Wrap ``subprocess.run`` to record cat-file calls and their stdin."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.calls: list[tuple[list[str], bytes | None]] = []
+        real = subprocess.run
+
+        def wrapped(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+            if "cat-file" in cmd:
+                raw = kwargs.get("input")
+                self.calls.append((list(cmd), raw if isinstance(raw, bytes) else None))
+            return real(cmd, *args, **kwargs)  # type: ignore[call-overload,no-any-return]
+
+        monkeypatch.setattr(subprocess, "run", wrapped)
+
+
+def test_cached_pinned_read_differs_from_edited_working_tree(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    pinned = build_inventory(root, ref=head_sha(root))
+    prefetch_tracked(pinned, [OWNED])
+    original = read_tracked_text(pinned, OWNED)
+    write_file(root, OWNED, '"""Edited."""\n')
+    local = build_inventory(root)
+    prefetch_tracked(local, [OWNED])  # a working-tree inventory is never cached
+    assert read_tracked_text(local, OWNED) == '"""Edited."""\n'
+    assert read_tracked_text(pinned, OWNED) == original
+    assert "Edited" not in original
+
+
+def test_pinned_registry_load_uses_constant_batch_calls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = build_repo(tmp_path)
+    counter = _RunCounter(monkeypatch)
+    load_registry(build_inventory(root, ref=head_sha(root)))
+    assert len(counter.calls) == 1 and "--batch" in counter.calls[0][0]
+    for index in range(5):
+        save_json(
+            root,
+            f".agent/audit/units/S8.1.{index + 1}.json",
+            make_unit(f"S8.1.{index + 1}", "S8.1", owns=[], audits=["A01"]),
+        )
+    commit_all(root, "more units")
+    counter.calls.clear()
+    load_registry(build_inventory(root, ref=head_sha(root)))
+    assert len(counter.calls) == 1
+    assert len((counter.calls[0][1] or b"").split()) == 5  # only the new blobs
+    save_json(root, ".agent/audit/units/S8.1.1.json", make_unit("S8.1.1", "S8.1", owns=[], audits=["A01", "A02"]))
+    commit_all(root, "change one unit")
+    counter.calls.clear()
+    load_registry(build_inventory(root, ref=head_sha(root)))
+    assert len(counter.calls) == 1
+    assert len((counter.calls[0][1] or b"").split()) == 1
+
+
+def test_pinned_read_errors_are_unchanged_by_the_cache(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    (root / "src/menhir/services/binary.py").write_bytes(b"\xff\xfe\x00bad")
+    commit_all(root, "binary file")
+    pinned = build_inventory(root, ref=head_sha(root))
+    prefetch_tracked(pinned, ["src/menhir/services/binary.py", "no/such/file.py"])
+    with pytest.raises(GitEvidenceError, match="not UTF-8"):
+        read_tracked_text(pinned, "src/menhir/services/binary.py")
+    with pytest.raises(GitEvidenceError):
+        read_tracked_text(pinned, "no/such/file.py")
+
+
+def test_batch_reads_round_trip_awkward_content(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = build_repo(tmp_path)
+    contents = {
+        "src/menhir/services/nonl.py": "x = 1",
+        "src/menhir/services/empty.py": "",
+        "src/menhir/services/trick.py": f"{'a' * 40} blob 3\nabc\n{'b' * 40} missing\n",
+        "src/menhir/services/crlf.py": "a\r\nb\r\n\r\n",
+    }
+    run_git(root, "config", "core.autocrlf", "false")
+    for rel, text in contents.items():
+        (root / rel).write_bytes(text.encode("utf-8"))
+    commit_all(root, "awkward files")
+    pinned = build_inventory(root, ref=head_sha(root))
+    counter = _RunCounter(monkeypatch)
+    prefetch_tracked(pinned, list(contents))
+    for rel, text in contents.items():
+        assert read_tracked_text(pinned, rel) == text
+    assert len(counter.calls) == 1  # every read came from the batch
+
+
+def test_submodule_commit_message_cannot_forge_a_cached_file(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    victim = build_inventory(root, ref=head_sha(root)).blobs[OWNED]
+    forged = "forged = 1\n"
+    run_git(root, "commit", "--allow-empty", "-m", f"x\n\n{victim} blob {len(forged)}\n{forged}")
+    crafted = head_sha(root)
+    # Git lists a submodule entry as a commit id. Try it alone and beside the real file.
+    run_git(root, "update-index", "--add", "--cacheinfo", f"160000,{crafted},.agent/audit/units/link.json")
+    run_git(root, "commit", "-m", "add submodule entry")
+    pinned = build_inventory(root, ref=head_sha(root))
+    assert pinned.blobs[".agent/audit/units/link.json"] == crafted
+    prefetch_tracked(pinned, [".agent/audit/units/link.json"])
+    prefetch_tracked(pinned, [".agent/audit/units/link.json", OWNED])
+    assert "def run_owned" in read_tracked_text(pinned, OWNED)
+    assert "forged" not in read_tracked_text(pinned, OWNED)
+
+
+def test_batch_parser_skips_the_body_of_other_object_types() -> None:
+    inner = b"b" * 40 + b" blob 3\nbad\n"
+    data = b"a" * 40 + b" commit %d\n" % len(inner) + inner + b"\n" + b"c" * 40 + b" blob 2\nok\n"
+    assert _parse_cat_file_batch(data) == {"c" * 40: b"ok"}
 
 
 def test_missing_git_evidence_raises_and_cli_exits_2(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

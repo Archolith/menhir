@@ -148,6 +148,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     report = sub.add_parser("report", help="Print coverage, staleness and findings from filed evidence records")
     report.add_argument("--format", choices=("markdown", "json"), default="markdown")
+    report.add_argument("--section", action="append", default=[], metavar="Sx",
+                        help="Limit to the units of one section (S1 matches S1.x.y, not S10); repeatable")
+    report.add_argument("--unit", action="append", default=[], metavar="Sx.y.z",
+                        help="Limit to one unit; repeatable, combined with --section as a union")
 
     impact = sub.add_parser("impact", help="Compare two pinned trees: changed paths, affected units, new callers")
     impact.add_argument("--base", required=True, help="Base commit/ref to compare from")
@@ -326,8 +330,23 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "report":
+        targeted: frozenset[str] | None = None
         try:
-            report_payload, report_diags = build_report(inventory)
+            if args.section or args.unit:
+                known_units = set(load_registry(inventory).units_by_id)
+                chosen = set(args.unit)
+                for section in args.section:
+                    matched = {u for u in known_units if u.split(".", 1)[0] == section}
+                    if not matched:
+                        sys.stderr.write(f"error: unknown section {section!r}; no registered unit belongs to it\n")
+                        return 2
+                    chosen |= matched
+                unknown_units = sorted(chosen - known_units)
+                if unknown_units:
+                    sys.stderr.write(f"error: unknown unit {unknown_units[0]!r}; known units: {', '.join(sorted(known_units)) or '(none)'}\n")
+                    return 2
+                targeted = frozenset(chosen)
+            report_payload, report_diags = build_report(inventory, targeted)
         except GitEvidenceError as exc:
             sys.stderr.write(f"error: {exc}\n")
             return 2

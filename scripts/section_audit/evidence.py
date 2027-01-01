@@ -32,6 +32,7 @@ from .inventory import (
     _git_bytes,
     build_inventory,
     is_shallow_repository,
+    prefetch_tracked,
     read_tracked_text,
     try_resolve_ref,
 )
@@ -186,6 +187,7 @@ def load_records(inventory: Inventory) -> LoadedRecords:
         path for path in inventory.tracked
         if path.startswith(RECORDS_PREFIX) and path.endswith(".json")
     )
+    prefetch_tracked(inventory, paths)
     for rel in paths:
         try:
             text = read_tracked_text(inventory, rel)
@@ -980,8 +982,20 @@ def _unwired_sort_key(entry: dict[str, object]) -> tuple[str, str]:
     return str(entry.get("unit") or ""), str(entry.get("symbol") or "")
 
 
-def compute_coverage(inventory: Inventory, registry: RegistryData, loaded: LoadedRecords) -> dict[str, object]:
+def compute_coverage(
+    inventory: Inventory,
+    registry: RegistryData,
+    loaded: LoadedRecords,
+    unit_ids: frozenset[str] | None = None,
+) -> dict[str, object]:
+    """Coverage for every unit, or only for ``unit_ids`` (a targeted report).
+
+    A targeted run still scans every source file for callers and still reads every
+    record (a finding can be resolved by another unit's record); it only narrows
+    which units are evaluated and which entries are returned.
+    """
     records = [r.data for r in loaded.records if isinstance(r.data, dict) and _is_uuid(r.data.get("review_uuid"))]
+    selected = sorted(registry.units_by_id) if unit_ids is None else sorted(set(unit_ids) & set(registry.units_by_id))
     codes = _taxonomy_codes(registry)
     cache: dict[str, Inventory | None] = {}
     registries: dict[str, RegistryData] = {}
@@ -1003,7 +1017,7 @@ def compute_coverage(inventory: Inventory, registry: RegistryData, loaded: Loade
 
     # One import graph for the whole report, not one per unit/finding.
     callers_for(
-        sorted({p for u in registry.units_by_id.values() for p in registry_string_list(u.get("owns"))})
+        sorted({p for uid in selected for p in registry_string_list(registry.units_by_id[uid].get("owns"))})
     )
 
     def freshness_for(
@@ -1045,7 +1059,7 @@ def compute_coverage(inventory: Inventory, registry: RegistryData, loaded: Loade
     units_payload: list[dict[str, object]] = []
     unwired_entries: list[dict[str, object]] = []
     unwired_units_recorded = 0
-    for unit_id in sorted(registry.units_by_id):
+    for unit_id in selected:
         unit = registry.units_by_id[unit_id]
         unit_records = [r for r in records if r.get("unit") == unit_id]
         unit_exclusions = {
@@ -1143,7 +1157,7 @@ def compute_coverage(inventory: Inventory, registry: RegistryData, loaded: Loade
 
     e_payloads: list[dict[str, object]] = []
     e_paths: list[dict[str, object]] = []
-    if isinstance(registry.taxonomy, dict):
+    if unit_ids is None and isinstance(registry.taxonomy, dict):
         e_paths = [item for item in (registry.taxonomy.get("end_to_end_paths") or []) if isinstance(item, dict)]
     for item in sorted(e_paths, key=lambda e: str(e.get("id"))):
         eid = str(item.get("id"))
@@ -1199,6 +1213,10 @@ def compute_coverage(inventory: Inventory, registry: RegistryData, loaded: Loade
             if item.get("status") == "resolved":
                 entry["status"] = "resolved"
                 entry["resolution_review_uuid"] = item.get("resolution_review_uuid")
+    if unit_ids is not None:
+        # Status came from all records above; keep the selected units' findings only.
+        findings_by_id = {k: v for k, v in findings_by_id.items() if v.get("unit") in selected}
+        records = [r for r in records if r.get("unit") in selected]
     for entry in findings_by_id.values():
         origin_uuid = entry.get("origin_review_uuid")
         if not isinstance(origin_uuid, str):
@@ -1240,7 +1258,7 @@ def compute_coverage(inventory: Inventory, registry: RegistryData, loaded: Loade
         },
         "unwired_code": {
             "units_recorded": unwired_units_recorded,
-            "units_total": len(registry.units_by_id),
+            "units_total": len(selected),
             "entries": sorted(unwired_entries, key=_unwired_sort_key),
         },
     }

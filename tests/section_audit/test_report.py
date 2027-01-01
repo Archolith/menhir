@@ -16,6 +16,7 @@ from ._factory import (
     commit_all,
     head_sha,
     load_json,
+    make_unit,
     run_git,
     save_json,
     stage,
@@ -348,3 +349,116 @@ def test_unwired_entries_sorted_by_unit_then_symbol(tmp_path: Path) -> None:
         ("S1.3.5", f"{OWNED}#Worker.run"),
         ("S3.5.1", f"{AUTHORITY}#decide"),
     ]
+
+
+def _targeted_json(
+    root: Path, capsys: pytest.CaptureFixture[str], *selectors: str
+) -> tuple[int, dict[str, object]]:
+    code = cli_main(["--root", str(root), "report", "--format", "json", *selectors])
+    return code, json.loads(capsys.readouterr().out)
+
+
+def _finding(uuid_value: str, status: str, resolution: str | None) -> dict[str, object]:
+    return {
+        "finding_id": f"{uuid_value}/F01",
+        "audit": "A01",
+        "status": status,
+        "summary": "synthetic targeted defect",
+        "resolution_review_uuid": resolution,
+    }
+
+
+def test_targeted_entries_equal_full_report_entries(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = build_repo(tmp_path)
+    holder: dict[str, str] = {}
+
+    def open_finding(uuid_value: str) -> list[dict[str, object]]:
+        holder["origin"] = uuid_value
+        return [_finding(uuid_value, "open", None)]
+
+    write_record(root, "S1.3.5", ["A01"], findings=open_finding, verdict="fail")
+    origin = holder["origin"]
+    write_record(root, "S3.5.1", ["A02"])
+    # A record of another unit resolves the finding.
+    write_record(root, "S3.5.1", ["A11"], findings=lambda u: [_finding(origin, "resolved", u)])
+    full_code, full = _targeted_json(root, capsys)
+    assert full_code == 0 and "scope" not in full
+    full_cov = full["coverage"]
+    assert isinstance(full_cov, dict)
+    code, targeted = _targeted_json(root, capsys, "--unit", "S1.3.5")
+    assert code == 0
+    assert targeted["scope"] == ["S1.3.5"]
+    cov = targeted["coverage"]
+    assert isinstance(cov, dict)
+    assert cov["units"] == [u for u in full_cov["units"] if u["id"] == "S1.3.5"]
+    assert cov["findings"] == [f for f in full_cov["findings"] if f["unit"] == "S1.3.5"]
+    assert cov["findings"][0]["status"] == "resolved"
+    assert cov["end_to_end_paths"] == []
+    assert cov["records"] == [r for r in full_cov["records"] if r["unit"] == "S1.3.5"]
+    assert cov["counts"]["records"] == 1
+    assert cov["counts"]["resolved_findings"] == 1
+    assert cov["unwired_code"]["units_total"] == 1
+    _, other = _targeted_json(root, capsys, "--unit", "S3.5.1")
+    other_cov = other["coverage"]
+    assert isinstance(other_cov, dict)
+    assert other_cov["findings"] == []  # it resolved the finding but does not own it
+    assert {r["unit"] for r in other_cov["records"]} == {"S3.5.1"}
+
+
+def test_targeted_report_sees_caller_outside_the_selection(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = build_repo(tmp_path)
+    write_record(root, "S1.3.5", ["A01"])
+    write_file(
+        root,
+        "src/menhir/services/newcaller.py",
+        "from menhir.services.owned import run_owned\n\n\ndef again() -> int:\n    return run_owned()\n",
+    )
+    commit_all(root, "new caller")
+    _, targeted = _targeted_json(root, capsys, "--unit", "S1.3.5")
+    cov = targeted["coverage"]
+    assert isinstance(cov, dict)
+    cell = cov["units"][0]["cells"][0]
+    assert cell["state"] == "stale"
+    assert any("new caller: src/menhir/services/newcaller.py" in r for r in cell["reasons"])
+
+
+def test_malformed_record_of_unselected_unit_blocks_targeted_report(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = build_repo(tmp_path)
+    bad = write_record(root, "S3.5.1", ["A02"])
+    rel = f".agent/audit/records/{bad}.json"
+    record = load_json(root, rel)
+    record["bogus"] = True
+    save_json(root, rel, record)
+    stage(root, rel)
+    code = cli_main(["--root", str(root), "report", "--format", "json", "--unit", "S1.3.5"])
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 1
+    assert any(d["value"] == "bogus" for d in payload["diagnostics"])
+
+
+def test_targeted_unknown_selectors_exit_2_and_section_is_exact(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = build_repo(tmp_path)
+    assert cli_main(["--root", str(root), "report", "--unit", "S9.9.9"]) == 2
+    assert "unknown unit" in capsys.readouterr().err
+    assert cli_main(["--root", str(root), "report", "--section", "S7"]) == 2
+    assert "error:" in capsys.readouterr().err
+    write_file(root, ".agent/work-sections.md", (root / ".agent/work-sections.md").read_text(encoding="utf-8") + "\n### S10.1 Tenth (synthetic)\n")
+    save_json(root, ".agent/audit/units/S10.1.1.json", make_unit("S10.1.1", "S10.1", owns=[], audits=["A01"]))
+    commit_all(root, "add S10 unit")
+    _, only_s1 = _targeted_json(root, capsys, "--section", "S1")
+    assert only_s1["scope"] == ["S1.3.5"]
+    _, union = _targeted_json(root, capsys, "--section", "S1", "--unit", "S10.1.1", "--section", "S3")
+    assert union["scope"] == ["S1.3.5", "S10.1.1", "S3.5.1"]
+    markdown_code = cli_main(["--root", str(root), "report", "--section", "S3"])
+    markdown = capsys.readouterr().out
+    assert markdown_code in (0, 1)
+    assert "Targeted report covering S3.5.1 only" in markdown
+    assert "Not included in a targeted report." in markdown

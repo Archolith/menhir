@@ -14,6 +14,7 @@ are sorted by the CLI encoder, and no host-specific path is included.
 from __future__ import annotations
 
 import subprocess
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -210,11 +211,72 @@ def build_inventory(root: Path, ref: str | None = None) -> Inventory:
     )
 
 
+_BLOB_CACHE: dict[tuple[str, str], bytes] = {}
+
+
+def _parse_cat_file_batch(data: bytes) -> dict[str, bytes]:
+    """Parse ``git cat-file --batch`` output by each header's byte size."""
+    found: dict[str, bytes] = {}
+    pos = 0
+    while pos < len(data):
+        end = data.find(b"\n", pos)
+        if end < 0:
+            break
+        fields = data[pos:end].split()
+        pos = end + 1
+        if len(fields) == 3 and fields[2].isdigit():
+            size = int(fields[2])
+            if pos + size > len(data):
+                break
+            if fields[1] == b"blob":
+                found[fields[0].decode("ascii", errors="replace")] = data[pos : pos + size]
+            # Skip every object's body, or a commit message could pose as a blob header.
+            pos += size + 1  # the content is followed by one newline
+    return found
+
+
+def prefetch_tracked(inventory: Inventory, paths: Iterable[str]) -> None:
+    """Read the pinned blobs of ``paths`` with one ``git cat-file --batch`` call.
+
+    Best effort: a git failure or a missing or non-blob object leaves the blob
+    uncached, and the later single read reports the error. A working-tree
+    inventory is never cached.
+    """
+    if inventory.ref is None:
+        return
+    root = str(inventory.root)
+    wanted = {
+        oid
+        for path in paths
+        if (oid := inventory.blobs.get(path)) is not None and (root, oid) not in _BLOB_CACHE
+    }
+    if not wanted:
+        return
+    try:
+        result = subprocess.run(
+            ["git", "-C", root, "cat-file", "--batch"],
+            input="".join(f"{oid}\n" for oid in sorted(wanted)).encode("ascii"),
+            capture_output=True,
+            check=False,
+        )
+    except OSError:
+        return
+    if result.returncode != 0:
+        return
+    for oid, content in _parse_cat_file_batch(result.stdout).items():
+        if oid in wanted:
+            _BLOB_CACHE[(root, oid)] = content
+
+
 def read_tracked_text(inventory: Inventory, rel_path: str) -> str:
     """Read one tracked file from the pinned tree or the working tree."""
     if inventory.ref is not None:
-        data = _git_bytes(
-            inventory.root, ["cat-file", "-p", f"{inventory.ref}:{rel_path}"]
+        oid = inventory.blobs.get(rel_path)
+        cached = _BLOB_CACHE.get((str(inventory.root), oid)) if oid is not None else None
+        data = (
+            cached
+            if cached is not None
+            else _git_bytes(inventory.root, ["cat-file", "-p", f"{inventory.ref}:{rel_path}"])
         )
         try:
             return data.decode("utf-8")

@@ -154,11 +154,21 @@ python -m scripts.section_audit baseline-proposal --format json
 python -m scripts.section_audit unwired S1.9.5
 python -m scripts.section_audit snapshot S1.9.5 --audit A05 --format json
 python -m scripts.section_audit report --format markdown
+python -m scripts.section_audit report --section S3 --unit S1.9.5 --format json
 python -m scripts.section_audit impact --base <sha> --head <sha>
 python -m scripts.section_audit ci-report --event-name pull_request --event-path <event.json> [--summary <file>]
 python -m pytest -q tests/section_audit/
 python -m pytest -q -m section_audit_live tests/section_audit/  # live-tree checks; deselected in CI until P4
 ```
+
+`report` takes `--section Sx` and `--unit Sx.y.z`, both repeatable and combined as a
+union (`--section S1` matches S1.x.y, not S10). An id that matches no registered unit
+exits 2. A targeted report evaluates only the selected units: their cells, findings,
+records and unwired code. Registry and record validation and the caller scan still
+cover everything, so a malformed record of another unit still blocks it and a new
+caller outside the selection still makes a selected unit stale. End-to-end paths are
+not evaluated, and the JSON carries a top-level `scope` list. Use it for working
+checks; the full report is still run before merging.
 
 `ci-report` is the report-only CI entry point (P4 step 1). It reads the event
 payload (pull_request base/head SHAs, never the merge commit; merge_group

@@ -19,7 +19,14 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .inventory import SOURCE_PREFIX, SYMLINK_MODE, GitEvidenceError, Inventory, read_tracked_text
+from .inventory import (
+    SOURCE_PREFIX,
+    SYMLINK_MODE,
+    GitEvidenceError,
+    Inventory,
+    prefetch_tracked,
+    read_tracked_text,
+)
 
 TAXONOMY_PATH = ".agent/audit/taxonomy.json"
 BASELINE_PATH = ".agent/audit/baseline.json"
@@ -193,15 +200,17 @@ def load_registry(inventory: Inventory) -> RegistryData:
             _diag(data.load_diags, rel, "-", exc, "Fix the JSON file (duplicate keys and syntax errors are rejected)")
             return None
 
+    unit_paths = sorted(
+        path for path in inventory.tracked
+        if path.startswith(UNITS_PREFIX) and path.endswith(".json")
+    )
+    prefetch_tracked(inventory, [TAXONOMY_PATH, BASELINE_PATH, HISTORY_PATH, WORK_SECTIONS_PATH, *unit_paths])
     data.taxonomy = load_json(TAXONOMY_PATH)
     data.baseline = load_json(BASELINE_PATH)
     data.history = load_json(HISTORY_PATH)
     data.parents, data.parent_diags = _parse_parents(read_tracked_text(inventory, WORK_SECTIONS_PATH))
 
-    for rel in sorted(
-        path for path in inventory.tracked
-        if path.startswith(UNITS_PREFIX) and path.endswith(".json")
-    ):
+    for rel in unit_paths:
         text = read_tracked_text(inventory, rel)
         try:
             obj: object = _strict_loads(text)
@@ -727,9 +736,9 @@ def static_importers(
     by_module: dict[str, list[str]] = {}
     for path, target_module in targets.items():
         by_module.setdefault(target_module, []).append(path)
-    for path in inventory.source_python():
-        if path in targets and not include_owned:
-            continue
+    scanned = [path for path in inventory.source_python() if include_owned or path not in targets]
+    prefetch_tracked(inventory, scanned)
+    for path in scanned:
         try:
             tree = ast.parse(read_tracked_text(inventory, path))
         except (GitEvidenceError, SyntaxError, ValueError):
