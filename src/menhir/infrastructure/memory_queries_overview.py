@@ -40,6 +40,7 @@ from menhir.infrastructure.memory_queries_core import (
 from menhir.infrastructure.startup_memory_reads import (
     STARTUP_READ_CLOCK,
     startup_memory_effective_cypher,
+    startup_queue_twin_drop_cypher,
     startup_queue_twin_erasure_cypher,
 )
 
@@ -249,8 +250,7 @@ class MemoryOverviewMixin(MemoryQueryBase):
             ).where("_vis")
         builder.raw(entity_read_fence_cypher("n"))
         builder.raw(startup_queue_twin_erasure_cypher())
-        builder.with_clause("n, max(CASE WHEN _qerased THEN 1 ELSE 0 END) AS _erased_twins")
-        builder.where("_erased_twins = 0")
+        builder.raw(startup_queue_twin_drop_cypher())
         query = (builder
             .with_clause(f"n, {memory_recency_cypher(native=native)} AS recency")
             .return_fields(MEMORY_RETURN_FIELDS)

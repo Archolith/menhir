@@ -19,6 +19,32 @@ def startup_memory_effective_cypher(variable: str, *, dialect: CypherDialect) ->
     )
 
 
+#: ``services.evidence_projection`` names a captured message ``evidence-projection-<turn uuid>``, and
+#: its Graphiti copy keeps that name.
+EVIDENCE_PROJECTION_NAME_PREFIX = "evidence-projection-"
+_EVIDENCE_PROJECTION_NAME_LENGTH = len(EVIDENCE_PROJECTION_NAME_PREFIX) + 36
+
+
+def startup_queue_twin_drop_cypher() -> str:
+    """Drop a row that has an erased or captured-message queue twin.
+
+    Follows :func:`startup_queue_twin_erasure_cypher` (needs ``n``, ``_q``, ``_qerased``). A row
+    is dropped when any same-tenant queue twin is erased, or is an evidence projection (the
+    row is then the Graphiti copy of a captured chat message). A retry can leave such a copy with
+    no queue node linking it, so a copy is also recognised by its name. Aggregates per ``n`` and
+    filters before any later LIMIT, so dropped rows never take a page slot. No existence subquery:
+    FalkorDB mis-evaluates those when they compare against another node.
+    """
+    return (
+        "WITH n, max(CASE WHEN _qerased THEN 1 ELSE 0 END) AS _erased_twins, "
+        "max(CASE WHEN coalesce(_q.is_evidence_projection, false) THEN 1 ELSE 0 END) "
+        "AS _projection_twins "
+        "WHERE _erased_twins = 0 AND _projection_twins = 0 "
+        f"AND NOT (n:Episodic AND coalesce(n.name, '') STARTS WITH '{EVIDENCE_PROJECTION_NAME_PREFIX}' "
+        f"AND size(n.name) = {_EVIDENCE_PROJECTION_NAME_LENGTH})"
+    )
+
+
 def startup_queue_twin_erasure_cypher() -> str:
     """Project same-owned queue twins and their erase status without reading their content."""
     return (
