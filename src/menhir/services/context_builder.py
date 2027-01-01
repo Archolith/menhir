@@ -125,6 +125,8 @@ def _dedup_annotations(memory: ScoredMemory) -> tuple[object, ...]:
         memory.preference_scope, memory.view_kind, memory.status, memory.artifact_status, memory.superseded_by,
         memory.is_superseded_view, memory.is_scalar_authority,
         frozenset(_all_labels(memory)),
+        # The two sides of an open conflict can read almost alike; only exact copies combine.
+        memory.content or memory.name if WardenLabel.CONFLICT in _all_labels(memory) else None,
         memory.stale_anchor_info, memory.needs_review, memory.review_reason,
         # Only the said-by label is rendered; first-seen times and turn IDs differ per copy.
         memory.verifier_evidence, provenance_label(memory.provenance),

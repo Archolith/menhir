@@ -30,6 +30,7 @@
     "tests/test_all_warden_labels.py",
     "tests/test_assertion_pipeline.py",
     "tests/test_conflict_recall_flags.py",
+    "tests/test_conflicts_on_still_true_questions.py",
     "tests/test_s3_c12_warden.py",
     "tests/test_warden_safety_matrix.py"
   ],
@@ -52,7 +53,7 @@
     },
     {
       "id": "I5",
-      "text": "ContradictionWarden._contradicted is true when ctx.recorded_conflict is set or the packet has an affirmative CONFLICT/CONTRADICT result. Contradicted under CURRENT gives REFUSE with no label; under any other intent it gives FLAG CONFLICT with reason 'contradiction under <intent value> intent'. REFUSE wins in the chain when this warden and OracleAdmissionWarden both fire. The warden is in the default chain only when AssertionPipeline's contradiction_interrupt is true: the constructor default is False, but the frontier passes tuning.enable_contradiction_interrupt, which is True by default, so it is on in default recall."
+      "text": "ContradictionWarden._contradicted is true when ctx.recorded_conflict is set or the packet has an affirmative CONFLICT/CONTRADICT result. Contradicted under CURRENT gives REFUSE with no label, unless ctx.checks_currentness is set, which gives FLAG CONFLICT with reason 'contradiction on a currentness check'; under any other intent it gives FLAG CONFLICT with reason 'contradiction under <intent value> intent'. REFUSE wins in the chain when this warden and OracleAdmissionWarden both fire. The warden is in the default chain only when AssertionPipeline's contradiction_interrupt is true: the constructor default is False, but the frontier passes tuning.enable_contradiction_interrupt, which is True by default, so it is on in default recall."
     },
     {
       "id": "I6",
@@ -60,7 +61,7 @@
     },
     {
       "id": "I7",
-      "text": "The module is decision-only. Every evaluate returns a frozen WardenVerdict built from the WardenContext and performs no I/O, graph read, mutation or scoring. WardenVerdict.label is a WardenLabel on every FLAG this module produces and None on ADMIT, REFUSE and ATTENUATE, except that the chain may copy a FLAG label onto an ATTENUATE winner. WardenVerdict.labels always starts with label when label is set. WardenContext defaults are intent=QueryIntent.CURRENT, temporal_role=TemporalRole.UNKNOWN, no stats, no scopes, no packet, and all three conflict booleans False."
+      "text": "The module is decision-only. Every evaluate returns a frozen WardenVerdict built from the WardenContext and performs no I/O, graph read, mutation or scoring. WardenVerdict.label is a WardenLabel on every FLAG this module produces and None on ADMIT, REFUSE and ATTENUATE, except that the chain may copy a FLAG label onto an ATTENUATE winner. WardenVerdict.labels always starts with label when label is set. WardenContext defaults are intent=QueryIntent.CURRENT, temporal_role=TemporalRole.UNKNOWN, no stats, no scopes, no packet, and the three conflict booleans and checks_currentness False."
     },
     {
       "id": "I8",

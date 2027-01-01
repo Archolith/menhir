@@ -31,7 +31,8 @@
     "tests/test_context_builder.py",
     "tests/test_context_packing_172.py",
     "tests/test_context_builder_history_verdict.py",
-    "tests/test_all_warden_labels.py"
+    "tests/test_all_warden_labels.py",
+    "tests/test_conflicts_on_still_true_questions.py"
   ],
   "invariants": [
     {
@@ -48,7 +49,7 @@
     },
     {
       "id": "I4",
-      "text": "_deduplicate combines rows only when _dedup_annotations matches, which covers every label a reader would see except a later value. It first combines exact normalised texts, then texts with Jaccard > 0.8 unless _states_different_value finds that they differ by more than wording (#1905). The higher scorer is kept in the earlier entry's position, and _with_labels_of carries over the dropped copy's change labels when the kept one has none. recall is called with include_session=True and include_invalidated=True; tuning, source_memory_limit, include_warden_status and update_access are forwarded only when set."
+      "text": "_deduplicate combines rows only when _dedup_annotations matches, which covers every label a reader would see except a later value; rows labelled conflict must also have identical text, so near-alike sides of an open conflict both stay. It first combines exact normalised texts, then texts with Jaccard > 0.8 unless _states_different_value finds that they differ by more than wording (#1905). The higher scorer is kept in the earlier entry's position, and _with_labels_of carries over the dropped copy's change labels when the kept one has none. recall is called with include_session=True and include_invalidated=True; tuning, source_memory_limit, include_warden_status and update_access are forwarded only when set."
     },
     {
       "id": "I5",

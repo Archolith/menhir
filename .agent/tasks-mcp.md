@@ -182,7 +182,7 @@ Flag these patterns and investigate:
 
 4. **Structural entities in recall results** — should not appear in normal recall (they are filtered by scope). If you see file/symbol/directory nodes in recall output, the enrichment pipeline may be assigning wrong scope values.
 
-5. **Conflicting memories both returned** — both sides of an unresolved conflict will appear in recall (with a conflict_signal boost so they surface for review). Use `confirm_pending_conflicts` to resolve.
+5. **Conflicting memories both returned** — by default, memories in an unresolved conflict are hidden on plain questions about the present. Questions about the past, and questions that check whether something is still true, return them with `conflict` among their `warden_labels`, which is expected. Use `resolve_conflict` to decide between them.
 
 ### Reporting bad recall results
 

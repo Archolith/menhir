@@ -55,9 +55,9 @@ from menhir.domain.warden import (
 from menhir.services.oracle_executor import OracleExecutor
 from menhir.services.retrieval_oracles import default_oracles
 
-# ANY changes temporal evidence labeling, not the policy for unsafe/contradicted
-# current assertions. Keep the current guard here; TemporalOracle emits historical
-# support (rather than a currentness contradiction) for eligible past evidence.
+# ANY keeps the current guard for unsafe and superseded rows; TemporalOracle emits historical
+# support (rather than a currentness contradiction) for eligible past evidence. Only open
+# conflicts differ under ANY: run() sets checks_currentness, so they are labelled, not refused.
 _INTENT = {"current": QueryIntent.CURRENT, "historical": QueryIntent.HISTORICAL, "any": QueryIntent.CURRENT}
 
 
@@ -253,6 +253,7 @@ class AssertionPipeline:
                 pending_conflict=active_group and status == "pending_llm_review",
                 # Both aging writers clear the group ID but keep this state for the #652 warning.
                 unsettled_conflict=status == "auto-resolved",
+                checks_currentness=query.intent == "any",
             )
             verdict = _apply_temporal_verdict(ctx, self.chain.evaluate(ctx))
             verdict = _label_replaced_history(ctx, query.temporal, verdict)
