@@ -55,7 +55,7 @@ def _decay_delete_gate_match() -> str:
           AND NOT coalesce(n.rederive_pending, false)
           AND NOT coalesce(n.decay_exempt, false)
           AND coalesce(n.type, 'SEMANTIC') = $read_type
-          AND ($requires_target_date = false OR {target_date_passed_cypher("n", native=True)})
+          AND ($requires_target_date = false OR {target_date_passed_cypher("n", today="$today")})
           AND {recency} IS NOT NULL AND {recency} < $cutoff
           AND {recency} <= $read_recency
           AND coalesce(toInteger(n.edge_count), 0) < $max_edge_count

@@ -44,7 +44,7 @@ def _nomination_query() -> str:
            toString(n.created_at) AS created_at,
            ({memory_recency_cypher("n", native=False)} < datetime() - duration({{days: $idle_days}})
             AND coalesce(toInteger(n.edge_count), 0) < $max_edge_count) AS idle,
-           {target_date_passed_cypher("n", native=False)} AS target_date_passed
+           {target_date_passed_cypher("n")} AS target_date_passed
     ORDER BY {memory_recency_cypher("n", native=False)} ASC, n.uuid
     LIMIT $scan_cap
     """

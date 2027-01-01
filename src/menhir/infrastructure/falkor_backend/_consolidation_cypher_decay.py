@@ -121,7 +121,7 @@ def fetch_decay_candidates_falkor(
                coalesce(n.decay_exempt, false) AS decay_exempt,
                {canonical_tenant_cypher("n")} AS namespace,
                coalesce(toInteger(n.rehydration_count), 0) AS rehydration_count,
-               {target_date_passed_cypher("n", native=True)} AS target_date_passed,
+               {target_date_passed_cypher("n", today="$today")} AS target_date_passed,
                n.created_at AS created_at,
                fence_key AS fence_key,
                coalesce(f.erasure_epoch, 0) AS fence_epoch

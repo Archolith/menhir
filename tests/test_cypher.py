@@ -1127,6 +1127,8 @@ class TestExports:
             # decision whenever the module's public surface changes, which is exactly what adding
             # a shared Cypher fragment helper is.
             "non_derived_view_cypher",
+            "target_date_passed_cypher",
+            "target_day_cypher",
             "memory_timestamp_cypher",
             "memory_recency_cypher",
             # Erasure rebuild P4: the shared "no ErasureMarker for this episode" gate (G-q).

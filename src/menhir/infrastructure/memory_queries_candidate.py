@@ -249,7 +249,7 @@ class CandidateHydrationMixin(MemoryQueryBase):
                 if field.endswith(" AS view_provenance_live") else
                 f"{memory_retired_cypher('n', native=True)} AS memory_retired"
                 if field.endswith(" AS memory_retired") else
-                f"{target_date_passed_cypher('n', native=True)} AS target_date_passed"
+                f"{target_date_passed_cypher('n', today='$today')} AS target_date_passed"
                 if field.endswith(" AS target_date_passed") else field
                 for field in metadata_fields
             )

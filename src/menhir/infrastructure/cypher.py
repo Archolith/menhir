@@ -106,14 +106,13 @@ def target_day_cypher(variable: str = "n") -> str:
     )
 
 
-def target_date_passed_cypher(variable: str = "n", *, native: bool) -> str:
+def target_date_passed_cypher(variable: str = "n", *, today: str = "toString(date())") -> str:
     """Whether the target day is over, in UTC. False when there is none.
 
     A stored text that names no day is over only once the reminder is completed: an open one must
     not be deleted on a guess, and a closed one must not outlive every other closed reminder.
-    ``native`` (FalkorDB) reads today from the caller's ``$today`` parameter.
+    ``today`` is a Cypher expression for the current day as text; FalkorDB callers bind ``$today``.
     """
-    today = "$today" if native else "toString(date())"
     return (
         f"coalesce({target_day_cypher(variable)} < {today}, "
         f"{variable}.target_date IS NOT NULL AND coalesce({variable}.status, '') = 'completed')"
@@ -482,7 +481,7 @@ ENTITY_METADATA_FIELDS = (
     "coalesce(toInteger(n.rehydration_count), 0) AS rehydration_count",
     "n.conflict_group_id AS conflict_group_id",
     "n.conflict_status AS conflict_status",
-    f"{target_date_passed_cypher('n', native=False)} AS target_date_passed",
+    f"{target_date_passed_cypher('n')} AS target_date_passed",
     f"{effective_memory_namespace_cypher('n')} AS namespace",
     # View(kind) supersession: view_current is false only on superseded View versions; unset on
     # every normal memory. Recall uses it to keep stale Views from competing with current state.

@@ -805,7 +805,7 @@ def nominate_retire_candidates_falkor(
            toString(n.created_at) AS created_at,
            ({recency} IS NOT NULL AND {recency} < $idle_cutoff
             AND coalesce(toInteger(n.edge_count), 0) < $max_edge_count) AS idle,
-           {target_date_passed_cypher("n", native=True)} AS target_date_passed
+           {target_date_passed_cypher("n", today="$today")} AS target_date_passed
     ORDER BY {recency} ASC, n.uuid
     LIMIT $scan_cap
     """
