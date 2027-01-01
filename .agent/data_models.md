@@ -769,7 +769,8 @@ questions the intent lens reads as historical (`_query_wants_history`), for
 `PREVIOUS_VALUE`/`COMPARISON` query intents, and for questions about a named past period or a change
 over time (`asks_about_past_period`); for other queries it activates only when no `scalar_state` View
 exists (bounded support for unanchored slots). A counted slot is stated by its counted verdict, so
-its history stays off while counting is on. When `scalar_history_enabled` is false, stored
+its history stays off while counting is on. `build_context` prints each list once, in its authority
+block, and leaves out the ranked copy unless that block does not fit. When `scalar_history_enabled` is false, stored
 `scalar_history` Views are excluded during metadata filtering (generic exclusion).
 
 ### Edge: Relation

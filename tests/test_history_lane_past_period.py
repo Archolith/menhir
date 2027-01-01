@@ -6,9 +6,12 @@ only today's number. A current View exists in every test unless the test says ot
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from menhir.domain.retrieval_tuning import RetrievalTuningConfig
+from menhir.services.context_builder import ContextBuilderService
 from tests.test_scalar_history_recall import (
     _build_svc,
     _postcard_history_view,
@@ -121,3 +124,72 @@ async def test_a_counted_slot_still_gives_no_list(
     res = await _recall(stub_graphiti_client, stub_memory_graph_adapter, PAST[0],
                         state=_state_view(scalar_basis="counted"), counting_enabled=True)
     assert _history(res) == ([], [])
+
+
+# ---- context text ------------------------------------------------------------
+
+_HISTORY_HEADING = "[Scalar authority: ADVISORY] postcard_count history"
+
+
+async def _context(client, adapter, query, *, max_tokens=2000, **kwargs):
+    class Recall:
+        async def recall(self, text, **_):
+            return await _recall(client, adapter, text, **kwargs)
+
+    return await ContextBuilderService(recall_service=Recall()).build_context(
+        query, namespace="proj", max_tokens=max_tokens)
+
+
+@pytest.mark.parametrize("query", [PAST[0], "what was my postcard count before"])
+async def test_context_prints_the_list_once(stub_graphiti_client, stub_memory_graph_adapter, query):
+    history = _postcard_history_view()
+    history["entries"][0]["operation"] = "approximate"
+    history["operation_counts"] = {"approximate": 1, "delta": 1}
+    built = await _context(stub_graphiti_client, stub_memory_graph_adapter, query, history=history)
+    top, _, ranked = built.context.partition("[Memory 1]")
+    assert _HISTORY_HEADING in top
+    assert "user's postcard_count" in top
+    assert "about 17 (approximate)" in top and "+25 (delta)" in top
+    assert built.context.count("25 postcards since I started") == 1
+    assert "advisory history" not in ranked
+    assert "history-view-postcards" not in built.memory_ids
+    assert built.memory_count == built.context.count("[Memory ")
+
+
+async def _context_from(client, adapter, keep, *, max_tokens=2000):
+    """Context text for a real recall result whose ranked rows are cut down to those `keep` accepts."""
+    res = await _recall(client, adapter, PAST[0])
+    res = replace(res, results=[row for row in res.results if keep(row)])
+    assert any(verdict.kind == "history" for verdict in res.authority_layer or ())
+
+    class Recall:
+        async def recall(self, text, **_):
+            return res
+
+    return await ContextBuilderService(recall_service=Recall()).build_context(PAST[0], max_tokens=max_tokens)
+
+
+async def test_context_keeps_the_numbered_copy_when_the_top_block_does_not_fit(
+    stub_graphiti_client, stub_memory_graph_adapter,
+):
+    """The top block is longer than the row by its heading, so some limit fits only the row."""
+    seen = set()
+    for budget in range(100, 400, 5):
+        built = await _context_from(
+            stub_graphiti_client, stub_memory_graph_adapter,
+            lambda row: row.view_kind == "scalar_history", max_tokens=budget)
+        copies = built.context.count("25 postcards since I started")
+        assert copies <= 1
+        if copies:
+            on_top = _HISTORY_HEADING in built.context
+            seen.add("top" if on_top else "row")
+            assert ("history-view-postcards" in built.memory_ids) is not on_top
+    assert seen == {"top", "row"}
+
+
+async def test_context_without_a_ranked_copy_prints_the_entries(
+    stub_graphiti_client, stub_memory_graph_adapter,
+):
+    built = await _context_from(
+        stub_graphiti_client, stub_memory_graph_adapter, lambda row: row.view_kind != "scalar_history")
+    assert "HISTORY_ENTRY: 25 postcards since I started" in built.context
