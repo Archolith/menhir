@@ -123,8 +123,8 @@ def refuse_removed_members(removed: set[str], *, keep_uuid: str, remove_uuid: st
     for argument, uuid in (("keep_uuid", keep_uuid), ("remove_uuid", remove_uuid)):
         if uuid in removed:
             raise ValueError(
-                f"{argument} {uuid!r} was already removed by an earlier resolve. "
-                "Name a live member, or use keep_both to close the group."
+                f"{argument} {uuid!r} was already removed by an earlier resolve. Nothing was "
+                "changed. Name a live member, or use keep_both to close the group."
             )
 
 
