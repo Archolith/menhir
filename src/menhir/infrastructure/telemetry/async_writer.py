@@ -12,18 +12,56 @@ from __future__ import annotations
 import asyncio
 import atexit
 import logging
+import os
 import queue
+import sqlite3
 import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import Future
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
 
 from menhir.infrastructure.finish_in_thread import loop_caller_waits
 from menhir.infrastructure.telemetry.helpers import _utc_now_iso
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.telemetry.store import McpTelemetryStore
 
 logger = logging.getLogger(__name__)
 
 _QUEUE_MAX = 10_000
 _SHUTDOWN_DRAIN_TIMEOUT_S = 5.0
+_MAX_BATCH = 64
+
+
+@dataclass
+class _Completion:
+    store: McpTelemetryStore
+    fields: dict[str, Any]
+    committed: Future[None]
+
+    def __call__(self) -> None:
+        _commit([self])
+
+
+def _commit(batch: list[_Completion]) -> None:
+    try:
+        batch[0].store._record_batch([item.fields for item in batch])
+    except (sqlite3.IntegrityError, sqlite3.ProgrammingError, OverflowError) as error:
+        # The failed transaction rolled back. Isolate bad bindings or constraints.
+        if len(batch) == 1:
+            batch[0].committed.set_exception(error)
+        else:
+            mid = len(batch) // 2
+            _commit(batch[:mid])
+            _commit(batch[mid:])
+    except Exception as error:  # noqa: BLE001 - forward any error to all waiters without replay
+        for item in batch:
+            item.committed.set_exception(error)
+    else:
+        for item in batch:
+            item.committed.set_result(None)
 
 
 class TelemetryDrainTimeout(RuntimeError):
@@ -105,19 +143,58 @@ class TelemetryWriter:
             self._thread = thread
 
     def _run(self) -> None:
+        carry = None
         while True:
-            label, write = self._queue.get()
+            label, write = carry or self._queue.get()
+            carry = None
+            consumed = 1
             try:
-                write()
+                if isinstance(write, _Completion):
+                    batch = [write]
+                    # Coalesce an existing burst without delaying an isolated call.
+                    while consumed < _MAX_BATCH:
+                        try:
+                            following = self._queue.get_nowait()
+                        except queue.Empty:
+                            break
+                        item = following[1]
+                        if not isinstance(item, _Completion) or item.store is not write.store:
+                            # Preserve this barrier's FIFO position and unfinished-task count.
+                            carry = following
+                            break
+                        batch.append(item)
+                        consumed += 1
+                    _commit(batch)
+                    # Do not keep the last batch alive while waiting for new work.
+                    batch.clear()
+                    following = item = None
+                else:
+                    write()
             except Exception as exc:  # noqa: BLE001 - telemetry must never break anything
                 logger.warning(
                     "Off-loop telemetry write %s failed (%s): %s", label, type(exc).__name__, exc
                 )
             finally:
-                self._queue.task_done()
+                del write
+                for _ in range(consumed):
+                    self._queue.task_done()
 
 
 TELEMETRY_WRITER = TelemetryWriter()
+
+
+async def record_completion(store: McpTelemetryStore, **fields: Any) -> None:
+    """Wait for commit, retaining the existing contract for custom stores and overload."""
+    from menhir.infrastructure.telemetry.store import McpTelemetryStore
+
+    if type(store) is McpTelemetryStore and os.getenv("MENHIR_MCP_GROUP_COMMIT", "0").strip() == "1":
+        committed: Future[None] = Future()
+        # Cancellation detaches the waiter, never the durable work or its batch peers.
+        committed.set_running_or_notify_cancel()
+        if TELEMETRY_WRITER.submit("mcp_completion", _Completion(store, fields, committed)):
+            await asyncio.wrap_future(committed)
+            return
+    await asyncio.to_thread(store.record, **fields)
 
 
 class OffLoopObservabilityWritesMixin:
@@ -190,9 +267,10 @@ atexit.register(_drain_at_exit)
 
 
 __all__ = [
-    "OffLoopObservabilityWritesMixin",
     "TELEMETRY_WRITER",
+    "OffLoopObservabilityWritesMixin",
     "TelemetryDrainTimeout",
     "TelemetryWriter",
     "event_loop_caller_waits",
+    "record_completion",
 ]

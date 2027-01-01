@@ -515,6 +515,19 @@ text summary says where the history actually begins. Read the report only as far
 Failures (missing, locked, unreadable or not-yet-migrated database) print one line to stderr and
 exit 1, so `--json` output on stdout is always either the report or empty.
 
+### Group concurrent MCP telemetry writes
+
+If concurrent calls contend for SQLite, set `MENHIR_MCP_GROUP_COMMIT=1` in the
+server environment and restart. By default, each successful call uses a separate
+worker write. With grouping enabled, the writer combines up to 64 consecutive
+success records for the same store that are already waiting. Each caller waits
+for its transaction to finish. SQLite errors are logged and the tool result
+still returns. A locked database can affect the whole batch.
+
+Compare response times under your usual load. Calls may spend longer behind
+other queued writes, especially at low concurrency. Unset the variable and
+restart to restore individual writes. Both modes use the same table and retention.
+
 ## 6. Give agents the operating contract
 
 Use [`agent-usage.md`](agent-usage.md) as the explanation and copy
