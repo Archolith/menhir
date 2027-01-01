@@ -49,51 +49,51 @@ class TelemetryEventStoreMixin(
         are unaffected.
         """
 
+        self._insert_events([{
+            "started_at": started_at,
+            "completed_at": completed_at,
+            "duration_ms": duration_ms,
+            "operation": operation,
+            "kind": kind,
+            "success": 1 if success else 0,
+            "error": error,
+            "input_size": input_size,
+            "result_size": result_size,
+            "payload_preview": payload_preview,
+            "namespace": namespace,
+            "node_uuid": node_uuid,
+            "client_name": client_name,
+            "client_id": client_id,
+            "session_id": session_id,
+            "tier": tier,
+            "stage": stage,
+        }], wait_for_commit=False)
+
+    def _record_batch(self, events: list[dict[str, Any]]) -> None:
+        """Preserve the synchronous worker's durability for acknowledged calls."""
+        self._insert_events(events, wait_for_commit=True)
+
+    def _insert_events(self, events: list[dict[str, Any]], *, wait_for_commit: bool) -> None:
         self._ensure_ready()
         with self._connect() as conn:
-            conn.execute(
+            if wait_for_commit:
+                # Ordinary off-loop observations use NORMAL. These callers previously
+                # used a worker connection with FULL and still await its commit.
+                conn.execute("PRAGMA synchronous=FULL")
+            conn.executemany(
                 """
                 INSERT INTO mcp_events (
-                    started_at,
-                    completed_at,
-                    duration_ms,
-                    operation,
-                    kind,
-                    success,
-                    error,
-                    input_size,
-                    result_size,
-                    payload_preview,
-                    namespace,
-                    node_uuid,
-                    client_name,
-                    client_id,
-                    session_id,
-                    tier,
-                    stage
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    started_at, completed_at, duration_ms, operation, kind, success, error,
+                    input_size, result_size, payload_preview, namespace, node_uuid,
+                    client_name, client_id, session_id, tier, stage
+                ) VALUES (
+                    :started_at, :completed_at, :duration_ms, :operation, :kind, :success, :error,
+                    :input_size, :result_size, :payload_preview, :namespace, :node_uuid,
+                    :client_name, :client_id, :session_id, :tier, :stage
+                )
                 """,
-                (
-                    started_at,
-                    completed_at,
-                    duration_ms,
-                    operation,
-                    kind,
-                    1 if success else 0,
-                    error,
-                    input_size,
-                    result_size,
-                    payload_preview,
-                    namespace,
-                    node_uuid,
-                    client_name,
-                    client_id,
-                    session_id,
-                    tier,
-                    stage,
-                ),
+                events,
             )
-            conn.commit()
 
     def fetch_recent(self, limit: int = 50) -> list[dict[str, Any]]:
         """Fetch the most recent MCP events newest first, up to 500."""

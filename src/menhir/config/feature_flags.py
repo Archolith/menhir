@@ -182,6 +182,7 @@ _ENV_ONLY = (
         'Operator claim that all writers honor saga gates; empty is disabled.'),
     ('MENHIR_STATE_DIR', '', 'runtime', 'State path override; empty uses legacy workspace or ~/.menhir.'),
     ('MENHIR_MCP_TELEMETRY_DB', '', 'telemetry', 'Telemetry SQLite path override; empty uses the state directory.'),
+    ('MENHIR_MCP_GROUP_COMMIT', '0', 'telemetry', 'Group concurrent successful MCP event writes when set to 1.'),
     ('MENHIR_ALLOW_INSECURE_BACKEND_URL', '', 'auth',
         'Permit insecure non-loopback backend transport; empty is disabled.'),
     ('MENHIR_FRONTIER_TRACE', '', 'frontier', 'Optional retrieval diagnostics; empty is disabled.'),

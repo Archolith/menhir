@@ -27,6 +27,7 @@ than experiments and are not listed.
 
 | Feature | Flag / env | Status | Source plan |
 |---|---|---|---|
+| MCP success group commits | `MENHIR_MCP_GROUP_COMMIT=1` | Opt in per server after measuring local contention. | [#2022](https://github.com/Archolith/menhir/issues/2022) |
 | Project observation staging | `MENHIR_SNAPSHOT_RECEIVE_MODE=receive` | Operator only. Enables both the legacy archive tools and the separate metadata tools. Stages and validates observations without publication. | [Remote project ingest](plans/menhir-mcp-snapshot-ingest-2026-09-16.md) |
 | Shadow pass (observe-only oracle/warden trace) | `frontier_shadow` / `MENHIR_FRONTIER_SHADOW` | observe-only | oracle stack |
 | Graphiti replay capture | `graphiti_replay_capture` / `MENHIR_GRAPHITI_REPLAY_CAPTURE` | off since 2026-12-01; evaluation support, changes how extraction scans candidates | #469, #1117 |

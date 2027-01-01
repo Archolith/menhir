@@ -10,6 +10,7 @@ from typing import Any, Awaitable, Callable, TypeVar, cast
 
 from menhir.infrastructure.http_reply import reply_lost
 from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
+from menhir.infrastructure.telemetry.async_writer import record_completion
 from menhir.infrastructure.telemetry.helpers import _safe_preview_of, _size_of, _utc_now_iso
 from menhir.infrastructure.telemetry.store import McpTelemetryStore, telemetry_store
 from menhir.core.request_context import (
@@ -447,7 +448,7 @@ async def track_mcp_call(
     logger.info("MCP %s/%s completed in %dms", kind, operation, duration_ms)
     namespace, node_uuid = _resolved_lineage()
     try:
-        await asyncio.to_thread(store.record,
+        await record_completion(store,
             kind=kind,
             operation=operation,
             started_at=started_at,
