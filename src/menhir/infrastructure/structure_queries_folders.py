@@ -192,6 +192,11 @@ class FolderSaveMixin:
                 WHERE {owner}
                   AND {self._joined_symbol_owner(project_id)}
                   AND NOT sym.structure_path IN file.keep
+                WITH DISTINCT sym
+                OPTIONAL MATCH (dep:Entity)-[:PROOF_USES|STATEMENT_USES]->(sym)
+                WHERE ({" OR ".join(self._owner_arms("dep", project_id))})
+                SET dep.proof_state = 'pending', dep.proof_artifact = null, dep.proof_generation = null
+                WITH DISTINCT sym
                 DETACH DELETE sym
                 """,
                 {

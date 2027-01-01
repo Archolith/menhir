@@ -284,7 +284,8 @@ class _Plan:
                 f.rel_path, f.role, f.description, f.file_mtime, f.stack_root, f.test_runner,
                 f.rel_path in self.truncated,
                 sorted(
-                    [s.name, s.parent, s.kind, s.line_no, s.signature, s.docstring[:120], s.decorator]
+                    [s.name, s.parent, s.kind, s.line_no, s.signature, s.docstring[:120], s.decorator,
+                       *([s.proof_hash] if s.proof_hash else [])]
                     for s in self.symbols.get(f.rel_path, ())
                 ),
                 *(

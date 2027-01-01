@@ -1,0 +1,337 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "Neo4j 2026.11.0 community, throwaway container",
+      "embedded FalkorDB, private store per process",
+      "stub embedding and model server"
+    ],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "9e9b60bc14dfeb626377e3760800b67d415797bd",
+        "path": "src/menhir/domain/artifact_reconciliation_metadata.py"
+      },
+      {
+        "blob": "a3e5d310261058b1f9f3cfadbae49dce1d07f59d",
+        "path": "src/menhir/domain/artifact_reconciliation_plan_passes.py"
+      },
+      {
+        "blob": "5ba7ff41dc6cd2c0ca943f118b2799e1444346f0",
+        "path": "src/menhir/domain/artifact_shape.py"
+      },
+      {
+        "blob": "30ceeedf012f914c3ea206b6a222371da719319f",
+        "path": "src/menhir/domain/work_artifact.py"
+      },
+      {
+        "blob": "a0473fc0a39c6d0950e8e333f06d50797a15c61f",
+        "path": "src/menhir/infrastructure/base/work_artifact_base_declarations.py"
+      },
+      {
+        "blob": "f0b9d3139134cc1d0e4fa63908eac042bc4c2627",
+        "path": "src/menhir/infrastructure/base/work_artifact_base_questions.py"
+      },
+      {
+        "blob": "3799aafe5f062483adb3e92bbe337c8feef53c84",
+        "path": "src/menhir/infrastructure/base/work_artifact_base_register.py"
+      },
+      {
+        "blob": "04c9a91b49a0edefd89327d980720a47a5490db5",
+        "path": "src/menhir/infrastructure/base/work_artifact_base_relationships.py"
+      },
+      {
+        "blob": "f3c694afcfa4a37c2336318e2453b9d4dd13a081",
+        "path": "src/menhir/infrastructure/base/work_artifact_base_write.py"
+      },
+      {
+        "blob": "4a85dbd1b1e68b51a44a3ff8de6b839196a5584d",
+        "path": "src/menhir/infrastructure/work_artifact_repository.py"
+      },
+      {
+        "blob": "3bf10cafd936355eae17daded5a04c2af59dec15",
+        "path": "src/menhir/services/artifact_reconciliation_service.py"
+      },
+      {
+        "blob": "9a8a67395cedeb351e7346fd932e633b9ba7029b",
+        "path": "tests/test_artifact_reconciliation.py"
+      },
+      {
+        "blob": "f8b058f9a2d911ad02108e5cc7404ce70866c9a7",
+        "path": "tests/test_artifact_shape.py"
+      },
+      {
+        "blob": "c9cdfdd6eb7b1c703e72cecb9493c0ece765fcf0",
+        "path": "tests/test_artifact_tools.py"
+      },
+      {
+        "blob": "73fe0f9f62f02881387eff5126e2f25fb2cb16bf",
+        "path": "tests/test_cf122_status_header_widths.py"
+      },
+      {
+        "blob": "be1cf15be42f9876f8feddb1c2a52b77e66edb7b",
+        "path": "tests/test_cf48_domain_owns_artifact_predicates.py"
+      },
+      {
+        "blob": "2f293960bc50df0a1e6bb73e28427fd40469b131",
+        "path": "tests/test_cf76_default_namespace_single_source.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/domain/artifact_reconciliation_metadata.py",
+      "src/menhir/domain/artifact_reconciliation_model.py",
+      "src/menhir/domain/artifact_reconciliation_plan_passes.py",
+      "src/menhir/domain/artifact_reconciliation_routing.py",
+      "src/menhir/infrastructure/artifact_corpus_scanner.py",
+      "src/menhir/infrastructure/base/work_artifact_base_declarations.py",
+      "src/menhir/infrastructure/base/work_artifact_base_questions.py",
+      "src/menhir/infrastructure/base/work_artifact_base_reads.py",
+      "src/menhir/infrastructure/base/work_artifact_base_register.py",
+      "src/menhir/infrastructure/base/work_artifact_base_relationships.py",
+      "src/menhir/infrastructure/base/work_artifact_base_snapshots.py",
+      "src/menhir/infrastructure/base/work_artifact_base_sources.py",
+      "src/menhir/infrastructure/base/work_artifact_base_write.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_work.py",
+      "src/menhir/infrastructure/graph_repository_contracts.py",
+      "src/menhir/infrastructure/work_artifact_repository.py",
+      "src/menhir/services/artifact_reconciliation_service.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest (17 offline files of S4.3.1, S4.3.2 and S4.3.7 plus tests/test_work_artifact.py, tests/test_write_ownership_exact.py) [522 passed, 8 skipped]",
+        "result": "pass"
+      },
+      {
+        "command": "(Neo4j) pytest --run-online tests/test_work_artifact_online.py tests/test_work_artifact_relationships_live.py tests/test_l4_artifact_supersede.py tests/test_l4_artifact_loop_integration.py [31 passed]",
+        "result": "pass"
+      },
+      {
+        "command": "pytest -q tests/test_artifact_shape.py [15 passed, 1 skipped (drift test)]",
+        "result": "pass"
+      },
+      {
+        "command": "python p1.py [header mapping printed]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "f46cb864f647ecfd692845369ac8b3a87afc80f20e38b09d793781a8d6ff58b6"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "X02",
+      "finding_id": "3b90c18e-136b-4e4e-b626-00c7fd499227/F01",
+      "status": "open",
+      "summary": "link_subject / answer_question / _resolve_subject have no namespace fence (relationships.py:159-179, questions.py:72-107, declarations.py:273-313) (src/menhir/infrastructure/base/work_artifact_base_relationships.py:159-179; src/menhir/infrastructure/base/work_artifact_base_questions.py:72-107; src/menhir/infrastructure/base/work_artifact_base_declarations.py:273-313) [P3]; related #1295, #677, #941"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "3b90c18e-136b-4e4e-b626-00c7fd499227/F03",
+      "status": "open",
+      "summary": "scrubbing only on title/status fields, not locator/question text/raw_target (write.py:67-70,140-152) (src/menhir/infrastructure/base/work_artifact_base_write.py:67-70, 140-152; src/menhir/infrastructure/base/work_artifact_base_questions.py:47-57; src/menhir/infrastructure/base/work_artifact_base_declarations.py:125-136) [P3]; related #677"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "3b90c18e-136b-4e4e-b626-00c7fd499227/F04",
+      "status": "open",
+      "summary": "shape extraction ignores code fences (src/menhir/domain/artifact_shape.py:129-149) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "3b90c18e-136b-4e4e-b626-00c7fd499227/F05",
+      "status": "open",
+      "summary": "refusals collapse into one reason; lifecycle_revision bumped before WHERE (relationships.py:114-157) (src/menhir/infrastructure/base/work_artifact_base_relationships.py:114-157; src/menhir/infrastructure/base/work_artifact_base_relationships.py:57-95) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "3b90c18e-136b-4e4e-b626-00c7fd499227/F06",
+      "status": "open",
+      "summary": "attach_artifact_source hand-rolls medium check vs require_known_medium (register.py:143-144) (src/menhir/infrastructure/base/work_artifact_base_register.py:143-144; src/menhir/domain/work_artifact.py:213-217) [P3]"
+    },
+    {
+      "audit": "A01",
+      "finding_id": "3b90c18e-136b-4e4e-b626-00c7fd499227/F07",
+      "status": "open",
+      "summary": "add_open_questions CREATEs fresh uuid per call, no dedup (work_artifact_base_questions.py:33-70) (src/menhir/infrastructure/base/work_artifact_base_questions.py:33-70) [P3]; duplicate of #677"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "a3a761fa-9d58-4a45-ae44-8479ff05d29d/F08",
+      "status": "open",
+      "summary": "The typed value READY_FOR_REVIEW is not accepted in a Status header [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "a3a761fa-9d58-4a45-ae44-8479ff05d29d/F09",
+      "status": "open",
+      "summary": "An empty required field passes the shape check [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "a3a761fa-9d58-4a45-ae44-8479ff05d29d/F10",
+      "status": "open",
+      "summary": "The wrapup-contract drift test is always skipped in this checkout [P3]"
+    },
+    {
+      "audit": "A14",
+      "finding_id": "a3a761fa-9d58-4a45-ae44-8479ff05d29d/F11",
+      "status": "open",
+      "summary": "A Status header is read by its first word, so \"Complete rewrite needed\" becomes COMPLETE, and a Status line in a code block wins [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S4-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": "3b90c18e-136b-4e4e-b626-00c7fd499227",
+  "repository": "Archolith/menhir",
+  "review_uuid": "a3a761fa-9d58-4a45-ae44-8479ff05d29d",
+  "reviewed_at": "2026-12-31T18:24:06Z",
+  "reviewed_commit": "f8801301c5b2e7c9752e99e03753fdfc7c920175",
+  "reviewer": "claude-code",
+  "schema": 1,
+  "scope_notes": "Full review of the unit at this commit, with wiring traced from every entry point to Neo4j and FalkorDB. See the linked review.",
+  "supersedes_review_uuid": "3b90c18e-136b-4e4e-b626-00c7fd499227",
+  "unit": "S4.3.1",
+  "unknowns": [
+    "READY_FOR_REVIEW and empty-field P3s were not run on v0.3.22.",
+    "The planner passes and the reconcile service (S4.3.3, S4.3.4) were read only in the parts traced.",
+    "Whether the drift test runs in the maintainer workspace, where the sibling checkout may exist.",
+    "Watched file not fully read: watched persistence files are covered under S4.3.2"
+  ],
+  "unwired_code": [
+    {
+      "disposition": "undecided",
+      "evidence": "grep over src and scripts finds only the definition; the repository uses question_statuses_allowing.",
+      "reachability": "TEST_ONLY",
+      "reason": "Goes with the #677 decision on questions.",
+      "symbol": "src/menhir/domain/work_artifact.py#question_can_transition"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Its only caller is declare_from_frontmatter, which only tests and scripts/dev call.",
+      "reachability": "TEST_ONLY",
+      "reason": "#677",
+      "symbol": "src/menhir/domain/work_artifact.py#normalize_declarations"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Callers are record_shape and create_artifact(document=...); production registration passes document=None.",
+      "reachability": "TEST_ONLY",
+      "reason": "#677",
+      "symbol": "src/menhir/domain/artifact_shape.py#validate_shape"
+    }
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "can_transition, resolve_registration, supersession_cypher, relation_is_legal and status_from_header are live. The question machine, declarations and shape have no production producer (#677).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See the READY_FOR_REVIEW and empty-field P3s. Lifecycle rules are right: 325 transition, 161 supersession and 150 relation cells through the MCP tools match the domain on both engines.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Full transition and supersession matrices live on both engines: no forbidden state was reached and SUPERSEDED never appeared without its edge.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "25 rounds of two competing transitions and 25 of opposite supersessions plus a transition, per engine: exactly one winner and one edge each time.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "See the cursor P2.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "Same P2: a second identity for one document.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "Read both files in full: pure functions, no I/O, no caller identity. The one privacy rule here, namespace compatibility in the supersession predicate, was read; the pinned-client checks sit in S4.3.2.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "The same Cypher predicates and parameter map gave identical results on both engines.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "Every domain predicate was traced to its repository call site and exercised live.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Pure code: dictionary lookups, and regexes and loops that are linear in header or document length. No query, no fan-out.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "No test covers a typed status used as a header, or an empty required field.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "The wrapup contract is a copy of an external one, and the drift test that guards the copy never runs in this checkout. See finding.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "README.md:193 promises tracked open questions, reviews and informs; those have no writer from documents (#677).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "status_from_header reports a state the document does not claim for common headers. See finding.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "A refused transition names the legal next states; an unreadable header is stored with its reason and shown by get_artifact.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No text is read from or written to a store in this unit. The writers that use it were run under an open erase in S4.3.2 and S4.3.4.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "namespaces_are_compatible and its Cypher form agree on stored rows: shared source to tenant target refused, tenant source to shared target allowed, live on both.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No effective dates exist in either file; transitions depend on status only.",
+      "verdict": "pass"
+    }
+  ]
+}

@@ -1,0 +1,347 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "Neo4j 2026.11.0 community, throwaway container",
+      "embedded FalkorDB, private store per process",
+      "stub embedding and model server"
+    ],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "40aa80cdf344f3fce6052a27f86aec230839bdf6",
+        "path": "src/menhir/domain/__init__.py"
+      },
+      {
+        "blob": "1a2c763c611b9555cf5d176a6430968a5ba47e7b",
+        "path": "src/menhir/domain/belief.py"
+      },
+      {
+        "blob": "2871d92b4c5e9ffec2db2062507329b2e08626f0",
+        "path": "src/menhir/domain/self_reinforcement.py"
+      },
+      {
+        "blob": "c1320050f7c82fbba1025f1b72bf1ed233227a53",
+        "path": "src/menhir/domain/truth/__init__.py"
+      },
+      {
+        "blob": "ca05ca71e4b590c2cbd088dc793b39423c4a4a9d",
+        "path": "src/menhir/domain/truth/attestation.py"
+      },
+      {
+        "blob": "4074f7c4224bd2597a2f8fab30efcdfc1aa85d8b",
+        "path": "src/menhir/domain/truth/kinds.py"
+      },
+      {
+        "blob": "cc488c0f31993b574ef1caa769a7269445f16063",
+        "path": "src/menhir/domain/truth/labels.py"
+      },
+      {
+        "blob": "3ff139919542d16c642fac248d51ca41ba9f486e",
+        "path": "src/menhir/domain/utils.py"
+      },
+      {
+        "blob": "9cb22787529a54cfed51e0794edf18e7e13ab19b",
+        "path": "src/menhir/domain/warden.py"
+      },
+      {
+        "blob": "2928bd50c42d761be2db92d3be04f46b720f9e81",
+        "path": "src/menhir/infrastructure/structure_queries_core.py"
+      },
+      {
+        "blob": "c61a6a1af3151c27ca787d826bea5f529e3a9435",
+        "path": "src/menhir/services/recall_policies.py"
+      },
+      {
+        "blob": "eecdb849e807143884a4a4e51869fdb0756294e8",
+        "path": "src/menhir/services/recall_service.py"
+      },
+      {
+        "blob": "40374d2ad1a4b7fa16d7b02f5288464f25e24a2e",
+        "path": "src/menhir/services/retrieval_oracles.py"
+      },
+      {
+        "blob": "af0cc1b763ccad65ace223073de7a63715f5c9ce",
+        "path": "tests/domain/test_evidence_kind_registry.py"
+      },
+      {
+        "blob": "3208f1efaa4ec224ef3c1c27f3b792b452fc7264",
+        "path": "tests/domain/test_truth.py"
+      },
+      {
+        "blob": "c193d0c4620799ab8d0a82334457cf53e1bf721f",
+        "path": "tests/test_source_confidence_ssot.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/domain/__init__.py",
+      "src/menhir/domain/merge_delta.py",
+      "src/menhir/domain/recall.py",
+      "src/menhir/domain/retrieval_trace_models.py",
+      "src/menhir/domain/self_reinforcement.py",
+      "src/menhir/domain/truth/admission_gate.py",
+      "src/menhir/domain/warden.py",
+      "src/menhir/infrastructure/episode_lifecycle_evidence.py",
+      "src/menhir/infrastructure/memory_graph_adapter_episode_pending.py",
+      "src/menhir/infrastructure/project_scanner_name_uses.py",
+      "src/menhir/infrastructure/project_scanner_symbols.py",
+      "src/menhir/infrastructure/structure_publication.py",
+      "src/menhir/infrastructure/structure_queries_core.py",
+      "src/menhir/infrastructure/structure_queries_project.py",
+      "src/menhir/infrastructure/structure_queries_writes.py",
+      "src/menhir/infrastructure/temporal_repository.py",
+      "src/menhir/mcp/formatters.py",
+      "src/menhir/mcp/formatters_memory.py",
+      "src/menhir/mcp/resources.py",
+      "src/menhir/mcp/tools/conflict/list_conflicts.py",
+      "src/menhir/mcp/tools/ingest/list_candidates.py",
+      "src/menhir/mcp/tools/ops/get_episode_trace.py",
+      "src/menhir/mcp/tools/ops/review_inbox.py",
+      "src/menhir/services/assertion_pipeline.py",
+      "src/menhir/services/enrichment_steps_stamp.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/ingest_models.py",
+      "src/menhir/services/ingest_queue.py",
+      "src/menhir/services/ingest_service.py",
+      "src/menhir/services/ingest_worker.py",
+      "src/menhir/services/lifecycle_conflicts.py",
+      "src/menhir/services/lifecycle_consolidation.py",
+      "src/menhir/services/lifecycle_decay.py",
+      "src/menhir/services/lifecycle_models.py",
+      "src/menhir/services/lifecycle_service.py",
+      "src/menhir/services/recall_pipeline_run.py",
+      "src/menhir/services/recall_policies.py",
+      "src/menhir/services/recall_support.py",
+      "src/menhir/services/retrieval_oracles.py",
+      "src/menhir/services/value_change_labels.py",
+      "src/menhir/snapshot/snapshot_structure.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest, this unit's 3 registered files, in the 435-test offline run",
+        "result": "pass"
+      },
+      {
+        "command": "python mutate.py (scratch copy in wt) [25 mutations over S4.1.3, S4.1.4, S4.1.7; results in the A11 notes]",
+        "result": "pass"
+      },
+      {
+        "command": "pytest -q -p no:cacheprovider --basetemp=pt the three registered files, with the S4.1.4 and S4.1.7 files [195 passed in total]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "8fa3a331e2661a3317cf72a79ef8cf2bc4390dcaf4c0b085e9fb06eb7569f390"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A13",
+      "finding_id": "0f1e9497-808e-41b2-8047-755a9459363b/F01",
+      "status": "open",
+      "summary": "kinds.py:12-16 docstring names domain/belief_evidence.py and structure_queries.py consumers (src/menhir/domain/truth/kinds.py:12-16) [P3]"
+    },
+    {
+      "audit": "A01",
+      "finding_id": "0f1e9497-808e-41b2-8047-755a9459363b/F02",
+      "status": "open",
+      "summary": "TruthAttestation/ReviewState have no production consumer; docstring calls it the canonical envelope (src/menhir/domain/truth/attestation.py:3-6, 122-133, 188-210) [P3]; related #857"
+    },
+    {
+      "audit": "A01",
+      "finding_id": "0f1e9497-808e-41b2-8047-755a9459363b/F03",
+      "status": "open",
+      "summary": "DIVERSITY_FAMILY imported as _FRONTIER_DIVERSITY_FAMILY in recall_policies.py:24 and recall_service.py:17 but never used (src/menhir/services/recall_policies.py:24; src/menhir/services/recall_service.py:17; src/menhir/domain/truth/kinds.py:291-299) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "0f1e9497-808e-41b2-8047-755a9459363b/F08",
+      "status": "open",
+      "summary": "missing tests for I1 validation branches (tests/domain/test_evidence_kind_registry.py:125-156; tests/domain/test_truth.py:54-98) [P3]"
+    },
+    {
+      "audit": "A14",
+      "finding_id": "0f1e9497-808e-41b2-8047-755a9459363b/F09",
+      "status": "open",
+      "summary": "\"test\" is an anchor kind in kinds.py but excluded from the confidence ladder (utils.py:83-86) (src/menhir/domain/truth/kinds.py:200-206, 311-313; src/menhir/domain/utils.py:81-88 (watch)) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "bd00a92e-6c1d-4f24-9ecf-352e98aba53c/F10",
+      "status": "open",
+      "summary": "On FalkorDB every memory gets the same recall recency, because days_ago does not read ISO text [P2]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "bd00a92e-6c1d-4f24-9ecf-352e98aba53c/F11",
+      "status": "open",
+      "summary": "Any client can store a memory at the structural 0.9 tier by calling its source \"project-scan\" [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "bd00a92e-6c1d-4f24-9ecf-352e98aba53c/F12",
+      "status": "open",
+      "summary": "Unit invariants and the kinds.py consumer list describe older code [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S4-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": "0f1e9497-808e-41b2-8047-755a9459363b",
+  "repository": "Archolith/menhir",
+  "review_uuid": "bd00a92e-6c1d-4f24-9ecf-352e98aba53c",
+  "reviewed_at": "2026-12-31T18:23:56Z",
+  "reviewed_commit": "f8801301c5b2e7c9752e99e03753fdfc7c920175",
+  "reviewer": "claude-code",
+  "schema": 1,
+  "scope_notes": "Full review of the unit at this commit, with wiring traced from every entry point to Neo4j and FalkorDB. See the linked review.",
+  "supersedes_review_uuid": "0f1e9497-808e-41b2-8047-755a9459363b",
+  "unit": "S4.1.3",
+  "unknowns": [
+    "Neo4j on port 7690 stopped accepting commits at 17:53 after c1.py wrote 60,000 nodes in one transaction (512 MB heap). Runs before that are valid. Runs after it are FalkorDB only: c1.py cost part, c2.py, t6.py, t7.py, e1.py.",
+    "Watched file not fully read: src/menhir/services/recall_policies.py (searched, part read)",
+    "Watched file not fully read: src/menhir/services/recall_service.py (searched only)",
+    "Watched file not fully read: src/menhir/infrastructure/structure_queries_core.py"
+  ],
+  "unwired_code": [
+    {
+      "disposition": "undecided",
+      "evidence": "In src only the definition, attestation.py itself and package re-exports; tests/domain/test_truth.py uses it.",
+      "reachability": "TEST_ONLY",
+      "reason": "Already raised in #1292.",
+      "symbol": "src/menhir/domain/truth/attestation.py#TruthAttestation"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "In src only the definition, attestation.py itself and package re-exports; tests/domain/test_truth.py uses it.",
+      "reachability": "TEST_ONLY",
+      "reason": "Already raised in #1292.",
+      "symbol": "src/menhir/domain/truth/attestation.py#review_state_from_confidence"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "No caller in src or scripts; domain/projection.py defines an unrelated method of the same name; tests/domain/test_evidence_kind_registry.py uses it.",
+      "reachability": "TEST_ONLY",
+      "reason": "Extension point with no extension yet.",
+      "symbol": "src/menhir/domain/truth/kinds.py#EvidenceKindRegistry.with_definition"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "No caller in src; tests/domain/test_self_reinforcement.py uses it.",
+      "reachability": "TEST_ONLY",
+      "reason": "Watched file, not owned: for its own unit to decide.",
+      "symbol": "src/menhir/domain/self_reinforcement.py#is_synthetic_only"
+    }
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Known #1292: the attestation envelope is test-only.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "Registry, projections, confidence and review-state functions read in full; registered tests pass.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A03",
+      "notes": "Registry constructors and frozen projections read; registered tests pass; mutations of the anchor flag, gated labels and label values are caught.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No shared mutable state: frozen dataclasses, frozensets and MappingProxyType built at import. Read all five owned files.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No durable step anywhere in the unit; pure functions and constants.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "P3: any caller label \"project-scan\" stores the structural tier.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "No read or write of stored text; excerpt() shortens text its caller already fetched. Imports checked.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "P2: days_ago returns 30 for the ISO text FalkorDB stores.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "Labels set the stored confidence on both engines (user 1.0, agent_inference 0.5).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "20,000 registry lookups in 0.02 s; no function loops over graph data.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "4 of 4 utils and tier mutations are caught once the wider tests are included, but tests/test_utils.py pins \"string gives default\" and no test scores recall on a FalkorDB row (P2 below).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Known #1581 F03: recall_policies.py:23 still imports DIVERSITY_FAMILY and never uses it, so that projection has no reader.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "F01, and #1581 F01/F03 still stand in part.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Same P3 as A06: the evidence behind a 0.9 \"project-scan\" memory is only the caller's word.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "Same P2: an unreadable age silently becomes 30 days, nothing is logged.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "The unit copies no memory text; see A07.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No namespace input or graph access in the unit.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "A node dated 2030 gets the FUTURE label in real recall (e1.py, FalkorDB only); days_ago clamps future dates to 0.",
+      "verdict": "pass"
+    }
+  ]
+}

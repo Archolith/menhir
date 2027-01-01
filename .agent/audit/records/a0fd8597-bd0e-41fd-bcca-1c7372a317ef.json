@@ -1,0 +1,499 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "Neo4j 2026.11.0 community, throwaway container",
+      "embedded FalkorDB, private store per process",
+      "stub embedding and model server"
+    ],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "131f5a9e23d3228134ca9f2d81419dbcff5713bc",
+        "path": "src/menhir/domain/artifact_reconciliation.py"
+      },
+      {
+        "blob": "5ba7ff41dc6cd2c0ca943f118b2799e1444346f0",
+        "path": "src/menhir/domain/artifact_shape.py"
+      },
+      {
+        "blob": "2bba242b8fcfe83b410998e7a0d4a2ef28ec7e73",
+        "path": "src/menhir/domain/erased_write.py"
+      },
+      {
+        "blob": "c36158284ff91ac08e85b45d00a8e7a8d240a323",
+        "path": "src/menhir/domain/namespace.py"
+      },
+      {
+        "blob": "30ceeedf012f914c3ea206b6a222371da719319f",
+        "path": "src/menhir/domain/work_artifact.py"
+      },
+      {
+        "blob": "afe4b9de267a5cf173c0cb885c2d688393d7ccd0",
+        "path": "src/menhir/infrastructure/base/work_artifact_base.py"
+      },
+      {
+        "blob": "afd1b995334d210d3d4b8e3a503e1af30f9e79ce",
+        "path": "src/menhir/infrastructure/base/work_artifact_base_core.py"
+      },
+      {
+        "blob": "a0473fc0a39c6d0950e8e333f06d50797a15c61f",
+        "path": "src/menhir/infrastructure/base/work_artifact_base_declarations.py"
+      },
+      {
+        "blob": "f0b9d3139134cc1d0e4fa63908eac042bc4c2627",
+        "path": "src/menhir/infrastructure/base/work_artifact_base_questions.py"
+      },
+      {
+        "blob": "ddcb83a90707fbe26487f483c2f96f3d08190290",
+        "path": "src/menhir/infrastructure/base/work_artifact_base_reads.py"
+      },
+      {
+        "blob": "3799aafe5f062483adb3e92bbe337c8feef53c84",
+        "path": "src/menhir/infrastructure/base/work_artifact_base_register.py"
+      },
+      {
+        "blob": "04c9a91b49a0edefd89327d980720a47a5490db5",
+        "path": "src/menhir/infrastructure/base/work_artifact_base_relationships.py"
+      },
+      {
+        "blob": "f3c694afcfa4a37c2336318e2453b9d4dd13a081",
+        "path": "src/menhir/infrastructure/base/work_artifact_base_write.py"
+      },
+      {
+        "blob": "c04115770381af0a773abd6b5323e0b0f5fd6c22",
+        "path": "src/menhir/infrastructure/erase_refusal.py"
+      },
+      {
+        "blob": "2c3c569bb9430383e9acba5002a80d73fcc37aa8",
+        "path": "src/menhir/infrastructure/erasure_fence_attempts.py"
+      },
+      {
+        "blob": "23f84fb2ca1f22b88295b6e5c55f9b1ca27f18ba",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_work_artifacts.py"
+      },
+      {
+        "blob": "4a85dbd1b1e68b51a44a3ff8de6b839196a5584d",
+        "path": "src/menhir/infrastructure/work_artifact_repository.py"
+      },
+      {
+        "blob": "beea1a04601a5e889e55bcd395b84e0c43715a8a",
+        "path": "src/menhir/mcp/ownership.py"
+      },
+      {
+        "blob": "f042e871b8791dfd15e2ed0f5bd14524a4c78e9f",
+        "path": "src/menhir/mcp/telemetry/tracker.py"
+      },
+      {
+        "blob": "9ca5ff837eea5fc75d68a3e9978cce9221b41439",
+        "path": "src/menhir/mcp/tools/ops/get_artifact.py"
+      },
+      {
+        "blob": "b1960bab56d5f4385f4b3d578fd195bda170f058",
+        "path": "src/menhir/mcp/tools/ops/get_artifact_relationships.py"
+      },
+      {
+        "blob": "c8448e6c79d76bd28e7514d229188d86565d1020",
+        "path": "src/menhir/mcp/tools/ops/link_artifacts.py"
+      },
+      {
+        "blob": "bb76944d018ae1226b45e4937e0d7c005153eedd",
+        "path": "src/menhir/mcp/tools/ops/list_artifact_questions.py"
+      },
+      {
+        "blob": "8fc6908c54d6d1a9a69fb797334b29c1a9a471e3",
+        "path": "src/menhir/mcp/tools/ops/list_artifacts.py"
+      },
+      {
+        "blob": "c29af1db406c17144d383c572d7b3029e8f61f67",
+        "path": "src/menhir/mcp/tools/ops/supersede_artifact.py"
+      },
+      {
+        "blob": "95c63fef59fcc4fe45bd449729a79258a26569a1",
+        "path": "src/menhir/mcp/tools/ops/transition_artifact.py"
+      },
+      {
+        "blob": "8f280aae54b328174b44157b48869b6a3e7381ed",
+        "path": "tests/mcp/test_error_contract_ops.py"
+      },
+      {
+        "blob": "c9cdfdd6eb7b1c703e72cecb9493c0ece765fcf0",
+        "path": "tests/test_artifact_tools.py"
+      },
+      {
+        "blob": "18735ecfe28ceaace46beb3b4d32828dbe1725c2",
+        "path": "tests/test_cf150_normalize_namespace_single_source.py"
+      },
+      {
+        "blob": "5f61c8ad5d161e1320d908c64b97c851861a1e44",
+        "path": "tests/test_object_ownership_at_load.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/base/work_artifact_base_snapshots.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_work.py",
+      "src/menhir/infrastructure/work_artifact_repository.py",
+      "src/menhir/mcp/tools/ops/__init__.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest (17 offline files of S4.3.1, S4.3.2 and S4.3.7 plus tests/test_work_artifact.py, tests/test_write_ownership_exact.py) [522 passed, 8 skipped]",
+        "result": "pass"
+      },
+      {
+        "command": "(Neo4j) pytest --run-online tests/test_work_artifact_online.py tests/test_work_artifact_relationships_live.py tests/test_l4_artifact_supersede.py tests/test_l4_artifact_loop_integration.py [31 passed]",
+        "result": "pass"
+      },
+      {
+        "command": "(Neo4j) pytest --run-online tests/test_erased_work_artifact_writes.py tests/test_erased_artifact_writes.py tests/test_artifact_reconciliation_live.py [45 passed]",
+        "result": "pass"
+      },
+      {
+        "command": "(Neo4j) and BACK=falkor: python m1.py [exit 0]",
+        "result": "pass"
+      },
+      {
+        "command": "(Neo4j) and BACK=falkor: python m2.py [exit 0]",
+        "result": "pass"
+      },
+      {
+        "command": "(Neo4j) and BACK=falkor: python m3.py [exit 0]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "165ca1e5eb4a056b39ea61acbd4606fa1c5e9863e00e0259e4e3b6f551419c8f"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A04",
+      "finding_id": "f8186ef3-8da8-4606-98c4-b175bb73f778/F01",
+      "status": "open",
+      "summary": "relocate_source does not recompute current_locator_key (work_artifact_base_write.py:155-186) (src/menhir/infrastructure/base/work_artifact_base_write.py:155-186) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "f8186ef3-8da8-4606-98c4-b175bb73f778/F02",
+      "status": "open",
+      "summary": "record_shape returns report for a missing artifact (declarations.py:52-64) (src/menhir/infrastructure/base/work_artifact_base_declarations.py:52-64) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "f8186ef3-8da8-4606-98c4-b175bb73f778/F05",
+      "status": "open",
+      "summary": "question text unscrubbed; answer_question no namespace fence (questions.py:47-57,85-104) (src/menhir/infrastructure/base/work_artifact_base_questions.py:47-57, :85-104) [P3]; related #677"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "f8186ef3-8da8-4606-98c4-b175bb73f778/F07",
+      "status": "open",
+      "summary": "supersede refusal reasons collapse (relationships.py:148-157) (src/menhir/infrastructure/base/work_artifact_base_relationships.py:148-157) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "f8186ef3-8da8-4606-98c4-b175bb73f778/F08",
+      "status": "open",
+      "summary": "link_artifacts discards MERGE result and returns linked=True (relationships.py:87-96) (src/menhir/infrastructure/base/work_artifact_base_relationships.py:87-96) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "f8186ef3-8da8-4606-98c4-b175bb73f778/F09",
+      "status": "open",
+      "summary": "_stamp_declaration sets resolved_at for unresolved outcomes (declarations.py:355-373) (src/menhir/infrastructure/base/work_artifact_base_declarations.py:355-373) [P3]; related #677"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "f8186ef3-8da8-4606-98c4-b175bb73f778/F10",
+      "status": "open",
+      "summary": "whitespace-only namespace diverges between reads and mutations (src/menhir/infrastructure/base/work_artifact_base_reads.py:29-33, :79-83; src/menhir/infrastructure/base/work_artifact_base_questions.py:148-152; src/menhir/infrastructure/base/work_artifact_base_declarations.py:75-79;...) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "f8186ef3-8da8-4606-98c4-b175bb73f778/F12",
+      "status": "open",
+      "summary": "link/supersede backend calls carry no namespace (link_artifacts.py:80; supersede_artifact.py:72) (src/menhir/mcp/tools/ops/link_artifacts.py:80; src/menhir/mcp/tools/ops/supersede_artifact.py:72) [P3]; related #941"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "f8186ef3-8da8-4606-98c4-b175bb73f778/F13",
+      "status": "open",
+      "summary": "supersede tool discards backend reason (supersede_artifact.py:72-82) (src/menhir/mcp/tools/ops/supersede_artifact.py:72-82) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "f8186ef3-8da8-4606-98c4-b175bb73f778/F14",
+      "status": "open",
+      "summary": "no end-to-end tests for supersede refusal or relationships guard (tests/test_artifact_tools.py (whole file); tests/test_object_ownership_at_load.py:155-181, :245-276) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "f8186ef3-8da8-4606-98c4-b175bb73f778/F15",
+      "status": "open",
+      "summary": "relation 'SUPERSEDES' casing falls to generic message (link_artifacts.py:89) (src/menhir/mcp/tools/ops/link_artifacts.py:89) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "f8186ef3-8da8-4606-98c4-b175bb73f778/F16",
+      "status": "open",
+      "summary": "docstring omits namespace arg (get_artifact_relationships.py:11-22) (src/menhir/mcp/tools/ops/get_artifact_relationships.py:11-22) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "f8186ef3-8da8-4606-98c4-b175bb73f778/F17",
+      "status": "open",
+      "summary": "add_open_questions returns rows for a missing artifact and duplicates on re-call (questions.py:61-70) (src/menhir/infrastructure/base/work_artifact_base_questions.py:61-70) [P3]; duplicate of #677"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "a0fd8597-bd0e-41fd-bcca-1c7372a317ef/F18",
+      "status": "open",
+      "summary": "A client working in a namespace is told that an artifact has no relationships when it has some [P2]"
+    },
+    {
+      "audit": "A01",
+      "finding_id": "a0fd8597-bd0e-41fd-bcca-1c7372a317ef/F19",
+      "status": "open",
+      "summary": "get_artifact promises code locations that nothing in production stores [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "a0fd8597-bd0e-41fd-bcca-1c7372a317ef/F20",
+      "status": "open",
+      "summary": "get_artifact_relationships answers \"none were declared\" for a uuid that does not exist [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "a0fd8597-bd0e-41fd-bcca-1c7372a317ef/F21",
+      "status": "open",
+      "summary": "Deleting a namespace leaves a shared plan SUPERSEDED with no replacement [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "a0fd8597-bd0e-41fd-bcca-1c7372a317ef/F22",
+      "status": "open",
+      "summary": "Each registration scans every ArtifactSource [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "a0fd8597-bd0e-41fd-bcca-1c7372a317ef/F23",
+      "status": "open",
+      "summary": "get_artifact_relationships has no limit [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "a0fd8597-bd0e-41fd-bcca-1c7372a317ef/F24",
+      "status": "open",
+      "summary": "README says get_artifact returns Git-backed content [P3]"
+    },
+    {
+      "audit": "A14",
+      "finding_id": "a0fd8597-bd0e-41fd-bcca-1c7372a317ef/F25",
+      "status": "open",
+      "summary": "get_artifact shows a source that was marked missing as an ordinary embodiment [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "a0fd8597-bd0e-41fd-bcca-1c7372a317ef/F26",
+      "status": "open",
+      "summary": "A pinned transition of a shared artifact says \"not found\", though get_artifact shows it [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S4-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": "f8186ef3-8da8-4606-98c4-b175bb73f778",
+  "repository": "Archolith/menhir",
+  "review_uuid": "a0fd8597-bd0e-41fd-bcca-1c7372a317ef",
+  "reviewed_at": "2026-12-31T18:24:07Z",
+  "reviewed_commit": "f8801301c5b2e7c9752e99e03753fdfc7c920175",
+  "reviewer": "claude-code",
+  "schema": 1,
+  "scope_notes": "Full review of the unit at this commit, with wiring traced from every entry point to Neo4j and FalkorDB. See the linked review.",
+  "supersedes_review_uuid": "f8186ef3-8da8-4606-98c4-b175bb73f778",
+  "unit": "S4.3.2",
+  "unknowns": [
+    "No crash was injected between statements.",
+    "The FalkorDB constraint race on attach was read, not triggered.",
+    "v0.3.22 lacks the relationship P2 by reading its query; not run there.",
+    "Watched file not fully read: ends of src/menhir/mcp/tools/ops/supersede_artifact.py and transition_artifact.py",
+    "Watched file not fully read: src/menhir/infrastructure/erasure_fence_attempts.py"
+  ],
+  "unwired_code": [
+    {
+      "disposition": "undecided",
+      "evidence": "grep over src and scripts: only the definition and its protocol entry.",
+      "reachability": "UNWIRED",
+      "reason": "#677 decides whether shape is kept.",
+      "symbol": "src/menhir/infrastructure/base/work_artifact_base_declarations.py#DeclarationMixin.nonconforming_artifacts"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Only tests and scripts/dev/_smoke_artifact_declarations.py call it.",
+      "reachability": "TEST_ONLY",
+      "reason": "#677",
+      "symbol": "src/menhir/infrastructure/base/work_artifact_base_declarations.py#DeclarationMixin.declare_from_frontmatter"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Only scripts/migrate_work_artifacts.py and tests call it; no src caller.",
+      "reachability": "UNWIRED",
+      "reason": "#677",
+      "symbol": "src/menhir/infrastructure/base/work_artifact_base_declarations.py#DeclarationMixin.record_shape"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Only the dev smoke script and tests; namespace delete uses its own query.",
+      "reachability": "TEST_ONLY",
+      "reason": "#677",
+      "symbol": "src/menhir/infrastructure/base/work_artifact_base_declarations.py#DeclarationMixin.delete_artifact"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "No src caller.",
+      "reachability": "TEST_ONLY",
+      "reason": "#677",
+      "symbol": "src/menhir/infrastructure/base/work_artifact_base_questions.py#QuestionMixin.add_open_questions"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "No src caller.",
+      "reachability": "TEST_ONLY",
+      "reason": "#677",
+      "symbol": "src/menhir/infrastructure/base/work_artifact_base_questions.py#QuestionMixin.answer_question"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "No src caller.",
+      "reachability": "TEST_ONLY",
+      "reason": "#677",
+      "symbol": "src/menhir/infrastructure/base/work_artifact_base_questions.py#QuestionMixin.defer_question"
+    },
+    {
+      "disposition": "remove",
+      "evidence": "Only the definition and its protocol entry; relocation uses SourceMixin.relocate_artifact_source.",
+      "reachability": "UNWIRED",
+      "reason": "Replaced; it also leaves the locator key stale (S4.3.2 F01).",
+      "symbol": "src/menhir/infrastructure/base/work_artifact_base_write.py#WriteMixin.relocate_source"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "grep for self._dialect finds no use in the work-artifact modules; added after release/0.4.0.",
+      "reachability": "UNWIRED",
+      "reason": "May be meant for a coming change.",
+      "symbol": "src/menhir/infrastructure/base/work_artifact_base_register.py#RegisterMixin._dialect"
+    }
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "All seven tools are live. Question, declaration, shape and location writers have no production caller (#677).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See the relationship P2 and the unknown-uuid P3.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Transition, supersession and link matrices live on both engines.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "Competing transitions and supersessions: one winner per round on both engines.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "Create and register run in one admission (one command on FalkorDB). Repeating a registration is refused as already claimed. A crash in the middle was not injected.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See the namespace-delete P3.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "Reads and writes of another namespace refused through MCP and the internal route on both engines. Known open: #1665, #1295.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "111 result lines from the two engines matched after masking ids and times; the only difference was the order inside one sorted test print. Remote client returned the same shapes.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "Each tool traced through tier, profile, client, runtime and adapter to a stored change.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See the registration-scan P3.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "tests/test_artifact_tools.py checks only that the namespace is forwarded; no test reads a shared link as a scoped caller, so the P2 passed review.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Known open item (#1581, S4.3.1 F06): the medium check is duplicated. relocate_source is a second relocation writer with no production caller found by grep.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See the README P3.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "get_artifact shows a source recorded as missing the same way as a present one. See finding.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "Supersede refusals give one generic reason (known, S4.3.2 F07 and F13).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "Not a new finding: already reported as P2 in result2.json. Confirmed on both engines (m2.py): list_artifacts, get_artifact and relocate still serve a tenant artifact during its unfinished erase, while build_context and recall show nothing.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See the relationship P2: scoped too tightly.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "updated_at only orders the list; no value is treated as current by date.",
+      "verdict": "pass"
+    }
+  ]
+}

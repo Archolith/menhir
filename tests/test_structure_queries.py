@@ -659,6 +659,10 @@ class TestStructureGraphWriter:
                 continue  # completion marker updates the project merged above
             if "'removed_file'" in query:
                 continue  # retire and collect only change rows an earlier scan merged (#910)
+            if "SET dep.proof_state" in query:
+                # Retirement invalidates existing callers and cannot create any entity.
+                assert "DETACH DELETE sym" in query and "CREATE" not in query
+                continue
             if "Entity" in query and ("SET" in query or "CREATE" in query):
                 assert "MERGE" in query, f"Expected MERGE in: {query[:80]}"
 

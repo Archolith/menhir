@@ -416,6 +416,7 @@ NO_TEXT_RECORD_TYPES: dict[str, str] = {
     "ViewRoot": "Code structure: project id, snapshot view key, snapshot id, state, lease and timestamps.",
     "ANCHORED_TO": "Written with enums, a weight, and a fact that is a fixed phrase plus the linked file's path.",
     "CALLS": "Code structure: evidence and mechanism of a call between two code symbols.",
+    "PROOF_USES": "Local proof dependency between symbols with an optional boolean in_statement flag.",
     "CONTAINS_REPO": "Repository metadata: the relative path of a nested repository.",
     "ProjectIdentity": "Repository metadata: project id, root paths, host and bound repository.",
     "Repository": "Repository metadata: repository key and the operator identity that hosts it.",

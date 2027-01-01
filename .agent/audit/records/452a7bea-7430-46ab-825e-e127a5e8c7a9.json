@@ -1,0 +1,272 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "Neo4j 2026.11.0 community, throwaway container",
+      "embedded FalkorDB, private store per process",
+      "stub embedding and model server"
+    ],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "3a507ce25f8b52b7cc82a22c6e23a96346e3a460",
+        "path": "src/menhir/core/backend_protocol_ops.py"
+      },
+      {
+        "blob": "edbfd50cb42b8b96d56d3e54f0c7391363e0ce25",
+        "path": "src/menhir/core/backend_runtime_data_ops_records.py"
+      },
+      {
+        "blob": "18a65cc56775fbfdf6eb56ec19b9fb31887bf9a9",
+        "path": "src/menhir/core/tenancy.py"
+      },
+      {
+        "blob": "f5622ad2d4ef764f76bc70848f74fb209b27ccb3",
+        "path": "src/menhir/infrastructure/falkor_backend/reads_provenance.py"
+      },
+      {
+        "blob": "c0831ebc3bf9ebb3c296ac931da1fe945bc26a76",
+        "path": "src/menhir/infrastructure/graph_repository_contracts.py"
+      },
+      {
+        "blob": "6becc99664fcb14becc146f0304471a8e1284fd2",
+        "path": "src/menhir/infrastructure/memory_queries_provenance.py"
+      },
+      {
+        "blob": "c546e5227dbcd3cbcc9fb37b05dc30bfc44d35f7",
+        "path": "src/menhir/infrastructure/withheld_memory.py"
+      },
+      {
+        "blob": "beea1a04601a5e889e55bcd395b84e0c43715a8a",
+        "path": "src/menhir/mcp/ownership.py"
+      },
+      {
+        "blob": "daccc6c88cb3b1ad8737f6ba75920bb7ee97a235",
+        "path": "src/menhir/mcp/tools/ops/get_provenance.py"
+      },
+      {
+        "blob": "ffd5e89d464c8e780cb170ff119fe7043dcd9f40",
+        "path": "src/menhir/mcp/withheld.py"
+      },
+      {
+        "blob": "8f280aae54b328174b44157b48869b6a3e7381ed",
+        "path": "tests/mcp/test_error_contract_ops.py"
+      },
+      {
+        "blob": "2ddbf31c6d39660328f9a2a4fab052da1ab46cfa",
+        "path": "tests/test_issue_92_receipt_to_enriched.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/mcp/tools/ops/__init__.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest (offline) on the 13 listed test files of the four units plus tests/test_preference_scopes.py [290 passed, 8 skipped]",
+        "result": "pass"
+      },
+      {
+        "command": "(Neo4j) pytest --run-online test_candidate_review_431, test_candidate_namespace_scope, test_issue_926_candidate_merge_key, infrastructure/test_candidate_recall_backend_parity, test_result_provenance_online, test_withheld_receipts_online [179 passed, 16 errors; the errors came from the shared /tmp/menhir-pytest scratch folder, at least in test_withheld_receipts_online.py]",
+        "result": "fail"
+      },
+      {
+        "command": "(Neo4j) pytest --run-online --basetemp=pt tests/test_withheld_receipts_online.py [106 passed]",
+        "result": "pass"
+      },
+      {
+        "command": "pytest offline: test_withheld_receipts, test_issue_92, test_error_contract_ops, test_object_ownership_at_load, test_u12, test_artifact_tools [122 passed, 3 skipped, scratch copy]",
+        "result": "pass"
+      },
+      {
+        "command": "(Neo4j) pytest --run-online test_withheld_receipts_online, test_issue_92, test_graph_erasure_parity [139 passed, scratch copy]",
+        "result": "pass"
+      },
+      {
+        "command": "mut.py: 9 mutations offline, 4 of them also online [3 not caught]",
+        "result": "pass"
+      },
+      {
+        "command": "r1.py on neo4j and falkor",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "00b84ba51d2d4edad5343ab3f12c5480a952028a612ae4b174eded80d0eb81fd"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A10",
+      "finding_id": "f002d582-1223-4466-be87-bcd38dd95d6f/F02",
+      "status": "open",
+      "summary": "unbounded episode/evidence collect, no LIMIT (src/menhir/infrastructure/falkor_backend/reads_provenance.py:255-275; src/menhir/mcp/tools/ops/get_provenance.py:80-102) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "f002d582-1223-4466-be87-bcd38dd95d6f/F04",
+      "status": "open",
+      "summary": "episode uuid yields outside_namespace for foreign vs not_found for own (src/menhir/mcp/tools/ops/get_provenance.py:55-56,67-78; src/menhir/infrastructure/falkor_backend/reads_provenance.py:20,253) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "f002d582-1223-4466-be87-bcd38dd95d6f/F05",
+      "status": "open",
+      "summary": "missing tests (cross-namespace episode, clipping, duplicates) (tests/mcp/test_error_contract_ops.py:385-392; tests/test_issue_92_receipt_to_enriched.py:44-82,88-132; tests/test_object_ownership_at_load.py:131-180) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "f002d582-1223-4466-be87-bcd38dd95d6f/F06",
+      "status": "open",
+      "summary": "content_chars coercion undocumented (0 -> \"\u2026\", \"500.0\" -> 500 fallback) (src/menhir/mcp/tools/ops/get_provenance.py:53-54,80-88) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "452a7bea-7430-46ab-825e-e127a5e8c7a9/F07",
+      "status": "open",
+      "summary": "get_provenance does not strip node_uuid or accept the uuid@revision handle that list_candidates prints [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "452a7bea-7430-46ab-825e-e127a5e8c7a9/F08",
+      "status": "open",
+      "summary": "get_provenance can name a different source than the said-by label [P3]"
+    },
+    {
+      "audit": "A14",
+      "finding_id": "452a7bea-7430-46ab-825e-e127a5e8c7a9/F09",
+      "status": "open",
+      "summary": "get_provenance lists a retired episode like any other source, and gives only its ingest time [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S4-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": "f002d582-1223-4466-be87-bcd38dd95d6f",
+  "repository": "Archolith/menhir",
+  "review_uuid": "452a7bea-7430-46ab-825e-e127a5e8c7a9",
+  "reviewed_at": "2026-12-31T18:23:59Z",
+  "reviewed_commit": "f8801301c5b2e7c9752e99e03753fdfc7c920175",
+  "reviewer": "claude-code",
+  "schema": 1,
+  "scope_notes": "Full review of the unit at this commit, with wiring traced from every entry point to Neo4j and FalkorDB. See the linked review.",
+  "supersedes_review_uuid": "f002d582-1223-4466-be87-bcd38dd95d6f",
+  "unit": "S4.1.5",
+  "unknowns": [
+    "#1164 (turn-anchored FACT Views) not re-tested",
+    "#1513 looks fixed at this commit (namespace goes into both receipt queries, pinned by test_fetch_node_receipts_namespace_scope_on_both_engines) but is still open. Evidence and anchor rows are still not scoped.",
+    "Watched file not fully read: partly read: infrastructure/memory_queries_provenance.py, infrastructure/falkor_backend/reads_provenance.py (receipt method), core/backend_runtime_data_ops_records.py",
+    "Watched file not fully read: not read: core/backend_protocol_ops.py, infrastructure/graph_repository_contracts.py"
+  ],
+  "unwired_code": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "run on both engines",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "F01",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "I1 to I4 held live on both engines (r1.py, L1/t7_prov.py): readonly read, foreign node refused, absent node not_found, content clipped to the cap, reply keys as listed. I2 is out of date in a good way: the namespace is now passed to both receipt reads.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "Read only. Live on both engines: an erase that starts between the two reads returns no episode text; a node that moves to another silo after the ownership check reads as not_found, because the read itself is scoped; 6 parallel reads gave one answer. In the first case that one reply has the name and 0 episodes and no withheld key; the next call has it.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No durable step. A failure of the second read gives an internal error, not a reply with zero episodes (r1.py step 6, both engines).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "Known #1164 (contributors anchored on TurnEvidence are left out; the query still matches only :Episodic, read) and the first-pass P3 on the source name. Also seen: on Neo4j two parallel MENTIONS edges list the episode twice (Falkor once), and two receipts for one episode list it twice on both; both need seeded rows, no normal writer was found that makes them.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "foreign silo refused; withheld under an unfinished erase",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "same content on both engines; timestamps differ in precision",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "content_chars and namespace both change the result",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "episodes and evidence still unbounded (S4.1.5 F02, open in #1581)",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "Known, open in #1581 (S4.1.5 F05), narrower now. Mutations in a scratch copy: caught are namespace not passed, episode_id dropped, withheld keys dropped, and online the episode and node tenant checks and the episode erase gate (test_graph_erasure_parity.py, test_withheld_receipts_online.py). Not caught by the test files that name the tool or its reader: no clipping at all, cap raised to 50,000, and the tenant check on the receipt join removed.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Both backends share one reader (withheld_memory.fetch_receipts_row), the ownership rule is core.tenancy and the withheld texts are in mcp/withheld.py. No second copy found.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "tool text matches",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "Checked live: foreign node outside_namespace, unknown node not_found, covered node withheld with a reason and message, failure internal. Episodes hidden one by one by an erase are dropped without a word, which the tool text covers with \"Sources may be missing\".",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "withheld on both engines with a real unfinished erase",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "a pinned caller does not get the foreign episode of its own node, both engines",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "The tool names nothing as current. Episodes dated 2099 and 2019 are listed with their ingest time and change no other value (r1.py step 4). F01 covers the missing event date.",
+      "verdict": "pass"
+    }
+  ]
+}

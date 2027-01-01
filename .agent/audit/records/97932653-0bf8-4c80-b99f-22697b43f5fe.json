@@ -1,0 +1,372 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "Neo4j 2026.11.0 community, throwaway container",
+      "embedded FalkorDB, private store per process",
+      "stub embedding and model server"
+    ],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "ddbbf71b1598107a3e175a02ab0c0a4f64cfa50b",
+        "path": ".agent/endpoints.md"
+      },
+      {
+        "blob": "b0ce3e02cb7c98277914bd2fab883d7b0b3dfec9",
+        "path": "src/menhir/core/backend_client_ops_conflicts.py"
+      },
+      {
+        "blob": "9d6c40f933ae528701a9b15411a35f8568f47dc4",
+        "path": "src/menhir/core/backend_protocol_structure.py"
+      },
+      {
+        "blob": "02233d7864a4064815052f995f01307fdbb087b2",
+        "path": "src/menhir/core/backend_runtime_admin_ops.py"
+      },
+      {
+        "blob": "d018a052b410511503af2cb9d011a2fff3904ce1",
+        "path": "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py"
+      },
+      {
+        "blob": "51749b3970f88cd23b30802cc86cc35b8587d42a",
+        "path": "src/menhir/infrastructure/correlation_queries.py"
+      },
+      {
+        "blob": "2d7e28a4a839201bee1f464cdc2cb0ab2f9188bb",
+        "path": "src/menhir/infrastructure/falkor_backend/exports_reads.py"
+      },
+      {
+        "blob": "61e0ce6d637425733a26d82267171c349d21f4cb",
+        "path": "src/menhir/infrastructure/graphiti_candidate_capture.py"
+      },
+      {
+        "blob": "7df365ae4c5ab583d9652396292b35feb24e1ebb",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_conflicts.py"
+      },
+      {
+        "blob": "7b1813aa84e9a879983f3b8bca92a1bfd4bf18e8",
+        "path": "src/menhir/infrastructure/neo4j_backend/timeline_replay.py"
+      },
+      {
+        "blob": "86fbfb9491443186d56ad2509854baf66d9f1056",
+        "path": "src/menhir/infrastructure/observability.py"
+      },
+      {
+        "blob": "e32a622640f579a70fdc00d1b036cb7c8e09094c",
+        "path": "src/menhir/infrastructure/telemetry/store.py"
+      },
+      {
+        "blob": "8bc6f0e31039b71d6386d5a8d6a9116de222021e",
+        "path": "src/menhir/mcp/tools/conflict/requeue_for_review.py"
+      },
+      {
+        "blob": "1527f83dbd575b32a456c763c9372da390bfbaa2",
+        "path": "src/menhir/mcp/tools/conflict/run_llm_review.py"
+      },
+      {
+        "blob": "bd194e1da93edc5d202cc8563a5fd1ff1450bc07",
+        "path": "src/menhir/mcp/tools/conflict/scan_conflicts.py"
+      },
+      {
+        "blob": "b187465425eee068344df5477d047a3b04aa1738",
+        "path": "src/menhir/services/correlation_service.py"
+      },
+      {
+        "blob": "3f3919b220f29811df83bef1deb7b6fdf592e250",
+        "path": "src/menhir/services/correlation_service_checks.py"
+      },
+      {
+        "blob": "5584f196a8ee7fc50c947d75f4bade47f2464f42",
+        "path": "src/menhir/services/correlation_service_signals.py"
+      },
+      {
+        "blob": "d6f33b8a1539f7d3b9193d23997cd34f7db83e88",
+        "path": "src/menhir/services/correlation_service_types.py"
+      },
+      {
+        "blob": "66aa99f804f249e5f79020ebe99876a8bca3ce21",
+        "path": "src/menhir/services/lifecycle_conflicts.py"
+      },
+      {
+        "blob": "7e8ad2b1b712d40a7288aead1c3e9506f98f17f0",
+        "path": "src/menhir/services/lifecycle_consolidation.py"
+      },
+      {
+        "blob": "a36b22cff7255a7aec040e9cd5ca396ecf79bef5",
+        "path": "src/menhir/services/maintenance_scheduler_jobs.py"
+      },
+      {
+        "blob": "92ec62e25644d5ee4bdd16edf4a46dfc03a79d53",
+        "path": "src/menhir/services/merge_coordinator.py"
+      },
+      {
+        "blob": "2b3dd6da0f3bfcffb5ea0c1105c2d11860451e25",
+        "path": "src/menhir/services/scheduler_tasks_conflicts.py"
+      },
+      {
+        "blob": "82455f05f2c9a17e94d5ea075bbbe47a6a87fc57",
+        "path": "tests/test_cf120_stale_conflict_starvation.py"
+      },
+      {
+        "blob": "979bb9cde8166e7c1ba9cfe32f0fbf6991aa9c67",
+        "path": "tests/test_conflict_namespace_scope.py"
+      },
+      {
+        "blob": "6d5d4d20811379c2e00f87e3d2aa347c47e7f87a",
+        "path": "tests/test_conflict_tools.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/core/backend_runtime_admin_ops.py",
+      "src/menhir/mcp/tools/conflict/__init__.py",
+      "src/menhir/services/enrichment_steps_stamp.py",
+      "src/menhir/services/lifecycle_decay.py",
+      "src/menhir/services/lifecycle_models.py",
+      "src/menhir/services/lifecycle_service.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "(Neo4j) python -m pytest --run-online tests/test_conflict_resolve_tx_online.py tests/test_conflict_several_namespaces_online.py tests/test_conflict_lifecycle_654_655.py tests/test_conflict_namespace_scope.py tests/test_cf120b_conflict_created_at_live.py [102 passed, 1 skipped, 4 setup errors (FileNotFoundError in the pytest_asyncio fixture, all in test_conflict_lifecycle_654_655.py); not reproduced on rerun, cause not established]",
+        "result": "fail"
+      },
+      {
+        "command": "(Neo4j) python -m pytest --run-online tests/test_conflict_lifecycle_654_655.py [rerun of the file that errored: 20 passed]",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest tests/test_conflict_tools.py tests/test_conflict_namespace_scope.py tests/test_cf120_stale_conflict_starvation.py tests/test_conflict_resolve_tx.py tests/test_conflict_history.py tests/test_conflict_operator_warning.py tests/test_regression_conflicts.py tests/test_conflict_detection_signal.py tests/test_backend_estimate_bridges.py tests/test_memory_graph_adapter_methods.py [307 passed, 17 skipped]",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest --run-online tests/infrastructure/test_falkor_pipeline.py -k conflict [11 passed]",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest --run-online tests/infrastructure/test_falkor_tier3.py [11 passed]",
+        "result": "pass"
+      },
+      {
+        "command": "BACK=falkor and (Neo4j) t1.py t3.py t4.py t5.py t6.py t8.py t9.py (via run.sh) [All printed the results quoted here on both engines. The first run of t4 (Neo4j) and t5 (both) stopped early because of errors in my scripts; the missing parts were run in t5 and t6.]",
+        "result": "pass"
+      },
+      {
+        "command": "python mutate.py (scratch copy in mut) [Baseline: 83 related test files, 1605 passed, 509 skipped; online set 189 passed, 1 skipped. 22 mutations, results in the A11 notes.]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "0096ac0e93dfdbcc44e451baad78110c9885046d33a105c66981d8fc78ec016b"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A10",
+      "finding_id": "b93d8924-668e-4a94-ab13-1cacc0042628/F01",
+      "status": "open",
+      "summary": "`limit` does not cap LLM calls (lifecycle_conflicts.py:116-117,143,152,199-214) (src/menhir/services/lifecycle_conflicts.py:116-117,143,152,199-214) [P2]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "b93d8924-668e-4a94-ab13-1cacc0042628/F03",
+      "status": "open",
+      "summary": "verbose snippets and member names logged/returned to operator tool (src/menhir/services/lifecycle_conflicts.py:245-257; src/menhir/mcp/tools/conflict/run_llm_review.py:50-52) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "b93d8924-668e-4a94-ab13-1cacc0042628/F06",
+      "status": "open",
+      "summary": "auto_resolve_stale_conflicts has no namespace parameter (src/menhir/services/lifecycle_conflicts.py:317-343,376; src/menhir/infrastructure/consolidation_queries_conflict_status.py:327-360 (partial read)) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "97932653-0bf8-4c80-b99f-22697b43f5fe/F07",
+      "status": "open",
+      "summary": "scan_for_conflicts reports a finished clean scan when every similarity search failed [P2]"
+    },
+    {
+      "audit": "A14",
+      "finding_id": "97932653-0bf8-4c80-b99f-22697b43f5fe/F08",
+      "status": "open",
+      "summary": "Conflict review judges reminders without their text, because a blank summary hides the content [P2]"
+    },
+    {
+      "audit": "X01",
+      "finding_id": "97932653-0bf8-4c80-b99f-22697b43f5fe/F09",
+      "status": "open",
+      "summary": "scan_for_conflicts sends text covered by an active erase to the embedding provider and the LLM judge [P2]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "97932653-0bf8-4c80-b99f-22697b43f5fe/F10",
+      "status": "open",
+      "summary": "Pairs the LLM never answers hold the oldest review slots, so newer pairs are not reviewed [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "97932653-0bf8-4c80-b99f-22697b43f5fe/F11",
+      "status": "open",
+      "summary": "A hidden best match ends the scan of a memory, so a real conflict behind it is never found [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "97932653-0bf8-4c80-b99f-22697b43f5fe/F12",
+      "status": "open",
+      "summary": "One failing pair aborts the whole scan page and returns no cursor [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "97932653-0bf8-4c80-b99f-22697b43f5fe/F13",
+      "status": "open",
+      "summary": "Tests do not notice a dropped namespace on the status write, a refused pair counted as a conflict, or a scan ended by a refused pair [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "97932653-0bf8-4c80-b99f-22697b43f5fe/F14",
+      "status": "open",
+      "summary": "requeue_conflicts_for_llm_review offers false_positive and auto-resolved, which can never match [P3]; #757"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "97932653-0bf8-4c80-b99f-22697b43f5fe/F15",
+      "status": "open",
+      "summary": "endpoints.md documents scan default limit 500; the tool uses 150 [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S4-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": "b93d8924-668e-4a94-ab13-1cacc0042628",
+  "repository": "Archolith/menhir",
+  "review_uuid": "97932653-0bf8-4c80-b99f-22697b43f5fe",
+  "reviewed_at": "2026-12-31T18:24:01Z",
+  "reviewed_commit": "f8801301c5b2e7c9752e99e03753fdfc7c920175",
+  "reviewer": "claude-code",
+  "schema": 1,
+  "scope_notes": "Full review of the unit at this commit, with wiring traced from every entry point to Neo4j and FalkorDB. See the linked review.",
+  "supersedes_review_uuid": "b93d8924-668e-4a94-ab13-1cacc0042628",
+  "unit": "S4.2.1",
+  "unknowns": [
+    "#758 is wider than filed: requeue plus run_llm_conflict_review also cleared a PROMOTED pair as false_positive (m4.py), and the hourly job would do the same after a requeue.",
+    "Merge outcomes of classify_pair (MENHIR_AUTO_MERGE_MODE=on) were not run; the merge is S4.4.1.",
+    "Real LLM verdict quality was not tested; verdicts were stubbed.",
+    "v0.3.22 judged by reading its scan query (no fence filter), not run.",
+    "Merges with MENHIR_AUTO_MERGE_MODE=on were not run (S4.4.1).",
+    "A real model verdict was not tested; all verdicts were stubbed.",
+    "Watched file not fully read: src/menhir/services/merge_coordinator.py",
+    "Watched file not fully read: src/menhir/infrastructure/observability.py",
+    "Watched file not fully read: src/menhir/infrastructure/telemetry/store.py"
+  ],
+  "unwired_code": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "All three tools, the scheduler jobs, consolidation and enrichment callers traced; tools run live on both engines.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "scan reports a clean, finished run when no search worked (A05 finding); #1514 stands.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "A pair that cannot be written ends the node scan (finding), and a removed memory is queued as a conflict (finding under S4.2.2). The other stated transitions held: member moves by compare-and-set, removal only after every pair was rejected, no promotion after a failed check (mutation caught).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "The scan reads, judges and only then writes the group. If a resolve removes the member in between, set_conflict still groups it (t4.py \"join after removal\", both engines): the S4.2.2 P1. Races of joins, removals and auto-resolve lost no member in 25 rounds each.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Search failures are dropped from the scan result; one failing pair aborts the page without a cursor.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "New memories are grouped with removed ones, and the related band also writes RELATES_TO edges to them (t2.py, FalkorDB). Suppression rows are written per rejected pair only after a removal; the mutation of that is caught.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "ag-key is refused and a pinned caller sees only its own members in the verbose reply (first pass, live). Correlation telemetry carries uuids and scores, no text (read). Member names reach two info log lines, already recorded as accepted under S4.2.1 F03. Text sent during an erase is judged under X01.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "Same results on both engines for scan, paging, review (confirm, clear, garbage, exception, 3 members), stale auto-resolve and weekly review; only member order differs.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "MENHIR_CONFLICT_COOLDOWN_DAYS=7 changes requeueing after 30 days, default 0 does not (c1.py). Conflict job intervals and limits are constants with no setting.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "#1514 reproduced live: limit=1 with six pending members made 5 LLM calls.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "13 mutations, 9 caught; three real gaps, see the finding.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Known #1293: 36 imported names in lifecycle_conflicts.py are never used (AST count), so the file claims dependencies it does not have. The \"is this memory removed\" rule is missing from scan, search admission and group writes, which is the cost behind the S4.2.2 P1.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "requeue docs name source statuses that can never match; endpoints.md says scan default 500 (code 150).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "A memory with a blank summary is judged by its name only (finding).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "A failed scan cannot be told from an empty one.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "scan during an active erase sends covered text to the embedder and the identity judge.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "scan, review and requeue as a pinned client touched only its own namespace on both engines.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "t5.py and t6.py on both engines: a group 15 days old is auto-resolved; 13 days 23 hours, 5 days in the future and undated ones are not. Cooldown 7: a review 8 days ago no longer suppresses, 6 days ago does, a future-dated one does too. Entities carry no activation_pending; the search admission query also drops any that would.",
+      "verdict": "pass"
+    }
+  ]
+}
