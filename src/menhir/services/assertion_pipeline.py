@@ -40,7 +40,7 @@ from menhir.domain.temporal import (
     temporal_role,
 )
 from menhir.domain.temporal_intent import capture_recall_temporal
-from menhir.domain.truth.labels import WardenLabel
+from menhir.domain.truth.labels import WardenLabel, merge_labels
 from menhir.domain.warden import (
     ContradictionWarden,
     OracleAdmissionWarden,
@@ -71,6 +71,7 @@ class AdmissionResult:
     decision: WardenDecision
     label: WardenLabel | None = None  # warden FLAG qualifier — always a WardenLabel value
     reason: str = ""
+    labels: tuple[WardenLabel, ...] = ()  # every label that applies; first is ``label``
 
 
 @dataclass
@@ -116,7 +117,7 @@ def _apply_temporal_verdict(ctx: WardenContext, verdict: WardenVerdict) -> Warde
     if temporal.decision is WardenDecision.REFUSE:
         return replace(temporal, factor=verdict.factor)
     if verdict.label is not None:
-        return verdict
+        return replace(verdict, labels=merge_labels(verdict.labels, temporal.labels))
     if verdict.decision is WardenDecision.ATTENUATE:
         return replace(verdict, label=temporal.label)
     return replace(temporal, factor=verdict.factor)
@@ -126,12 +127,13 @@ def _label_replaced_history(
     ctx: WardenContext, temporal: RecallTemporalContext, verdict: WardenVerdict,
 ) -> WardenVerdict:
     """Label replaced memories on an undated question about the past, where the admission guard
-    admits them as plain rows. Runs after the chain, so a conflict label is never replaced.
+    admits them as plain rows. Runs after the chain, so a conflict label is never replaced:
+    a row that already has another label keeps it and gets historical added behind it.
 
     Rows past their own end date are left to recall, which labels them and clears their authority."""
     if (
         verdict.decision is WardenDecision.REFUSE
-        or verdict.label is not None
+        or WardenLabel.HISTORICAL in verdict.labels
         or temporal.cutoff is not None
         or ctx.temporal_role is TemporalRole.EXPIRED_WORLD
         or not any(
@@ -141,6 +143,11 @@ def _label_replaced_history(
         )
     ):
         return verdict
+    if verdict.label is not None:
+        return replace(
+            verdict, labels=merge_labels(verdict.labels, (WardenLabel.HISTORICAL,)),
+            reason=f"{verdict.reason}; replaced memory on a past question",
+        )
     decision = WardenDecision.FLAG if verdict.decision is WardenDecision.ADMIT else verdict.decision
     return replace(
         verdict, decision=decision, label=WardenLabel.HISTORICAL,
@@ -253,6 +260,7 @@ class AssertionPipeline:
                 candidate_id=cid, rank=rank,
                 score=round(packet.combined_probability * verdict.factor, 6),
                 decision=verdict.decision, label=verdict.label, reason=verdict.reason,
+                labels=verdict.labels,
             ))
         # Preserve the refusal for consumers without constructing an oracle packet.
         results.extend(

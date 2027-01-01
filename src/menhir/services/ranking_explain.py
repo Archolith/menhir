@@ -41,6 +41,7 @@ def build_ranking_rows(
             decision=decision.decision.value if decision is not None else None,
             reason=decision.reason if decision is not None else "",
             label=decision.label if decision is not None else None,
+            labels=decision.labels if decision is not None else (),
             rationale=list(packet.rationale) if packet is not None else [],
         ))
     return rows
