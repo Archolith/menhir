@@ -20,7 +20,11 @@ from menhir.domain.namespace import (
 from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.retention import destructive_retention_allowed_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
-from menhir.infrastructure.cypher import memory_recency_cypher, non_derived_view_cypher
+from menhir.infrastructure.cypher import (
+    memory_recency_cypher,
+    non_derived_view_cypher,
+    target_date_passed_cypher,
+)
 from menhir.infrastructure.cypher_dialect import FALKOR
 from menhir.infrastructure.evidence_publication_intents_cypher import (
     BEGIN_INTENT_CYPHER,
@@ -801,8 +805,7 @@ def nominate_retire_candidates_falkor(
            toString(n.created_at) AS created_at,
            ({recency} IS NOT NULL AND {recency} < $idle_cutoff
             AND coalesce(toInteger(n.edge_count), 0) < $max_edge_count) AS idle,
-           CASE WHEN n.target_date IS NOT NULL AND n.target_date < $today
-                THEN true ELSE false END AS target_date_passed
+           {target_date_passed_cypher("n", today="$today")} AS target_date_passed
     ORDER BY {recency} ASC, n.uuid
     LIMIT $scan_cap
     """

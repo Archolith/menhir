@@ -12,6 +12,7 @@ from menhir.domain.namespace import (
     DEFAULT_NAMESPACE, namespace_to_group_id, normalize_namespace, stamped_namespace,
     tenant_scope_cypher, tenant_scope_params,
 )
+from menhir.domain.reminder_date import normalize_due_date
 from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.infrastructure.erase_refusal import refusing_erased_writes
 from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
@@ -143,11 +144,13 @@ class TodoCreateMixin:
 
         ``episode_linked`` in the result says whether the CREATED_FROM edge was made.
 
-        Raises ValueError when ``content`` is empty or only whitespace.
+        Raises ValueError, with nothing stored, when ``content`` is empty or only whitespace, or when
+        ``due_date`` is not an ISO date (#1979).
         """
         content = ensure_scrubbed((content or "").strip())
         if not content:
             raise ValueError("Todo content must be non-empty")
+        due_date = normalize_due_date(due_date)
         code_ref = ensure_scrubbed(code_ref)
         source = str(ensure_scrubbed(source) or "claude-code")
         safe_priority = priority if priority in _VALID_PRIORITIES else "normal"

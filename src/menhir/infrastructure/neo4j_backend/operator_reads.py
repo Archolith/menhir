@@ -4,7 +4,11 @@ from menhir.domain.namespace import tenant_scope_cypher
 from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.retention import destructive_retention_allowed_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
-from menhir.infrastructure.cypher import memory_recency_cypher, non_derived_view_cypher
+from menhir.infrastructure.cypher import (
+    memory_recency_cypher,
+    non_derived_view_cypher,
+    target_date_passed_cypher,
+)
 from menhir.infrastructure.erasure_fence import marker_absent_cypher
 from menhir.infrastructure.memory_queries import MemoryQueryRepository
 
@@ -40,8 +44,7 @@ def _nomination_query() -> str:
            toString(n.created_at) AS created_at,
            ({memory_recency_cypher("n", native=False)} < datetime() - duration({{days: $idle_days}})
             AND coalesce(toInteger(n.edge_count), 0) < $max_edge_count) AS idle,
-           CASE WHEN n.target_date IS NOT NULL AND date(n.target_date) < date()
-                THEN true ELSE false END AS target_date_passed
+           {target_date_passed_cypher("n")} AS target_date_passed
     ORDER BY {memory_recency_cypher("n", native=False)} ASC, n.uuid
     LIMIT $scan_cap
     """
