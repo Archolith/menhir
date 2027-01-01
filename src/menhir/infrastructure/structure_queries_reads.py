@@ -240,6 +240,10 @@ class StructureReadMixin:
         # #679: every sub-query below matches the stored spelling. Normalizing here, once,
         # keeps changed_set, all_impacted, the caller query and the coverage check in step.
         file_paths = self._query_paths(project, list(file_paths))
+        if any(".lean::" in path for path in file_paths):
+            from menhir.infrastructure.lean_impact import lean_impact
+
+            return lean_impact(self.neo4j, project, file_paths)
         return (self._backend or build_graph_backend(self.neo4j)).structure_reads().query_blast_radius(
             project, file_paths, max_depth=max_depth, namespace=namespace
         )
@@ -278,6 +282,8 @@ class StructureReadMixin:
             }
 
         # Get the full blast radius first
+        if any(".lean::" in path for path in file_paths):
+            raise ValueError("Use file paths for affected_tests or blast_radius for a theorem")
         radius = self.query_blast_radius(project, file_paths, max_depth=max_depth)
         file_paths = radius["changed"]  # the stored spellings it actually matched (#679)
 
