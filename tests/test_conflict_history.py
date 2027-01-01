@@ -109,7 +109,7 @@ class TestScanSuppression:
         """Build a minimal LifecycleService with mocks."""
         from menhir.services.lifecycle_service import LifecycleService
 
-        adapter = MagicMock()
+        adapter = MagicMock(readable_ids=set)
         adapter.set_conflict.return_value = ("group-1", 2)
         graphiti = MagicMock()
         graphiti.search_scored = AsyncMock(return_value=[

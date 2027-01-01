@@ -310,7 +310,7 @@ def test_replay_of_unapplied_row_merges_when_on(monkeypatch, journal):
 
 # =========================================================================== classify_pair
 def _svc(coord, judge: str = "merged") -> CorrelationService:
-    repo = MagicMock()
+    repo = MagicMock(readable_ids=set)
     repo.fetch_pair_name_embeddings.return_value = (None, None)
     svc = CorrelationService(repo, AsyncMock(), merge_coordinator=coord)
     svc._handle_merge_proposal = AsyncMock(return_value=judge)

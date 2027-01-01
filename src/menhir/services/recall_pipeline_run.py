@@ -27,6 +27,7 @@ from menhir.services.recall_pipeline_core import (
 from menhir.services.recall_pipeline_history import _drop_counted_occurrence_observations, _memory_admitted
 from menhir.services.recall_pipeline_notes import _count_unavailable_note, embed_breaker_note, no_strong_match_note
 from menhir.services.recall_pipeline_sources import _build_source_memories
+from menhir.services.recall_erase_recheck import drop_erased_since_read, without_ids
 from menhir.services.recall_same_slot_evidence import SameSlotEvidence
 
 import asyncio
@@ -1556,6 +1557,7 @@ async def _run_recall(
                 temporal=temporal, slot_similarity=_obs_slot_best_cosine, phases=_t_phases,
             )
             shared_note = " | ".join(n for n in (shared_note, change_note) if n) or None
+        await drop_erased_since_read(service.graph_adapter, candidate_inputs, authority_layer)
         empty_trace = _empty_candidate_trace(
             enabled=trace, query=query, preset=preset, started_at=_t_total, phases=_t_phases,
             facet_active=facet_active_trace, rank_shadow_warning=rank_shadow_warning,
@@ -1956,6 +1958,12 @@ async def _run_recall(
         len(top_results),
         _t_phases,
     )
+
+    _erased = await drop_erased_since_read(service.graph_adapter, candidate_inputs, authority_layer)
+    if _erased:
+        top_results = without_ids(top_results, _erased)
+        if scoring_trace is not None:
+            scoring_trace.candidates[:] = without_ids(scoring_trace.candidates, _erased)
 
     retrieval_trace = None
     if scoring_trace is not None:

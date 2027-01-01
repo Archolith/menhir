@@ -9,6 +9,7 @@ judge-gated merge decision stay on the facade (SSOT-03).
 
 from __future__ import annotations
 
+import asyncio
 from functools import partial
 import logging
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
@@ -20,6 +21,7 @@ from menhir.services.correlation_service_types import CorrelationBatchResult, Co
 
 if TYPE_CHECKING:
     from menhir.infrastructure.graphiti_client import GraphitiClient
+    from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +29,8 @@ logger = logging.getLogger(__name__)
 PairClassifier = Callable[[str, str, float], Awaitable[tuple[str, "dict[str, Any] | None"]]]
 #: Called with each conflict result; returns True to end the node's scan there.
 ConflictHandler = Callable[[CorrelationResult], Awaitable[bool]]
+#: The graph adapter's ``readable_ids``: which of the ids no erase covers.
+ReadableIds = Callable[[list[str]], set[str]]
 
 
 async def scan_node(
@@ -42,6 +46,7 @@ async def scan_node(
     on_conflict: ConflictHandler | None = None,
     errors: list[str] | None = None,
     contain_failures: bool = False,
+    readable_ids: ReadableIds | None = None,
 ) -> CorrelationBatchResult:
     """Search for ``node_uuid``'s neighbours and classify each hit in rank order (#871).
 
@@ -63,8 +68,15 @@ async def scan_node(
     next pass (#938, #1008); otherwise it raises. ``errors`` is only an output: when given, the
     uuid of a node whose search or ``classify_pair`` failed is appended. Usage-limit and saga-pause
     signals always raise.
+
+    Erases: ``query`` is the node's own text and the search sends it out, so with ``readable_ids``
+    a node an erase covers is skipped before the search and reported in ``errors``.
     """
     if not query.strip():
+        return CorrelationBatchResult(checked=1, skipped=1)
+    if readable_ids is not None and node_uuid not in await asyncio.to_thread(readable_ids, [node_uuid]):
+        if errors is not None:
+            errors.append(node_uuid)
         return CorrelationBatchResult(checked=1, skipped=1)
 
     search_kwargs: dict[str, Any] = {"num_results": num_results}
@@ -139,6 +151,7 @@ class CorrelationChecksMixin:
     """Namespace-scoped correlation searches; mixed into ``CorrelationService``."""
 
     _graphiti: "GraphitiClient"
+    _repo: "MemoryGraphAdapter"
     classify_pair: PairClassifier
 
     async def check_correlation(
@@ -176,5 +189,5 @@ class CorrelationChecksMixin:
         return await scan_node(
             classify, self._graphiti, node_uuid, query,
             group_ids=group_ids, num_results=num_results, stop_on_drop=False,
-            exclude_uuids=exclude_uuids,
+            exclude_uuids=exclude_uuids, readable_ids=self._repo.readable_ids,
         )

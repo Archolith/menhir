@@ -55,7 +55,7 @@ BELOW_FLOOR = _vectors(0.10)
 
 def _repo(*, co_mention: bool = False, names=("Roboto", "Inter"), scopes=("PERSISTENT", "PERSISTENT"),
           vectors=((1.0, 0.0), (1.0, 0.0)), spec=CorrelationRepository) -> MagicMock:
-    repo = MagicMock(spec=spec)
+    repo = MagicMock(spec=spec, readable_ids=set)
     repo.check_co_mention_veto.return_value = co_mention
     repo.check_ineligible_node_veto.return_value = False
     repo.check_anchor_project_veto.return_value = False

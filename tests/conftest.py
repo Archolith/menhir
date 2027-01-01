@@ -1600,6 +1600,11 @@ class StubMemoryGraphAdapter:
         })
         return {"edges_bridged": 1, "deleted": 1}
 
+    erase_covered: set[str] = field(default_factory=set)
+
+    def readable_ids(self, ids: list[str]) -> set[str]:
+        return set(ids) - self.erase_covered
+
     def correlation_exists(self, node_uuid_a: str, node_uuid_b: str) -> bool:
         for call in self.related_edge_calls:
             if (call["source_uuid"] == node_uuid_a and call["target_uuid"] == node_uuid_b) or \

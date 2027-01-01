@@ -79,6 +79,12 @@ class CorrelationRepository(
         self._neo4j = neo4j
         self._backend = _backend
 
+    def readable_ids(self, ids: list[str]) -> set[str]:
+        """See ``withheld_memory.fetch_readable_ids``."""
+        from menhir.infrastructure.withheld_memory import fetch_readable_ids
+
+        return fetch_readable_ids(self._neo4j, ids)
+
     _INELIGIBLE_ROLE_BASE = (
         f"(n.structure_role IS NOT NULL) OR NOT ({non_derived_view_cypher('n')}) OR "
         "coalesce(n.is_self, false) OR "

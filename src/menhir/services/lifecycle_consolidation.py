@@ -228,10 +228,18 @@ class LifecycleConsolidationMixin:
         promote_uuids: list[str] = []
         demote_uuids: list[str] = []
         promote_candidates_for_conflict_check: list[dict[str, Any]] = []
-        undecided: list[str] = []  # similar count unknown: neither promoted nor demoted
+        undecided: list[str] = []  # similar count unknown or erase running: not promoted or demoted
 
         for idx, node in enumerate(candidates):
             uuid = str(node["uuid"])
+            # The rows were read at the start of the pass. One an erase covers now is left for the
+            # next pass: its text is neither embedded nor reported as progress, and `undecided`
+            # keeps the TTL sweep below from deleting it before it could be promoted.
+            if uuid not in await asyncio.to_thread(self.graph_adapter.readable_ids, [uuid]):
+                undecided.append(uuid)
+                if on_progress:
+                    await on_progress(idx + 1, total, uuid)
+                continue
             node_name = str(node.get("name") or uuid)
             flagged = bool(node.get("user_flagged", False))
 
@@ -526,6 +534,7 @@ class LifecycleConsolidationMixin:
                 group_ids=group_ids, num_results=5, stop_on_drop=True,
                 on_conflict=_queue_conflict, errors=errors,
                 contain_failures=errors is not None,
+                readable_ids=self.graph_adapter.readable_ids,
             )
             if absorbed_into is not None:
                 for cr in scan.results or []:
