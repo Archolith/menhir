@@ -120,7 +120,7 @@ def verification_reasons(
 
 def _base_reason(
     graph_deleted: int,
-    purged_total: int,
+    records_matched: bool,
     changed: bool,
     *,
     erased: str,
@@ -129,7 +129,7 @@ def _base_reason(
 ) -> str:
     if graph_deleted:
         return erased
-    if purged_total:
+    if records_matched:
         return graph_already_absent
     if changed:
         return erased
@@ -154,7 +154,7 @@ def _commit_result(
 def finish_erasure_outcome(
     *,
     graph_deleted: int,
-    purged_total: int,
+    records_matched: bool,
     derived: Mapping[str, object],
     incomplete_reasons: list[str],
     release_fence: bool,
@@ -173,7 +173,7 @@ def finish_erasure_outcome(
     summary = derived_summary(derived)
     base = _base_reason(
         graph_deleted,
-        purged_total,
+        records_matched,
         derived_changed(summary),
         erased=erased,
         graph_already_absent=graph_already_absent,

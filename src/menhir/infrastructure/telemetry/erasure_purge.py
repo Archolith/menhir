@@ -182,7 +182,7 @@ class PurgeResult:
 
     Attributes:
         rows_affected: Mapping of ``"table.column"`` to the number of rows whose content
-            was purged (or would be purged, for a dry run).
+            was purged (or would be purged, for a dry run). A row already blank is not counted.
         skipped_unaddressable: ``"table.column"`` entries no subject key could reach.
     """
 
@@ -194,6 +194,8 @@ class PurgeResult:
     #: version of this skip is what let episode-keyed content survive a namespace erasure --
     #: the clause built empty, the entry was passed over, and the outcome looked clean.
     skipped_no_subjects: tuple[str, ...] = ()
+    #: Whether any row belongs to the subjects, even one an earlier erase already blanked.
+    matched: bool = False
 
 
 def _bucket_for(key_column: str) -> str:
@@ -498,9 +500,8 @@ def count_residual_content(
     """Count rows still holding content for ``subjects``, per "table.column".
 
     This is the verification step, and it is deliberately NOT ``purge_content(dry_run=True)``.
-    That counts rows the subject keys MATCH, which a purge never changes -- the key column is
-    not rewritten -- so it returns the same number before and after and could never witness
-    success. Residual content means the content column itself is still populated.
+    That applies each entry's ``purge_filter``, so it skips the rows a purge leaves alone. Those
+    rows are residue and are counted here, except in a ``residual_exempt`` column.
 
     Redaction lands as NULL where the column allows it and as an empty string where the column
     is NOT NULL, so both count as erased.
@@ -778,6 +779,7 @@ def purge_content(
     rows_affected: dict[str, int] = {}
     skipped: list[str] = []
     no_subjects: list[str] = []
+    matched = False
     present = _present_types(conn, subjects)
     for entry in CONTENT_COLUMNS:
         key = f"{entry.table}.{entry.column}"
@@ -798,12 +800,15 @@ def purge_content(
             continue
         where, params = clause
         if entry.purge_filter:
-            # Not applied by count_residual_content: a filtered-out row stays residue. Only rows
-            # still holding content, so an already-blank row is not reported as purged.
-            where = (
-                f"({where}) AND ({entry.purge_filter}) AND {entry.column} IS NOT NULL "
-                f"AND {entry.column} <> ''"
-            )
+            # Not applied by count_residual_content: a filtered-out row stays residue.
+            where = f"({where}) AND ({entry.purge_filter})"
+        elif not matched:
+            matched = conn.execute(
+                f"SELECT 1 FROM {entry.table} WHERE {where} LIMIT 1", params
+            ).fetchone() is not None
+        # Only rows still holding content, so an already-blank row is not reported as purged.
+        where = f"({where}) AND {entry.column} IS NOT NULL AND {entry.column} NOT IN ('', ?)"
+        params = [*params, ERASED_MARKER]
         # Table and column names are registry-provided (never caller input), so they are
         # interpolated directly; every VALUE is bound with a placeholder.
         if dry_run:
@@ -830,6 +835,7 @@ def purge_content(
         rows_affected=rows_affected,
         skipped_unaddressable=tuple(skipped),
         skipped_no_subjects=tuple(no_subjects),
+        matched=matched or any(rows_affected.values()),
     )
 
 

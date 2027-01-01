@@ -392,3 +392,31 @@ class TestErasurePurge:
             ("episode-untargeted",),
         ).fetchone()
         assert row == ("keep-boom", '{"detail":1}')
+
+
+def test_purge_counts_only_rows_still_holding_content(tmp_path):
+    """An empty or already erased value was not removed by this purge, so it is not counted."""
+    _store, conn = _sidecar(tmp_path)
+    subjects = ErasureSubjects(node_uuids=frozenset({"target-uuid"}))
+    with conn:
+        _insert_memory_revision(conn, "t", "target-uuid", "old", None)
+        _insert_memory_revision(conn, "t", "target-uuid", "", "new")
+        _insert_merge_audit(conn, "target-uuid", "other-uuid", '{"content":"secret"}')
+
+    expected = {
+        "memory_revisions.old_value": 1,
+        "memory_revisions.new_value": 1,
+        "merge_audit.snapshot_json": 1,
+    }
+    for dry_run in (True, False):
+        result = purge_content(conn, subjects, dry_run=dry_run)
+        assert {key: n for key, n in result.rows_affected.items() if n} == expected
+        assert result.matched
+
+    # Everything is blank now: nothing to count, but the rows still belong to the subject.
+    again = purge_content(conn, subjects)
+    assert not any(again.rows_affected.values())
+    assert again.matched
+
+    never = purge_content(conn, ErasureSubjects(node_uuids=frozenset({"never-uuid"})))
+    assert not never.matched

@@ -86,6 +86,12 @@ def _gap_sentences(outcome: dict[str, Any]) -> list[tuple[str, str]]:
     return [(code, sentence) for found, code, sentence in checks if found]
 
 
+def _derived_changed(outcome: dict[str, Any]) -> bool:
+    """Whether the erase removed or hid anything derived from the memory."""
+    derived = outcome.get("derived") or {}
+    return any(derived.get(key) for key in _CHANGED_COUNTS)
+
+
 def _describe_incomplete(node_uuid: str, outcome: dict[str, Any]) -> str:
     """The purge ran but provably missed something; enumerate what we can prove.
 
@@ -99,11 +105,10 @@ def _describe_incomplete(node_uuid: str, outcome: dict[str, Any]) -> str:
     if codes:
         details.append(f"Reasons: {', '.join(codes)}.")
 
-    derived = outcome.get("derived") or {}
     found_nothing = (
         outcome.get("graph_deleted") == 0
         and not sum((outcome.get("purged") or {}).values())
-        and not any(derived.get(key) for key in _CHANGED_COUNTS)
+        and not _derived_changed(outcome)
     )
     if found_nothing:
         opening = (
@@ -135,13 +140,26 @@ def _describe_erase(node_uuid: str, outcome: dict[str, Any]) -> str:
         )
     if reason == "nothing_to_erase":
         return f"No memory found with uuid={node_uuid}, and no stored content for it."
+    if reason == "graph_already_absent" and not purged:
+        if _derived_changed(outcome):
+            return (
+                f"Memory {node_uuid} was already absent from the graph; data derived from it "
+                "was removed or hidden."
+            )
+        return (
+            f"Memory {node_uuid} was already absent from the graph, and none of its stored "
+            "records still held content. Nothing was left to erase."
+        )
     if reason == "graph_already_absent":
         # Not "not found": the node was gone from the graph -- which is how a merge leaves
         # the node it absorbed -- but its stored content was still there and is now erased.
-        return (
+        message = (
             f"Memory {node_uuid} was already absent from the graph, but {purged} stored "
             "record(s) still held its content. Those are now erased."
         )
+        if _derived_changed(outcome):
+            message += " Data derived from it was also removed or hidden."
+        return message
     if reason == "namespace_erase_unfinished":
         # Fixed text from the coordinator, naming the unfinished erase.
         message = (outcome.get("diagnostics") or {}).get("message") or (
