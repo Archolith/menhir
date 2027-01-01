@@ -38,6 +38,11 @@ class ExportsReadsMixin:
 
         return fetch_erasure_fence_states(self._store)
 
+    def readable_ids(self, ids: list[str]) -> set[str]:
+        from menhir.infrastructure.withheld_memory import fetch_readable_ids
+
+        return fetch_readable_ids(self._store, ids)
+
     def subject_export_relationships(self, namespace: str | None) -> list[dict[str, Any]]:
         from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 

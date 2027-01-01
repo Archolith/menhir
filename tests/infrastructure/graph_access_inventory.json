@@ -1025,7 +1025,7 @@
     "driver": 6
   },
   "src/menhir/infrastructure/withheld_memory.py": {
-    "query": 4
+    "query": 5
   },
   "src/menhir/infrastructure/work_artifact_repository.py": {
     "driver": 9,
