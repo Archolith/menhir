@@ -168,14 +168,37 @@ async def _views(harness: RuntimeHarness, ids: WriteIds) -> str:
         return await _send(client, harness, "GET", "/api/views", params=params)
 
 
+def _get(path: str, **params: object) -> Reader:
+    """A reader of one GET route that takes no memory id."""
+    async def read(harness: RuntimeHarness, ids: WriteIds) -> str:
+        async with _client(harness) as client:
+            return await _send(client, harness, "GET", path, params=params)
+
+    return read
+
+
+async def _phase3_status(harness: RuntimeHarness, ids: WriteIds) -> str:
+    return await _get("/api/phase3/status", namespace=harness.namespace)(harness, ids)
+
+
 REST_READERS: dict[str, Reader] = {
     "recall": _recall, "recall_history": _recall_history, "recall_timeline": _recall_timeline,
     "entity_profile": _entity_profile, "list_entities": _list_entities, "views": _views,
     "scalar_authority_contributors": _scalar_authority_contributors, "context": _context,
     "scalar_view_items": _scalar_view_items, "bootstrap_flagged": _bootstrap_flagged,
     "bootstrap_context": _bootstrap_context,
+    "tool_events_dirty": _get("/api/tool-events/dirty"),
+    "tool_events_stale": _get("/api/tool-events/stale", limit=VIEW_LIMIT),
+    "stale_verifications": _get("/api/tool-events/stale-verifications", limit=VIEW_LIMIT),
+    "phase3_status": _phase3_status,
+    "stats": _get("/api/stats", since_hours=168),
 }
 
 NOT_APPLICABLE: dict[str, str] = {
     "views": "ViewQueryRepository.list_counters returns counter rows, never memory text.",
+    "tool_events_dirty": "Lists memories anchored to changed files; this setup anchors none.",
+    "tool_events_stale": "Lists memories anchored to changed files; this setup anchors none.",
+    "stale_verifications": "Lists checks of anchored memories; this setup anchors none.",
+    "phase3_status": "Reports a flag and a count, never memory text.",
+    "stats": "Reports counts and settings, never memory text.",
 }

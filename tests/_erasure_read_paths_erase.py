@@ -11,21 +11,23 @@ import asyncio
 import json
 import re
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from menhir.domain.erasure import ERASED_MARKER
+from menhir.infrastructure.telemetry.erasure_inventory import CONTENT_COLUMNS
+from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.ingest.delete_memory import DeleteMemoryTool
 from menhir.mcp.tools.recall.get_entity_profile import GetEntityProfileTool
 from menhir.mcp.tools.recall.get_scalar_view_items import GetScalarViewItemsTool
 from menhir.mcp.tools.recall.recall_timeline import RecallTimelineTool
-from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.services.derived_rederive import run_derived_rederive
 from menhir.services.erasure_coordinator import ErasureCoordinator
 from menhir.services.view_erase_cleanup import run_view_erase_cleanup
-from tests._erasure_canary import graph_records, find_markers, sqlite_records
+from tests._erasure_canary import find_markers, graph_records, sqlite_records
 from tests._erasure_read_paths import (
     A_CANARIES,
     A_ONLY_ENTITIES,
@@ -38,13 +40,22 @@ from tests._erasure_read_paths import (
     WAKE_ATTRIBUTE,
     RuntimeHarness,
 )
-from tests._erasure_read_paths_readers import ERROR_MARKERS, MCP_READERS, QUERY, flag_holder
-from tests._erasure_read_paths_rest import REST_READERS
+from tests._erasure_read_paths_readers import QUERY, flag_holder
+from tests._erasure_read_paths_tables import (
+    READER_TABLES,
+    WITHOUT_B,
+    WITHOUT_B_BY_CONFLICT,
+    error_lines,
+)
 from tests._erasure_read_paths_writers import WriteIds, scalar_state_views, write_all
 from tests.e2e._harness.scripted_provider import Rule
 
 Leak = tuple[str, str, str, str]
-_NOT_FOUND = ("status: not_found", "No node found with uuid=", "No memory found with uuid=")
+#: Sidecar columns that hold A's text before the erase, so the scan after it means something.
+_AUDIT_COLUMNS = {
+    "graph_operations.before_snapshot_json", "memory_revisions.new_value",
+    "memory_revisions.old_value", "merge_audit.snapshot_json",
+}
 _REDERIVE_MARKER = "after some of its source memories were deleted"
 #: A View built from A's typed value stores the bare value and no canary. A clock time inside a
 #: timestamp or a UTC offset is not that value.
@@ -132,17 +143,12 @@ def _scan_wake_value(
             leaks.append((stage, reader, A_WAKE, _around(text, A_WAKE)))
 
 
-def _documented_not_found(reply: str) -> bool:
-    return any(text in reply for text in _NOT_FOUND)
-
-
 async def _run_readers(
     harness: RuntimeHarness, ids: WriteIds, stage: str, leaks: list[Leak]
 ) -> tuple[dict[str, set[str]], dict[str, str]]:
     observed: dict[str, set[str]] = {}
     replies: dict[str, str] = {}
-    tables = (("mcp:", MCP_READERS), ("rest:", REST_READERS))
-    for prefix, table in tables:
+    for prefix, table in READER_TABLES:
         for name, reader in table.items():
             key = f"{prefix}{name}"
             try:
@@ -152,12 +158,8 @@ async def _run_readers(
                 leaks.append((stage, key, "-", f"raised {type(exc).__name__}: {detail}"))
                 continue
             replies[key] = reply
-            if (
-                prefix == "mcp:"
-                and any(marker in reply for marker in ERROR_MARKERS)
-                and not _documented_not_found(reply)
-            ):
-                leaks.append((stage, key, "-", f"error reply: {reply[:120]}"))
+            for line in error_lines(reply):
+                leaks.append((stage, key, "-", f"error reply: {line[:120]}"))
             lower = reply.lower()
             found = {canary for canary in A_CANARIES if canary in lower}
             observed[key] = found
@@ -309,8 +311,13 @@ def _check_purged(
 ) -> None:
     """Each purge count is the number of values the erase cleared, not of rows it matched."""
     cleared = Counter(name for name, _row, _db in before - after)
-    for name, count in ((outcome or {}).get("purged") or {}).items():
-        if int(count) != cleared[name]:
+    purged = (outcome or {}).get("purged") or {}
+    if not purged:
+        leaks.append(("reply", "purged", "-", "the erase reported no purge counts"))
+    registered = {f"{entry.table}.{entry.column}" for entry in CONTENT_COLUMNS}
+    for name in sorted(set(purged) | (set(cleared) & registered)):
+        count = int(purged.get(name) or 0)
+        if count != cleared[name]:
             leaks.append((
                 "reply", f"purged:{name}", "-", f"reported {count}, cleared {cleared[name]}",
             ))
@@ -542,13 +549,23 @@ async def _check_views(
         ))
 
 
+def _current_ids(harness: RuntimeHarness, ids: WriteIds) -> WriteIds:
+    """``ids`` plus the Views that are current now: a repair can replace a View under a new id."""
+    current = [str(row["view"]) for row in scalar_state_views(harness.ctx, ids.subject_uuid)]
+    return replace(ids, view_uuids=tuple(dict.fromkeys([*ids.view_uuids, *current])))
+
+
 async def _check_b_survival(
-    harness: RuntimeHarness, ids: WriteIds, observed: dict[str, set[str]],
+    harness: RuntimeHarness, ids: WriteIds, applicable: set[str],
     replies: dict[str, str], leaks: list[Leak],
 ) -> None:
-    for key in ("mcp:recall_memories", "rest:recall"):
-        if CANARY_B not in replies.get(key, ""):
+    without_b = WITHOUT_B | WITHOUT_B_BY_CONFLICT[harness.holder_conflict]
+    for key in sorted(applicable):
+        found = CANARY_B in replies.get(key, "").lower()
+        if not found and key not in without_b:
             leaks.append(("after_passes", key, CANARY_B, "B canary missing after repair passes"))
+        if found and key in without_b:
+            leaks.append(("after_passes", key, CANARY_B, "returns B; remove it from WITHOUT_B"))
     profile_text = (
         replies.get("mcp:get_entity_profile", "") + replies.get("rest:entity_profile", "")
     )
@@ -610,8 +627,15 @@ async def run_erase_test(
     _scan_wake_value("before", before, tmp_path, wake_hits)
     if not any(reader.endswith(".view_name") for _s, reader, _c, _x in wake_hits):
         leaks.append(("before", "scan:graph", A_WAKE, "no View holds A's typed value"))
-    if not any(reader.startswith("sqlite:") for _s, reader, _c, _x in before_hits):
-        leaks.append(("before", "scan:sqlite", "-", "sqlite scan found no hit at all"))
+    audited = {
+        reader.split(":", 2)[2] for _s, reader, _c, _x in before_hits
+        if reader.startswith("sqlite:")
+    }
+    if _AUDIT_COLUMNS - audited:
+        leaks.append((
+            "before", "scan:sqlite", "-",
+            f"missing {sorted(_AUDIT_COLUMNS - audited)}, found {sorted(audited)}",
+        ))
 
     baseline = {
         "calls": {id(rule): len(rule.calls) for rule in [*harness.script.rules, *harness.script.defaults]},
@@ -648,7 +672,7 @@ async def run_erase_test(
     _check_reply(harness, reply, outcome, before, after, ids, leaks)
     _check_model_requests(harness.script, baseline, leaks)
 
-    await _run_readers(harness, ids, "after", leaks)
+    await _run_readers(harness, _current_ids(harness, ids), "after", leaks)
     await _check_views(harness, ids, "after", leaks, require_wake=False)
 
     rederive = Rule("erasure-rederive", _REDERIVE_MARKER, _rederive_reply)
@@ -672,10 +696,12 @@ async def run_erase_test(
     await asyncio.to_thread(run_view_erase_cleanup, repo, apply=True)
     _check_model_requests(harness.script, baseline, leaks)
 
-    observed, replies = await _run_readers(harness, ids, "after_passes", leaks)
+    _observed, replies = await _run_readers(
+        harness, _current_ids(harness, ids), "after_passes", leaks
+    )
     repaired_records = _scan("scan_after_passes", repo, tmp_path, leaks)
     _scan_wake_value("scan_after_passes", repaired_records, tmp_path, leaks)
-    await _check_b_survival(harness, ids, observed, replies, leaks)
+    await _check_b_survival(harness, ids, set(expected), replies, leaks)
     if not harness.record_queries:  # with saved queries, a repeat is reported incomplete
         await _check_repeat_erase(harness, ids, leaks)
     return leaks

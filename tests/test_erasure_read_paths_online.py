@@ -27,16 +27,9 @@ from tests._erasure_read_paths import (
     episode_contents,
     namespace_facts,
 )
-from tests._erasure_read_paths_readers import (
-    ERROR_MARKERS,
-    MCP_READERS,
-    NOT_APPLICABLE as MCP_NOT_APPLICABLE,
-    flag_holder,
-)
-from tests._erasure_read_paths_rest import (
-    NOT_APPLICABLE as REST_NOT_APPLICABLE,
-    REST_READERS,
-)
+from tests._erasure_read_paths_erase import run_erase_test
+from tests._erasure_read_paths_readers import flag_holder
+from tests._erasure_read_paths_tables import NOT_APPLICABLE, READER_TABLES, error_lines
 from tests._erasure_read_paths_writers import (
     WriteIds,
     compression_rules,
@@ -44,7 +37,6 @@ from tests._erasure_read_paths_writers import (
     typed_assertions,
     write_all,
 )
-from tests._erasure_read_paths_erase import run_erase_test
 from tests.e2e._harness.scripted_provider import scripted_model
 
 pytestmark = [pytest.mark.online]
@@ -71,6 +63,12 @@ _CONFLICTED: dict[str, set[str]] = {
     "mcp:recall_memories_invalidated": _EPISODE,
     "mcp:recall_timeline": _BOTH | {CANARY_A_TYPED},
     "mcp:review_inbox": {CANARY_A_FACT},
+    "resource:memory://node/{node_uuid}": _EPISODE | {CANARY_A_MERGED, CANARY_A_COMPRESSED},
+    "resource:memory://recent": _BOTH,
+    "resource:memory://scope/{scope}": _BOTH,
+    # Returns entities without their source episodes, and recall hides a conflicted one.
+    "resource:memory://search/{term}": set(),
+    "resource:memory://type/{memory_type}": _FACTS,
     "rest:bootstrap_context": _BOTH | {CANARY_A_TYPED},
     "rest:bootstrap_flagged": {CANARY_A_MERGED, CANARY_A_COMPRESSED},
     "rest:context": _EPISODE,
@@ -90,6 +88,8 @@ EXPECTED: dict[bool, dict[str, set[str]]] = {
         "mcp:read_flagged_memories": {CANARY_A_MERGED},
         "mcp:recall_memories": _BOTH,
         "mcp:recall_memories_invalidated": _BOTH,
+        "resource:memory://node/{node_uuid}": _EPISODE | {CANARY_A_MERGED},
+        "resource:memory://search/{term}": {CANARY_A_MERGED},
         "rest:bootstrap_flagged": {CANARY_A_MERGED},
         "rest:context": _BOTH,
         "rest:recall": _BOTH,
@@ -180,23 +180,16 @@ async def test_memory_kinds_exist(erasure_runtime: RuntimeHarness) -> None:
     assert set(wake["contributors"]) == {ids.assertion_a, ids.assertion_b}, wake
 
 
-def _not_applicable() -> dict[str, str]:
-    merged = {f"mcp:{name}": why for name, why in MCP_NOT_APPLICABLE.items()}
-    merged.update({f"rest:{name}": why for name, why in REST_NOT_APPLICABLE.items()})
-    return merged
-
-
 def _format_observed(observed: dict[str, set[str]]) -> str:
     """Print observed canaries sorted by reader key, one reader per line."""
     return "\n".join(f"    {key!r}: {observed[key]!r}," for key in sorted(observed))
 
 
 async def sweep(harness: RuntimeHarness, ids: WriteIds, stage: str) -> dict[str, str]:
-    """Call every reader of both tables in turn and collect its reply by key."""
+    """Call every reader of every table in turn and collect its reply by key."""
     replies: dict[str, str] = {}
     failures: list[str] = []
-    tables = (("mcp:", MCP_READERS), ("rest:", REST_READERS))
-    for prefix, table in tables:
+    for prefix, table in READER_TABLES:
         for name, reader in table.items():
             key = f"{prefix}{name}"
             try:
@@ -205,8 +198,7 @@ async def sweep(harness: RuntimeHarness, ids: WriteIds, stage: str) -> dict[str,
                 detail = str(exc)[:300]
                 failures.append(f"{stage} {key}: {type(exc).__name__}: {detail}")
                 continue
-            if prefix == "mcp:" and any(marker in reply for marker in ERROR_MARKERS):
-                failures.append(f"{stage} {key}: {reply[:300]}")
+            failures += [f"{stage} {key}: {line[:300]}" for line in error_lines(reply)]
             replies[key] = reply
     assert not failures, "\n".join(failures)
     return replies
@@ -224,19 +216,18 @@ async def test_readers_return_memory_text_before_erase(
         key: {canary for canary in A_CANARIES if canary in reply.lower()}
         for key, reply in replies.items()
     }
-    not_applicable = _not_applicable()
-    for key in not_applicable:
+    for key in NOT_APPLICABLE:
         assert not observed[key], (
             f"NOT_APPLICABLE reader returned an A canary: {key}: "
-            f"{observed[key]!r} ({not_applicable[key]})"
+            f"{observed[key]!r} ({NOT_APPLICABLE[key]})"
         )
-    applicable = {key: value for key, value in observed.items() if key not in not_applicable}
+    applicable = {key: value for key, value in observed.items() if key not in NOT_APPLICABLE}
     assert applicable == EXPECTED[harness.holder_conflict], (
         "reader A canaries changed; copy observed into EXPECTED:\n"
         f"{_format_observed(observed)}"
     )
-    empty = sorted(key for key, value in applicable.items() if not value)
-    assert not empty, f"readers returned no A canary: {empty}"
+    empty = sorted(key for key in applicable if not any(table[key] for table in EXPECTED.values()))
+    assert not empty, f"readers return no A canary with either holder: {empty}"
 
 
 @pytest.mark.timeout(180)
@@ -247,7 +238,7 @@ async def test_erase_removes_memory_from_every_read_path(
 ) -> None:
     harness = holder_runtime
     leaks = await run_erase_test(
-        harness, tmp_path, monkeypatch, EXPECTED[harness.holder_conflict], _not_applicable()
+        harness, tmp_path, monkeypatch, EXPECTED[harness.holder_conflict], NOT_APPLICABLE
     )
     assert not leaks, "\n".join(
         f"{stage} | {reader} | {canary} | {context}"

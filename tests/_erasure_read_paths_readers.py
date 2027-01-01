@@ -16,17 +16,28 @@ not an error marker.
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Awaitable, Callable
+from contextlib import closing
 from uuid import uuid4
 
+from menhir.infrastructure.telemetry import default_telemetry_db_path
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.conflict.list_conflicts import ListConflictsTool
+from menhir.mcp.tools.ingest.delete_memories import DeleteMemoriesTool
 from menhir.mcp.tools.ingest.flag_memory import FlagMemoryTool
+from menhir.mcp.tools.ops.erase_status import EraseStatusTool
 from menhir.mcp.tools.ops.get_enrichment_status import GetEnrichmentStatusTool
 from menhir.mcp.tools.ops.get_episode_trace import GetEpisodeTraceTool
 from menhir.mcp.tools.ops.get_provenance import GetProvenanceTool
+from menhir.mcp.tools.ops.list_artifact_questions import ArtifactQuestionsTool
+from menhir.mcp.tools.ops.list_artifacts import ListArtifactsTool
+from menhir.mcp.tools.ops.list_enrichment_queue import ListEnrichmentQueueTool
 from menhir.mcp.tools.ops.list_namespace_memories import ListNamespaceMemoriesTool
+from menhir.mcp.tools.ops.list_todos import TODO_STATUSES, ListTodosTool
 from menhir.mcp.tools.ops.review_inbox import ReviewInboxTool
+from menhir.mcp.tools.ops.view_entropy import ViewEntropyTool
+from menhir.mcp.tools.ops.watch_enrichment import WatchEnrichmentTool
 from menhir.mcp.tools.recall.build_context import BuildContextTool
 from menhir.mcp.tools.recall.get_entity_profile import GetEntityProfileTool
 from menhir.mcp.tools.recall.get_scalar_view_items import GetScalarViewItemsTool
@@ -206,6 +217,63 @@ async def _list_conflicts(harness: RuntimeHarness, ids: WriteIds) -> str:
     )
 
 
+async def _view_entropy(harness: RuntimeHarness, ids: WriteIds) -> str:
+    return await ViewEntropyTool().endpoint(namespace=harness.namespace, top_k=LIMIT)
+
+
+async def _watch_enrichment(harness: RuntimeHarness, ids: WriteIds) -> str:
+    return _join([
+        await WatchEnrichmentTool().endpoint(
+            episode_uuid=episode, timeout_s=1.0, poll_interval_s=0.5, namespace=harness.namespace
+        )
+        for episode in (ids.episode_a, ids.episode_b, ids.twin_a, ids.twin_b)
+    ])
+
+
+async def _list_enrichment_queue(harness: RuntimeHarness, ids: WriteIds) -> str:
+    return await ListEnrichmentQueueTool().endpoint(
+        state="all", limit=BIG_LIMIT, namespace=harness.namespace
+    )
+
+
+async def _list_todos(harness: RuntimeHarness, ids: WriteIds) -> str:
+    return _join([
+        await ListTodosTool().endpoint(status=status, limit=LIMIT, namespace=harness.namespace)
+        for status in TODO_STATUSES
+    ])
+
+
+async def _list_artifacts(harness: RuntimeHarness, ids: WriteIds) -> str:
+    return await ListArtifactsTool().endpoint(limit=BIG_LIMIT, namespace=harness.namespace)
+
+
+async def _list_artifact_questions(harness: RuntimeHarness, ids: WriteIds) -> str:
+    return await ArtifactQuestionsTool().endpoint(
+        status="", limit=BIG_LIMIT, namespace=harness.namespace
+    )
+
+
+async def _delete_memories_preview(harness: RuntimeHarness, ids: WriteIds) -> str:
+    return await DeleteMemoriesTool().endpoint(
+        node_uuids=[ids.episode_a, ids.twin_a, ids.episode_b, ids.holder_uuid],
+        namespace=harness.namespace, dry_run=True,
+    )
+
+
+async def _erase_status(harness: RuntimeHarness, ids: WriteIds) -> str:
+    """The status of every journaled operation; one that is not an erase is refused."""
+    with closing(sqlite3.connect(default_telemetry_db_path())) as conn:
+        ops = [row[0] for row in conn.execute("SELECT op_id FROM graph_operations")]
+    replies = []
+    for op_id in ops:
+        try:
+            replies.append(await EraseStatusTool().endpoint(op_id, namespace=harness.namespace))
+        except McpToolRefusal as exc:
+            if exc.code != "not_found":
+                raise
+    return _join(replies)
+
+
 MCP_READERS: dict[str, Reader] = {
     "recall_memories": _recall_memories,
     "recall_memories_invalidated": _recall_memories_invalidated,
@@ -223,6 +291,14 @@ MCP_READERS: dict[str, Reader] = {
     "get_enrichment_status": _get_enrichment_status,
     "review_inbox": _review_inbox,
     "list_conflicts": _list_conflicts,
+    "view_entropy": _view_entropy,
+    "watch_enrichment": _watch_enrichment,
+    "list_enrichment_queue": _list_enrichment_queue,
+    "list_todos": _list_todos,
+    "list_artifacts": _list_artifacts,
+    "list_artifact_questions": _list_artifact_questions,
+    "delete_memories": _delete_memories_preview,
+    "erase_status": _erase_status,
 }
 
 #: Readers expected to return no memory text here: run, and required to return no A canary.
@@ -235,6 +311,16 @@ NOT_APPLICABLE: dict[str, str] = {
         "GetEnrichmentStatusTool renders processing progress through _format_episode_status, "
         "not memory nodes; its free-text processing_error is not filled by this setup."
     ),
+    "view_entropy": "Reports rank and size per View, by id and kind.",
+    "watch_enrichment": "Renders processing progress, as get_enrichment_status does.",
+    "list_enrichment_queue": (
+        "Renders processing rows; their free-text error is not filled by this setup."
+    ),
+    "list_todos": "Lists todos; this setup writes none.",
+    "list_artifacts": "Lists work artifacts; this setup writes none.",
+    "list_artifact_questions": "Lists questions of work artifacts; this setup writes none.",
+    "delete_memories": "The preview names ids and namespaces, never memory text.",
+    "erase_status": "Reports an erase by id, state and counts; there is none before the erase.",
 }
 
 #: Prefixes and substrings of an error reply, so a failed read is not taken for a clean one.

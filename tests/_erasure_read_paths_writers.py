@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import dataclass
+from functools import partial
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
@@ -121,20 +122,24 @@ async def write_all(harness: RuntimeHarness) -> WriteIds:
     merged_uuid = _entity_uuid(ctx, harness.namespace, A_MERGED_ENTITY)
 
     journal = GraphOperationsJournal(db_path=default_telemetry_db_path())
-    merge = MergeCoordinator(graph_adapter=adapter, journal=journal).approve_merge(
-        survivor_uuid=holder_uuid, absorbed_uuid=merged_uuid, similarity=0.99
+    coordinator = MergeCoordinator(graph_adapter=adapter, journal=journal)
+    # Off the event loop, as in the product: the merge waits on a graph fence lock.
+    approve = partial(
+        coordinator.approve_merge,
+        survivor_uuid=holder_uuid, absorbed_uuid=merged_uuid, similarity=0.99,
     )
+    merge = await asyncio.to_thread(approve)
     if merge.get("reason") == "PROTECTED_CONFLICT":
         # Ingest flagged the pair as a conflict (seen on Neo4j): keep both, then merge.
         group = entity_properties(ctx, holder_uuid)["conflict_group_id"]
-        adapter.resolve_conflict_group(group, "keep_both", namespace=harness.namespace)
-        merge = MergeCoordinator(graph_adapter=adapter, journal=journal).approve_merge(
-            survivor_uuid=holder_uuid, absorbed_uuid=merged_uuid, similarity=0.99
+        await asyncio.to_thread(
+            adapter.resolve_conflict_group, group, "keep_both", namespace=harness.namespace
         )
+        merge = await asyncio.to_thread(approve)
     assert merge.get("merged") == 1, merge
 
     # Compression needs a PERSISTENT ACTIVE node; promotion is the product path.
-    promoted = adapter.promote_to_persistent([holder_uuid])
+    promoted = await asyncio.to_thread(adapter.promote_to_persistent, [holder_uuid])
     assert holder_uuid in promoted, promoted
     _age_last_accessed(ctx, holder_uuid)
 
@@ -169,6 +174,12 @@ async def write_all(harness: RuntimeHarness) -> WriteIds:
             adapter.set_conflict, left, right, str(uuid4()), initial_status="unresolved"
         )
 
+    # Startup gives an untyped entity this type; without it memory://type lists none of them.
+    ctx.built.neo4j.execute(
+        "MATCH (n:Entity {group_id: $ns}) SET n.type = coalesce(n.type, 'SEMANTIC')",
+        params={"ns": harness.namespace},
+    )
+
     # Off the event loop: the run's schema statements wait on the runtime's own transactions.
     await asyncio.to_thread(_perceive_wake_readings, adapter, harness.namespace)
     assertions = typed_assertions(ctx, harness.namespace)
@@ -176,8 +187,9 @@ async def write_all(harness: RuntimeHarness) -> WriteIds:
     assertion_b = _anchored(assertions, turn_b, CANARY_B)
     subject_uuid = assertion_a["subject_uuid"]
     assert subject_uuid and assertion_b["subject_uuid"] == subject_uuid, assertions
-    adapter.scalar_state_service().rebuild_scalar_projections(
-        subject_uuid, namespace=harness.namespace
+    await asyncio.to_thread(
+        adapter.scalar_state_service().rebuild_scalar_projections,
+        subject_uuid, namespace=harness.namespace,
     )
 
     return WriteIds(

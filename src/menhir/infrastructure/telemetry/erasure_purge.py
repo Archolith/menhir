@@ -500,9 +500,8 @@ def count_residual_content(
     """Count rows still holding content for ``subjects``, per "table.column".
 
     This is the verification step, and it is deliberately NOT ``purge_content(dry_run=True)``.
-    That counts rows the subject keys MATCH, which a purge never changes -- the key column is
-    not rewritten -- so it returns the same number before and after and could never witness
-    success. Residual content means the content column itself is still populated.
+    That applies each entry's ``purge_filter``, so it skips the rows a purge leaves alone. Those
+    rows are residue and are counted here, except in a ``residual_exempt`` column.
 
     Redaction lands as NULL where the column allows it and as an empty string where the column
     is NOT NULL, so both count as erased.

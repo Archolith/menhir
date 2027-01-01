@@ -195,3 +195,23 @@ def test_repeat_delete_does_not_claim_a_new_erase(monkeypatch):
     text = _run(monkeypatch, {"reason": "graph_already_absent", "purged": {"t.c": 0}})
     assert "Nothing was left to erase." in text
     assert "now erased" not in text
+
+
+@pytest.mark.parametrize(
+    "count", ["entities_deleted", "leftover_views_scrubbed", "leftover_notes_deleted"]
+)
+def test_repeat_delete_that_removed_derived_data_says_so(monkeypatch, count):
+    text = _run(monkeypatch, {
+        "reason": "graph_already_absent", "purged": {"t.c": 0}, "derived": {count: 1},
+    })
+    assert "data derived from it was removed or hidden" in text
+    assert "Nothing was left to erase" not in text
+
+
+def test_absent_memory_reports_cleared_records_and_derived_data(monkeypatch):
+    text = _run(monkeypatch, {
+        "reason": "graph_already_absent", "purged": {"t.c": 2},
+        "derived": {"leftover_notes_deleted": 1},
+    })
+    assert "2 stored record(s) still held its content. Those are now erased." in text
+    assert "Data derived from it was also removed or hidden." in text
