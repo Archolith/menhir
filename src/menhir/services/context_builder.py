@@ -712,11 +712,16 @@ class ContextBuilderService:
         namespace: str | None = None,
         exclude_todo_uuids: Collection[str] = (),
         update_access: bool = True,
+        limit: int | None = None,
+        counted_verdict_limit: int | None = None,
     ) -> ContextResult:
         """Recall memories and pack them into a token-budget-limited string.
 
         ``exclude_todo_uuids`` names TODOs the caller already shows (the hook lists open TODOs
         itself), so "Related open TODOs" does not repeat them.
+
+        ``limit`` is how many memories recall may return before packing; the token budget still
+        applies. ``counted_verdict_limit`` caps counted answers so their places go to evidence.
         """
 
         # Rich context always keeps historical source-time evidence. This does not add
@@ -727,6 +732,12 @@ class ContextBuilderService:
             recall_kwargs["update_access"] = False
         if include_warden_status:
             recall_kwargs["include_warden_status"] = True
+        if limit is not None:
+            # Without limit_is_explicit the pipeline caps results at tuning.rerank_max_results.
+            recall_kwargs["limit"] = limit
+            recall_kwargs["limit_is_explicit"] = True
+        if counted_verdict_limit is not None:
+            recall_kwargs["counted_verdict_limit"] = counted_verdict_limit
         if self.retrieval_tuning is not None:
             recall_kwargs["tuning"] = self.retrieval_tuning
         if self.source_memory_limit is not None:

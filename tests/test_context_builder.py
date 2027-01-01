@@ -302,6 +302,98 @@ async def test_context_without_tuning_preserves_existing_call_shape() -> None:
     assert "tuning" not in recall.recall.await_args.kwargs
 
 
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        ({}, {}),
+        ({"limit": 7}, {"limit": 7, "limit_is_explicit": True}),
+        ({"counted_verdict_limit": 0}, {"counted_verdict_limit": 0}),
+        (
+            {"limit": 50, "counted_verdict_limit": 3},
+            {"limit": 50, "limit_is_explicit": True, "counted_verdict_limit": 3},
+        ),
+    ],
+)
+async def test_context_forwards_recall_limits_only_when_set(given, expected) -> None:
+    recall = AsyncMock()
+    recall.recall.return_value = _recall_result([])
+    await ContextBuilderService(recall_service=recall).build_context("test", **given)
+    kwargs = recall.recall.await_args.kwargs
+    keys = {"limit", "limit_is_explicit", "counted_verdict_limit"}
+    assert {k: v for k, v in kwargs.items() if k in keys} == expected
+
+
+_MCP_PAYLOAD = {"context": "packed", "memory_count": 0, "token_estimate": 1,
+                "estimation_mode": "tokenizer", "memory_ids": [], "truncated": False}
+
+
+def _mcp_tool(monkeypatch) -> tuple[BuildContextTool, AsyncMock]:
+    monkeypatch.setattr("menhir.mcp.tools.recall.build_context._build_temporal_header", lambda _sid: None)
+    monkeypatch.setattr("menhir.mcp.formatters.session_start_warning_lines", AsyncMock(return_value=[]))
+    monkeypatch.setattr("menhir.mcp.recall_query_log.log_recall_query", lambda *a, **k: None)
+    backend = AsyncMock(return_value=dict(_MCP_PAYLOAD))
+    tool = BuildContextTool()
+    tool.get_backend = MagicMock(return_value=SimpleNamespace(build_context=backend))
+    return tool, backend
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        ({}, {}),
+        ({"limit": 1}, {"limit": 1}),
+        ({"counted_verdict_limit": 0}, {"counted_verdict_limit": 0}),
+        ({"limit": 50, "counted_verdict_limit": 50}, {"limit": 50, "counted_verdict_limit": 50}),
+    ],
+)
+async def test_mcp_build_context_forwards_limits_only_when_set(monkeypatch, given, expected) -> None:
+    tool, backend = _mcp_tool(monkeypatch)
+    await tool.endpoint("q", session_id="s", **given)
+    kwargs = backend.await_args.kwargs
+    assert {k: v for k, v in kwargs.items() if k in {"limit", "counted_verdict_limit"}} == expected
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("given", "field"),
+    [
+        ({"limit": 0}, "limit"), ({"limit": 51}, "limit"), ({"limit": True}, "limit"),
+        ({"limit": "5"}, "limit"),
+        ({"counted_verdict_limit": -1}, "counted_verdict_limit"),
+        ({"counted_verdict_limit": 51}, "counted_verdict_limit"),
+        ({"counted_verdict_limit": True}, "counted_verdict_limit"),
+        ({"counted_verdict_limit": 1.5}, "counted_verdict_limit"),
+    ],
+)
+async def test_mcp_build_context_refuses_bad_limits_without_backend_call(
+    monkeypatch, given, field
+) -> None:
+    from menhir.mcp.telemetry.tracker import McpToolRefusal
+
+    tool, backend = _mcp_tool(monkeypatch)
+    with pytest.raises(McpToolRefusal, match=field):
+        await tool.endpoint("q", session_id="s", **given)
+    backend.assert_not_awaited()
+
+
+@pytest.mark.unit
+def test_mcp_build_context_schema_publishes_limit_ranges() -> None:
+    from menhir.mcp.tools.recall.build_context import build_context
+    from pydantic import TypeAdapter
+
+    props = TypeAdapter(build_context).json_schema()["properties"]
+    assert any(b.get("minimum") == 1 and b.get("maximum") == 50 for b in props["limit"]["anyOf"])
+    assert any(
+        b.get("minimum") == 0 and b.get("maximum") == 50
+        for b in props["counted_verdict_limit"]["anyOf"]
+    )
+
+
 # ---------------------------------------------------------------------------
 # Token estimation
 # ---------------------------------------------------------------------------

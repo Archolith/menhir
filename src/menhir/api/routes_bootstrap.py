@@ -5,6 +5,8 @@ Part of menhir.api.routes; handlers register on the shared router at import.
 
 from __future__ import annotations
 
+from typing import Any
+
 from menhir.domain.temporal import InvalidTemporalCutoff
 
 from fastapi import HTTPException, Query, Request
@@ -156,7 +158,13 @@ async def bootstrap_context(
 async def context(request: Request, body: ContextRequest) -> ContextResponse:
     backend = _get_backend(request)
     try:
-        context_kwargs = {"include_warden_status": True} if body.include_warden_status else {}
+        context_kwargs: dict[str, Any] = (
+            {"include_warden_status": True} if body.include_warden_status else {}
+        )
+        if body.limit is not None:
+            context_kwargs["limit"] = body.limit
+        if body.counted_verdict_limit is not None:
+            context_kwargs["counted_verdict_limit"] = body.counted_verdict_limit
         result = await backend.build_context(
             body.query,
             max_tokens=body.max_tokens,

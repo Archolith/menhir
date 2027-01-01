@@ -59,6 +59,11 @@ packs the ranked memories first, then adds source memories best rank first while
 default budget of 2000 tokens the ranked memories usually leave little room, so pass a larger `max_tokens`
 (up to 10000) when the raw sources matter.
 
+`build_context` and `POST /api/context` also take two optional settings. `limit` (1 to 50) is how many
+memories recall may return before packing; the `max_tokens` budget still applies. `counted_verdict_limit`
+(0 to 50) caps counted answers so their places go to evidence. Leave either out to keep the default.
+The MCP tool refuses values outside these ranges, and the REST route answers 422.
+
 ## Write discipline
 
 - Store durable facts, decisions, corrections, verified failures, and reusable operator knowledge.

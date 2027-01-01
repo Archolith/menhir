@@ -1,7 +1,7 @@
 """Warden execution receipts distinguish configuration from actual bounded enforcement."""
 from dataclasses import asdict
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 import json
 
 import pytest
@@ -162,6 +162,39 @@ async def test_runtime_context_forwards_opt_in(service):
     detailed = await runtime.build_context("config", include_warden_status=True)
     assert "Warden status:" not in ordinary["context"]
     assert "Warden status:" in detailed["context"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        ({}, {}),
+        ({"limit": 9}, {"limit": 9}),
+        ({"counted_verdict_limit": 0}, {"counted_verdict_limit": 0}),
+        ({"limit": 50, "counted_verdict_limit": 4}, {"limit": 50, "counted_verdict_limit": 4}),
+    ],
+)
+async def test_runtime_and_http_client_forward_context_limits_only_when_set(given, expected):
+    from menhir.core.backend_client_ops_recall import BackendRecallMixin
+
+    builder = SimpleNamespace(build_context=AsyncMock(return_value=SimpleNamespace()))
+    runtime = RuntimeProvider(SimpleNamespace(context_builder=builder), process_session=None)
+    with patch("menhir.core.backend_runtime_data_ops_recall._to_jsonable", return_value={}):
+        await runtime.build_context("config", **given)
+    assert {k: v for k, v in builder.build_context.call_args.kwargs.items()
+            if k in {"limit", "counted_verdict_limit", "limit_is_explicit"}} == expected
+
+    class _Client(BackendRecallMixin):
+        payload: dict = {}
+
+        async def _request(self, op, payload):
+            self.payload = payload
+            return {}
+
+    client = _Client()
+    await client.build_context("config", **given)
+    assert {k: v for k, v in client.payload.items()
+            if k in {"limit", "counted_verdict_limit", "limit_is_explicit"}} == expected
 
 
 def test_context_receipt_canonical_empty_defaults():
