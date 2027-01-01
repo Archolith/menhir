@@ -32,6 +32,7 @@ from menhir.infrastructure.memory_queries_core import MemoryQueryBase
 from menhir.infrastructure.startup_memory_reads import (
     STARTUP_READ_CLOCK,
     startup_memory_effective_cypher,
+    startup_queue_twin_drop_cypher,
     startup_queue_twin_erasure_cypher,
 )
 
@@ -399,12 +400,18 @@ class FlaggedLookupMixin(MemoryQueryBase):
         where = [
             "(n:Entity OR n:Episodic)",
             "n.scope = $scope",
+            # Captured chat messages, project-scan structure rows and legacy raw-capture copies
+            # are not memories (#898); their Graphiti copies are dropped below.
+            non_structural_memory_cypher("n"),
+            "NOT coalesce(n['raw_capture'], false)",
             *([] if native else [default_recall_visibility_cypher("n", native=False)]),
         ]
         params: dict[str, Any] = {"scope": scope, "limit": safe_limit}
-        if namespace is not None and str(namespace).strip():
+        clean_namespace = str(namespace).strip() if namespace is not None else ""
+        if clean_namespace:
             where.append(tenant_scope_cypher("n"))
-            params.update(tenant_scope_params(str(namespace).strip()))
+        # The queue-twin fragment reads the tenant params even when no namespace is given.
+        params.update(tenant_scope_params(clean_namespace or None))
         builder = Cypher().match("(n)").where(*where)
         if native:
             builder.with_clause(
@@ -412,6 +419,8 @@ class FlaggedLookupMixin(MemoryQueryBase):
             ).where("_vis")
         # Erased rows (marker or active namespace fence) must not consume a page slot.
         builder.raw(row_erasure_gate_cypher("n", "n"))
+        builder.raw(startup_queue_twin_erasure_cypher())
+        builder.raw(startup_queue_twin_drop_cypher())
         query = (builder
             .with_clause(f"n, {memory_recency_cypher(native=native)} AS recency")
             .return_fields(MEMORY_RETURN_FIELDS)
@@ -427,7 +436,13 @@ class FlaggedLookupMixin(MemoryQueryBase):
 
         safe_limit = max(1, min(limit, 50))
         native = self._dialect.native
-        where = ["n.type = $memory_type", *([] if native else [default_recall_visibility_cypher("n", native=False)])]
+        where = [
+            "n.type = $memory_type",
+            # Structure rows and raw-capture copies are not memories (#898).
+            non_structural_memory_cypher("n"),
+            "NOT coalesce(n['raw_capture'], false)",
+            *([] if native else [default_recall_visibility_cypher("n", native=False)]),
+        ]
         params: dict[str, Any] = {"memory_type": memory_type, "limit": safe_limit}
         if namespace is not None and str(namespace).strip():
             where.append(tenant_scope_cypher("n"))
