@@ -95,8 +95,9 @@ Still in use:
   also runs for a question about a named past period, `asks_about_past_period`). A bare question is
   still ambiguous, not current-state (decision 2), and a View may lead it. Since 2027-01-01, a question
   that asks for the value now and mentions the past only in a side remark ("What is my current count? I
-  counted earlier") is current-state. A comparison, a question that also asks about the past, and any
-  wording the rule cannot place still count as about the past.
+  counted earlier") is current-state. Every clause must fit a
+  short list of shapes (one question for the value now, plain remarks about the past); a comparison, a
+  second question and any other wording still count as about the past.
 - `suppressible_provenance` and `replaced_value_match`. The retire judge uses them to nominate
   memories that state only a replaced value. It writes nothing.
 

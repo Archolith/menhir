@@ -26,6 +26,8 @@ NOW = [
     "Can you tell me my current rent? I previously paid 900.",
     "We previously used Postgres; which database do we currently use?",
     "What’s my current rent? It’s no longer 900.",
+    "I PAID 900 BEFORE.\nWHAT IS MY RENT NOW?",
+    "What is my current rent \u2014 I paid 900 before",
 ]
 
 PAST = [
@@ -46,6 +48,28 @@ PAST = [
     "Has my rent changed now? I paid 900 before.",
     "What did my rent used to be? I now live in Boston.",
     "I counted earlier and now I forget",
+    # A second request for the earlier value.
+    "What is my current rent, and the one I had earlier?",
+    "What is my current rent? I'm looking for the earlier one as well.",
+    "What is my current rent? Your answer should include what it was before.",
+    "What is my current rent? I had wanted the earlier one too.",
+    # A comparison with no comparing word, or a yes/no question about a change.
+    "Do I pay the same now? I paid 900 before.",
+    "Have I sold any coins now? I had 20 before.",
+    "What is my rent now, up from 900 before?",
+    "What is the difference now? I paid 900 before.",
+    # The remark is itself the question.
+    "What is my current rent? It was 900 before, wasn't it?",
+    "What is my current rent? It was 900 before?",
+    "What is my current rent? It was 900 before. Confirm?",
+    "What is my current rent? Before that?",
+    "What is my current rent? Before I moved?",
+    "What is my current rent? Earlier it was?",
+    "What is my current job? My job before Acme was",
+    "What is my current rent?\nUser: Before that?",
+    "What is my current rent? My rent before the raise that was approved.",
+    "What is my current rent? I paid 900 before, what happened?",
+    "What is my current rent? I paid 900 before, why the jump?",
     "how many rare coins did I have before",
 ]
 

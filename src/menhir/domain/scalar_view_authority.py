@@ -46,7 +46,7 @@ def authority_query_intent(query_text: str) -> QueryIntent:
     """Map a query to the authority intent via the deterministic temporal lens (conservative).
 
     CURRENT_STATE only when an EXPLICIT current cue matched (now/currently/today/...); a history
-    cue -> PREVIOUS_VALUE; an as-of world-time query -> COMPARISON; a bare default -> AMBIGUOUS.
+    cue -> PREVIOUS_VALUE, unless it stands only in a remark beside a question about now; an as-of world-time query -> COMPARISON; a bare default -> AMBIGUOUS.
     A View does not lead a PREVIOUS_VALUE question; the other intents leave that to recall's own checks."""
     ti = classify_temporal_intent(query_text or "")
     if ti.query is TemporalQuery.AS_KNOWN_AT:
