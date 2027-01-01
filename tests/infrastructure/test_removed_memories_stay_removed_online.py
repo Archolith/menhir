@@ -90,12 +90,12 @@ class _Case:
             )),
         ))
 
-    def service(self, hits: list[str] | None = None) -> LifecycleService:
-        llm = MagicMock()
-        llm.confirm_contradiction = AsyncMock(side_effect=AssertionError("nothing to review"))
+    def service(self, hits: list[str] | None = None, *, llm: bool = True) -> LifecycleService:
+        model = MagicMock()
+        model.confirm_contradiction = AsyncMock(side_effect=AssertionError("nothing to review"))
         return LifecycleService(
-            graph_adapter=self.adapter, graphiti_client=self.search_client(hits or []), llm=llm,
-            settings=MemorySettings(),
+            graph_adapter=self.adapter, graphiti_client=self.search_client(hits or []),
+            llm=model if llm else None, settings=MemorySettings(),
         )
 
     async def found(self, *hits: str) -> list[str]:
@@ -176,6 +176,30 @@ async def test_the_next_similar_memory_is_compared_with_a_live_one(case: _Case) 
     assert case.group_of(removed) is None
 
 
+async def test_a_removed_memory_does_not_outrank_the_live_contradiction(
+    case: _Case, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1976 with the scores a real search gives: third place scores 0.67, below the conflict band."""
+    from graphiti_core.search import search_utils
+
+    kept, removed = case.seed("kept"), case.seed("removed")
+    case.remove(kept, removed)
+    new = case.seed("new")
+    service = case.service([new, removed, kept], llm=False)
+    client = service.graphiti_client
+    found = client.client.search_.return_value
+    found.node_reranker_scores = [2.0, 1.0, 2 / 3]
+    for lane in ("node_fulltext_search", "node_similarity_search"):
+        monkeypatch.setattr(search_utils, lane, AsyncMock(return_value=found.nodes))
+    monkeypatch.setattr(client, "embed_query", AsyncMock(return_value=[0.1]))
+
+    row = {"uuid": new, "name": "new", "content": "", "namespace": case.ns}
+    assert await service._check_contradictions_batch([row]) == 1
+
+    assert case.group_of(new) is not None and case.group_of(new) == case.group_of(kept)
+    assert case.group_of(removed) is None
+
+
 @pytest.mark.parametrize("status", ["pending_llm_review", "unresolved"])
 async def test_review_frees_a_live_memory_grouped_with_a_removed_one(
     case: _Case, status: str
@@ -242,6 +266,16 @@ def test_a_removed_member_does_not_count_in_group_state(case: _Case) -> None:
     assert case.nodes()[removed]["conflict_status"] == "resolved"
     assert case.adapter.set_conflict_group_status(case.gid, "unresolved") == 2
     assert sorted(case.adapter.auto_resolve_settled_conflict_group(case.gid)) == sorted(live)
+
+
+def test_ageing_out_does_not_flag_a_lone_live_memory(case: _Case) -> None:
+    """``auto-resolved`` is shown in recall for good; its partner was decided on already."""
+    live = case.seed_member("live")
+    case.seed_member("removed", freshness="GONE")
+
+    assert case.adapter.auto_resolve_settled_conflict_group(case.gid) == [live]
+    node = case.nodes()[live]
+    assert node["conflict_status"] == "false_positive" and node.get("conflict_group_id") is None
 
 
 def test_a_review_removal_does_not_wait_for_a_removed_member(case: _Case) -> None:

@@ -38,7 +38,7 @@ def _lifecycle_mutation_protection_scalar(var: str) -> str:
 
 def _conflict_member_in_use_scalar(var: str) -> str:
     """Neither removed by a resolve (GONE) nor retired; project it, FalkorDB rejects it in WHERE."""
-    return f"(NOT {memory_removed_cypher(var)} AND NOT {memory_retired_cypher(var, native=True)})"
+    return f"NOT {memory_removed_cypher(var)} AND NOT {memory_retired_cypher(var, native=True)}"
 
 
 def _today_iso() -> str:

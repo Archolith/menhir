@@ -413,13 +413,9 @@ class LifecycleConflictMixin:
                 continue
             # A pending member was never reviewed: auto-resolving it would label it a confirmed
             # contradiction and suppress its pairs. Wait until review settles the group. The
-            # repository repeats this check under a lock. A lone member has no partner left to
-            # contradict (removed, retired or being erased): ``auto-resolved`` would flag it in
-            # recall for good, so ``confirm_pending_conflicts`` clears it instead (#1976).
-            members = group.get("members") or []
-            if len(members) == 1 or any(
-                str(m.get("status") or "unresolved") != "unresolved" for m in members
-            ):
+            # repository repeats this check under a lock.
+            if any(str(m.get("status") or "unresolved") != "unresolved"
+                   for m in (group.get("members") or [])):
                 continue
             member_uuids = self.graph_adapter.auto_resolve_settled_conflict_group(group_id)
             if not member_uuids:

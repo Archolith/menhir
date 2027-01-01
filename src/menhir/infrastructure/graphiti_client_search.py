@@ -314,6 +314,13 @@ def _scored_entity_rows(results: _EntityRows) -> dict[str, float]:
     return scored
 
 
+def _live_names(rows: dict[str, Any]) -> dict[str, str]:
+    """Checked names of the admitted rows that ``resolve_conflict`` has not removed."""
+    return {
+        uuid: str(row.get("name") or uuid) for uuid, row in rows.items() if not row.get("removed")
+    }
+
+
 class _RankedEntityLanes(dict[str, list[tuple[str, str]]]):
     """Keep the dict contract while distinguishing an empty lane from an unavailable one."""
 
@@ -407,10 +414,7 @@ class SearchMixin:
         correlation scan would pair it with a live memory or stop at it (#1976).
         """
         rows = await self._admitted_entity_rows(ENTITY_SEARCH_ADMISSION_QUERY, uuids, group_ids)
-        return {
-            uuid: str(row.get("name") or uuid)
-            for uuid, row in rows.items() if not row.get("removed")
-        }
+        return _live_names(rows)
 
     async def _admitted_entity_rows(
         self, admission_query: str, uuids: Iterable[str], group_ids: list[str] | None,
@@ -543,11 +547,37 @@ class SearchMixin:
                 )
                 return await self._search_scored_isolated(query, num_results, group_ids)
 
-        scored = _scored_entity_rows(results)
-        names = await self._verified_entity_names(scored, group_ids)
-        admitted = [(uuid, names[uuid], score) for uuid, score in scored.items() if uuid in names]
-        bounded = admitted[:num_results]
-        return KeywordOnlyEntityHits(bounded) if keyword_only else bounded
+        bounded = await self._rank_live_hits(
+            query, _scored_entity_rows(results), num_results, group_ids
+        )
+        if keyword_only and not isinstance(bounded, KeywordOnlyEntityHits):
+            return KeywordOnlyEntityHits(bounded)
+        return bounded
+
+    async def _rank_live_hits(
+        self, query: str, scored: dict[str, float], num_results: int, group_ids: list[str] | None,
+    ) -> list[tuple[str, str, float]]:
+        """Admitted hits in rank order, ranked again when ``resolve_conflict`` removed one of them.
+
+        The score is a rank. A removed memory above a live one lowers it, enough for the
+        correlation scan to miss a contradiction, and takes one of the ``num_results`` places
+        (#1976). Ranking each lane without the removed ones gives the live ones their own ranks.
+        """
+        rows = await self._admitted_entity_rows(ENTITY_SEARCH_ADMISSION_QUERY, scored, group_ids)
+        if any(row.get("removed") for row in rows.values()):
+            try:
+                return await self._search_scored_isolated(query, num_results, group_ids)
+            except Exception as exc:
+                logger.warning(
+                    "Graphiti search_scored could not rank again without removed memories; "
+                    "keeping the first ranks: %s",
+                    exc.__class__.__name__,
+                    exc_info=withheld_exc_info(exc),
+                )
+        names = _live_names(rows)
+        return [
+            (uuid, names[uuid], score) for uuid, score in scored.items() if uuid in names
+        ][:num_results]
 
     async def _search_scored_isolated(
         self, query: str, num_results: int, group_ids: list[str] | None,

@@ -87,7 +87,7 @@
     },
     {
       "id": "I9",
-      "text": "A memory resolve_conflict removed (freshness GONE, domain/recall_visibility.py memory_removed_cypher) stays removed: fetch_session_entities and promote_to_persistent exclude it, and it is never an active or counted conflict member, so set_conflict with one writes nothing and the status, removal, ageing and requeue operations leave it alone (consolidation_queries_session.py; _counted_conflict_member_cypher in consolidation_queries_conflict_status.py; _conflict_member_in_use_scalar in falkor_backend/_consolidation_cypher_helpers.py). Issues #1975 and #1976."
+      "text": "A memory resolve_conflict removed (freshness GONE, domain/recall_visibility.py memory_removed_cypher) stays removed: fetch_session_entities and promote_to_persistent exclude it, and it is never an active or counted conflict member, so set_conflict with one writes nothing and the status, removal, ageing and requeue operations leave it alone (consolidation_queries_session.py; _counted_conflict_member_cypher in consolidation_queries_conflict_status.py; _conflict_member_in_use_scalar in falkor_backend/_consolidation_cypher_helpers.py). auto_resolve_settled_conflict_group releases a lone counted member as false_positive, not auto-resolved, since it has no partner left. Issues #1975 and #1976."
     }
   ],
   "audits": [

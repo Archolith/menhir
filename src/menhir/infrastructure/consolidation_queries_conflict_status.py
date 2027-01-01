@@ -363,7 +363,9 @@ class ConflictStatusMixin:
         A member still pending review was never compared, so marking it auto-resolved would
         label it a confirmed contradiction and suppress its pairs unreviewed (#654 review F1).
         Such a group is skipped until review settles it. Retired and erasure-marked members are
-        not counted, so they cannot block the ageing out. Members are write-locked first, so a
+        not counted, so they cannot block the ageing out. A lone counted member has no partner left
+        to contradict, so it leaves as ``false_positive``: ``auto-resolved`` would flag it in recall
+        for good (#1976). Members are write-locked first, so a
         pair joining concurrently either commits before the check (and blocks the resolve) or
         waits for it. Returns the resolved member uuids, empty when skipped.
         """
@@ -381,11 +383,13 @@ class ConflictStatusMixin:
             WITH collect(m) AS members
             WHERE size(members) > 0
               AND all(x IN members WHERE x.conflict_status = 'unresolved')
+            WITH members, CASE WHEN size(members) = 1 THEN 'false_positive'
+                               ELSE 'auto-resolved' END AS outcome
             UNWIND members AS m
-            WITH m
+            WITH m, outcome
             WHERE {_active_conflict_member_cypher("m")}
             SET m.conflict_group_id = null,
-                m.conflict_status = 'auto-resolved'
+                m.conflict_status = outcome
             RETURN collect(m.uuid) AS member_uuids
             """,
             params={"group_id": group_id},

@@ -33,8 +33,8 @@ def set_conflict_falkor(
               AND {non_derived_view_cypher("b")}
               AND {same_tenant_cypher("a", "b")}
             WITH a, b,
-                 {_conflict_member_in_use_scalar("a")} AS _a_active,
-                 {_conflict_member_in_use_scalar("b")} AS _b_active
+                 ({_conflict_member_in_use_scalar("a")}) AS _a_active,
+                 ({_conflict_member_in_use_scalar("b")}) AS _b_active
             WHERE _a_active AND _b_active
             {_reTAINING_view_optional("a", "_rva")}
             {_reTAINING_view_optional("b", "_rvb")}
@@ -126,7 +126,7 @@ def set_conflict_group_status_falkor(repo: Any, group_id: str, status: str) -> i
         MATCH (n:Entity)
         WHERE n.conflict_group_id = $group_id
           AND {non_derived_view_cypher("n")}
-        WITH n, {_conflict_member_in_use_scalar("n")} AS _n_active
+        WITH n, ({_conflict_member_in_use_scalar("n")}) AS _n_active
         WHERE _n_active
         {_reTAINING_view_optional("n")}
         {_erasure_marker_optional("n")}
@@ -158,7 +158,7 @@ def set_conflict_member_status_falkor(
           AND n.conflict_status = $from_status
           AND {tenant_scope_cypher("n")}
           AND {non_derived_view_cypher("n")}
-        WITH n, {_conflict_member_in_use_scalar("n")} AS _n_active
+        WITH n, ({_conflict_member_in_use_scalar("n")}) AS _n_active
         WHERE _n_active
         {_reTAINING_view_optional("n")}
         {_erasure_marker_optional("n")}
@@ -203,7 +203,7 @@ def remove_conflict_member_falkor(
               AND target.conflict_status = $from_status
               AND {tenant_scope_cypher("target")}
               AND {non_derived_view_cypher("target")}
-            WITH target, {_conflict_member_in_use_scalar("target")} AS _t_active
+            WITH target, ({_conflict_member_in_use_scalar("target")}) AS _t_active
             WHERE _t_active
             {_reTAINING_view_optional("target")}
             {_erasure_marker_optional("target")}
@@ -247,7 +247,7 @@ def remove_conflict_member_falkor(
                     MATCH (o:Entity)
                     WHERE o.conflict_group_id = $group_id AND o.uuid <> $uuid
                       AND NOT (o.uuid IN $reviewed_uuids)
-                    WITH o, {_conflict_member_in_use_scalar("o")} AS _o_active
+                    WITH o, ({_conflict_member_in_use_scalar("o")}) AS _o_active
                     WHERE _o_active
                     {_erasure_marker_optional("o", "_emo")}
                     WITH o, count(_emo) AS emo_cnt
@@ -285,7 +285,7 @@ def remove_conflict_member_falkor(
                 WHERE m.conflict_group_id = $group_id
                   AND {tenant_scope_cypher("m")}
                   AND {non_derived_view_cypher("m")}
-                WITH m, {_conflict_member_in_use_scalar("m")} AS _m_active
+                WITH m, ({_conflict_member_in_use_scalar("m")}) AS _m_active
                 WHERE _m_active
                 {_reTAINING_view_optional("m")}
                 {_erasure_marker_optional("m")}
@@ -304,13 +304,16 @@ def remove_conflict_member_falkor(
 
 
 def auto_resolve_settled_conflict_group_falkor(repo: Any, group_id: str) -> list[str]:
-    """Age out a confirmed group, counting only non-retired, unmarked members."""
+    """Age out a confirmed group, counting only members in use and unmarked.
+
+    A lone one has no partner left, so it leaves as ``false_positive`` (#1976), as on Neo4j.
+    """
     with repo.fence_locks.hold("conflict:governance"):
         rows = repo.execute(
             f"""
             MATCH (m:Entity)
             WHERE m.conflict_group_id = $group_id
-            WITH m, {_conflict_member_in_use_scalar("m")} AS _m_active
+            WITH m, ({_conflict_member_in_use_scalar("m")}) AS _m_active
             WHERE _m_active
             {_erasure_marker_optional("m")}
             WITH m, count(_em) AS em_cnt
@@ -318,14 +321,16 @@ def auto_resolve_settled_conflict_group_falkor(repo: Any, group_id: str) -> list
             WITH collect(m) AS members
             WHERE size(members) > 0
               AND all(x IN members WHERE x.conflict_status = 'unresolved')
+            WITH members, CASE WHEN size(members) = 1 THEN 'false_positive'
+                               ELSE 'auto-resolved' END AS outcome
             UNWIND members AS m
-            WITH m
+            WITH m, outcome
             WHERE {non_derived_view_cypher("m")}
             {_reTAINING_view_optional("m")}
-            WITH m, count(_rv) AS _rv_cnt
+            WITH m, outcome, count(_rv) AS _rv_cnt
             WHERE _rv_cnt = 0
             SET m.conflict_group_id = null,
-                m.conflict_status = 'auto-resolved'
+                m.conflict_status = outcome
             RETURN collect(m.uuid) AS member_uuids
             """,
             params={"group_id": group_id},
