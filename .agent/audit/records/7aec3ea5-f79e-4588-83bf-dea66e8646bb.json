@@ -57,7 +57,7 @@
         "path": "src/menhir/infrastructure/memory_queries_retention.py"
       },
       {
-        "blob": "0252491cc212ae61361c26a1f139679ceab35d45",
+        "blob": "2ce658dd8ecd7b64a4b4f541adf73590b4d2af47",
         "path": "src/menhir/services/recall_pipeline_run.py"
       },
       {
@@ -166,15 +166,15 @@
   ],
   "linked_review_path": ".agent/reviews/menhir-section-audit-S3-S4-recheck-erase-in-progress-2027-01-01.md",
   "method_version": 1,
-  "prior_review_uuid": "7113e9b7-392d-4095-a436-c5cdd165765e",
+  "prior_review_uuid": "c444a92b-a685-4285-8fe8-cd6bb87dd299",
   "repository": "Archolith/menhir",
-  "review_uuid": "f4a58cd1-75c6-4730-adb6-27ed3c9db4d1",
-  "reviewed_at": "2027-01-01T21:28:43Z",
-  "reviewed_commit": "bf159aed72157a027075a623205a8533dfe0983c",
+  "review_uuid": "7aec3ea5-f79e-4588-83bf-dea66e8646bb",
+  "reviewed_at": "2027-01-01T23:30:17Z",
+  "reviewed_commit": "991fe851d17f1b825c4343b8245f0f944682500b",
   "reviewer": "Claude Code (orchestrator)",
   "schema": 1,
-  "scope_notes": "Recheck of 7113e9b7-392d-4095-a436-c5cdd165765e after reads and model calls were made to respect a running erase, not a second full review. The diff since ca1db5221 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
-  "supersedes_review_uuid": "7113e9b7-392d-4095-a436-c5cdd165765e",
+  "scope_notes": "Recheck of c444a92b-a685-4285-8fe8-cd6bb87dd299 after reads and model calls were made to respect a running erase, not a second full review. The diff since b07df2651 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "c444a92b-a685-4285-8fe8-cd6bb87dd299",
   "unit": "S3.2.3",
   "unknowns": [
     "Whether a similarity-based RELATES_TO weight can be stored as 0, which is reported as a bad weight on each recall, was not checked.",

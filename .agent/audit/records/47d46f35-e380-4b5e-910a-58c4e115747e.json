@@ -73,7 +73,7 @@
         "path": "src/menhir/services/recall_pipeline_core.py"
       },
       {
-        "blob": "0252491cc212ae61361c26a1f139679ceab35d45",
+        "blob": "2ce658dd8ecd7b64a4b4f541adf73590b4d2af47",
         "path": "src/menhir/services/recall_pipeline_run.py"
       },
       {
@@ -181,15 +181,15 @@
   ],
   "linked_review_path": ".agent/reviews/menhir-section-audit-S3-S4-recheck-erase-in-progress-2027-01-01.md",
   "method_version": 1,
-  "prior_review_uuid": "bc4dfbda-0ab3-4239-9e6d-aa54d20ee35e",
+  "prior_review_uuid": "dab6c96d-8bd1-4826-8ca2-64a5da3815e5",
   "repository": "Archolith/menhir",
-  "review_uuid": "3714135c-f85d-4f26-a52a-457762d6100e",
-  "reviewed_at": "2027-01-01T21:28:41Z",
-  "reviewed_commit": "bf159aed72157a027075a623205a8533dfe0983c",
+  "review_uuid": "47d46f35-e380-4b5e-910a-58c4e115747e",
+  "reviewed_at": "2027-01-01T23:30:17Z",
+  "reviewed_commit": "991fe851d17f1b825c4343b8245f0f944682500b",
   "reviewer": "Claude Code (orchestrator)",
   "schema": 1,
-  "scope_notes": "Recheck of bc4dfbda-0ab3-4239-9e6d-aa54d20ee35e after reads and model calls were made to respect a running erase, not a second full review. The diff since ca1db5221 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
-  "supersedes_review_uuid": "bc4dfbda-0ab3-4239-9e6d-aa54d20ee35e",
+  "scope_notes": "Recheck of dab6c96d-8bd1-4826-8ca2-64a5da3815e5 after reads and model calls were made to respect a running erase, not a second full review. The diff since b07df2651 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "dab6c96d-8bd1-4826-8ca2-64a5da3815e5",
   "unit": "S3.2.2",
   "unknowns": [
     "The real model was run once on one 20-CPU desktop, on CPU only. No GPU, no download and no slower machine was tested.",

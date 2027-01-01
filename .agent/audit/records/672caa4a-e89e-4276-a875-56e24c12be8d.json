@@ -61,7 +61,7 @@
         "path": "src/menhir/services/recall_pipeline_core.py"
       },
       {
-        "blob": "0252491cc212ae61361c26a1f139679ceab35d45",
+        "blob": "2ce658dd8ecd7b64a4b4f541adf73590b4d2af47",
         "path": "src/menhir/services/recall_pipeline_run.py"
       },
       {
@@ -200,15 +200,15 @@
   ],
   "linked_review_path": ".agent/reviews/menhir-section-audit-S3-S4-recheck-erase-in-progress-2027-01-01.md",
   "method_version": 1,
-  "prior_review_uuid": "c53a1898-bcad-4220-b5b7-30ed77c9ddbb",
+  "prior_review_uuid": "14662c0c-1239-4525-a96a-484492b9e343",
   "repository": "Archolith/menhir",
-  "review_uuid": "b62597a7-9c3a-4ebc-bf35-c6b4238e439c",
-  "reviewed_at": "2027-01-01T21:28:39Z",
-  "reviewed_commit": "bf159aed72157a027075a623205a8533dfe0983c",
+  "review_uuid": "672caa4a-e89e-4276-a875-56e24c12be8d",
+  "reviewed_at": "2027-01-01T23:30:17Z",
+  "reviewed_commit": "991fe851d17f1b825c4343b8245f0f944682500b",
   "reviewer": "Claude Code (orchestrator)",
   "schema": 1,
-  "scope_notes": "Recheck of c53a1898-bcad-4220-b5b7-30ed77c9ddbb after reads and model calls were made to respect a running erase, not a second full review. The diff since ca1db5221 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
-  "supersedes_review_uuid": "c53a1898-bcad-4220-b5b7-30ed77c9ddbb",
+  "scope_notes": "Recheck of 14662c0c-1239-4525-a96a-484492b9e343 after reads and model calls were made to respect a running erase, not a second full review. The diff since b07df2651 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "14662c0c-1239-4525-a96a-484492b9e343",
   "unit": "S3.2.1",
   "unknowns": [
     "Nothing was run on a live Neo4j or FalkorDB for this review.",

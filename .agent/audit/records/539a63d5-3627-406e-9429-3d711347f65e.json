@@ -49,7 +49,7 @@
         "path": "src/menhir/domain/retrieval_tuning.py"
       },
       {
-        "blob": "64076b6b6b9d0fdc4e1f6743fc0d48a4d4f1ba54",
+        "blob": "a5c68f0a024a21bd3c6461be9cedc91f12943f14",
         "path": "src/menhir/domain/temporal_intent.py"
       },
       {
@@ -65,7 +65,7 @@
         "path": "src/menhir/services/assertion_pipeline.py"
       },
       {
-        "blob": "0252491cc212ae61361c26a1f139679ceab35d45",
+        "blob": "2ce658dd8ecd7b64a4b4f541adf73590b4d2af47",
         "path": "src/menhir/services/recall_pipeline_run.py"
       },
       {
@@ -169,15 +169,15 @@
   ],
   "linked_review_path": ".agent/reviews/menhir-section-audit-S3-S4-recheck-erase-in-progress-2027-01-01.md",
   "method_version": 1,
-  "prior_review_uuid": "ff4a2edf-03b1-44a1-9af9-5c38bc1e2b25",
+  "prior_review_uuid": "ce08d265-6eba-442d-a34c-679026b6edeb",
   "repository": "Archolith/menhir",
-  "review_uuid": "bbff6931-fd57-4717-838e-a76e7f9f39bf",
-  "reviewed_at": "2027-01-01T21:28:50Z",
-  "reviewed_commit": "bf159aed72157a027075a623205a8533dfe0983c",
+  "review_uuid": "539a63d5-3627-406e-9429-3d711347f65e",
+  "reviewed_at": "2027-01-01T23:30:17Z",
+  "reviewed_commit": "991fe851d17f1b825c4343b8245f0f944682500b",
   "reviewer": "Claude Code (orchestrator)",
   "schema": 1,
-  "scope_notes": "Recheck of ff4a2edf-03b1-44a1-9af9-5c38bc1e2b25 after reads and model calls were made to respect a running erase, not a second full review. The diff since ae742b591 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
-  "supersedes_review_uuid": "ff4a2edf-03b1-44a1-9af9-5c38bc1e2b25",
+  "scope_notes": "Recheck of ce08d265-6eba-442d-a34c-679026b6edeb after reads and model calls were made to respect a running erase, not a second full review. The diff since bab4094f6 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "ce08d265-6eba-442d-a34c-679026b6edeb",
   "unit": "S3.3.4",
   "unknowns": [
     "Only the cues named in the findings and the three 'when/before/after I' cues were tried; the cue lists of the other intents were read, not run.",

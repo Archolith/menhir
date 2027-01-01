@@ -45,7 +45,7 @@
         "path": "src/menhir/domain/recall.py"
       },
       {
-        "blob": "69762db2c4f772108b0e3a02d8166388e29e7549",
+        "blob": "23bcf8864a9f01b87213da256ec77e8af31b453f",
         "path": "src/menhir/domain/scalar_view_authority.py"
       },
       {
@@ -57,7 +57,7 @@
         "path": "src/menhir/domain/stale_lead.py"
       },
       {
-        "blob": "64076b6b6b9d0fdc4e1f6743fc0d48a4d4f1ba54",
+        "blob": "a5c68f0a024a21bd3c6461be9cedc91f12943f14",
         "path": "src/menhir/domain/temporal_intent.py"
       },
       {
@@ -69,7 +69,7 @@
         "path": "src/menhir/mcp/formatters_memory.py"
       },
       {
-        "blob": "5a755c600ee4bb0cc4c424e5ac2c73637c3062fa",
+        "blob": "9a2e834e74b744b3d4abaacc92445829075fd41f",
         "path": "src/menhir/services/context_builder.py"
       },
       {
@@ -81,7 +81,7 @@
         "path": "src/menhir/services/recall_pipeline_notes.py"
       },
       {
-        "blob": "0252491cc212ae61361c26a1f139679ceab35d45",
+        "blob": "2ce658dd8ecd7b64a4b4f541adf73590b4d2af47",
         "path": "src/menhir/services/recall_pipeline_run.py"
       },
       {
@@ -121,6 +121,10 @@
         "path": "tests/test_history_intent_current_advisory.py"
       },
       {
+        "blob": "2d2fc3fdd504309fb3f6fd3ce605e582dd80f2db",
+        "path": "tests/test_history_lane_past_period.py"
+      },
+      {
         "blob": "04785558bce75e0dca54ab5c0746050d307ac5d8",
         "path": "tests/test_issue_923_922_recall_degradation.py"
       },
@@ -151,11 +155,11 @@
     "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
     "test_results": [
       {
-        "command": "python -m pytest -q --run-online tests/test_approximate_recall_listing.py tests/test_assertion_operations_fail_closed.py tests/test_authority_requires_lane.py tests/test_counting_recall_authority_only.py tests/test_history_intent_current_advisory.py tests/test_issue_923_922_recall_degradation.py tests/test_s3_f1f2_enum_and_timestamp_fixes.py tests/test_scalar_view_freshness.py tests/test_stale_lead_demotion.py tests/test_past_period_current_advisory.py (Neo4j 2026.11.0 and falkordblite 1.0.0; counted from one combined run; not run here, CI only: tests/e2e/test_e2e_18_opt_out.py) [258 passed]",
+        "command": "python -m pytest -q --run-online tests/test_approximate_recall_listing.py tests/test_assertion_operations_fail_closed.py tests/test_authority_requires_lane.py tests/test_counting_recall_authority_only.py tests/test_history_intent_current_advisory.py tests/test_history_lane_past_period.py tests/test_issue_923_922_recall_degradation.py tests/test_s3_f1f2_enum_and_timestamp_fixes.py tests/test_scalar_view_freshness.py tests/test_stale_lead_demotion.py tests/test_past_period_current_advisory.py (Neo4j 2026.11.0 and falkordblite 1.0.0; counted from one combined run) [285 passed]",
         "result": "pass"
       }
     ],
-    "unit_definition_digest": "3de5ffd4a94855047cc6e01c70e6551da7c95570c19d0474d7a69816bfcc3781"
+    "unit_definition_digest": "e0be5350e4b17c7a83d1d65f3e25a692bd129d6ac94f0e0d323290e1ed519921"
   },
   "exclusions": [],
   "findings": [
@@ -172,19 +176,26 @@
       "resolution_review_uuid": null,
       "status": "open",
       "summary": "P3. The current value of a slot is read twice in one recall. The authority lane and the history lane each call fetch_current_scalar_view_for_slot for the same slot."
+    },
+    {
+      "audit": "A14",
+      "finding_id": "39f6509a-4e95-4db0-a7ad-45b375b9cfc6/F18",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Nothing limits how many slots can each bring a list of earlier values to one recall. Every slot among the nearest assertions that changed and passes the relevance floor adds a ranked row and a verdict, so a loosely related slot's earlier values can appear, and the result cap can drop rows whose verdicts stay. In a stubbed recall with the floor at 0, four slots gave four verdicts and two rows (src/menhir/services/recall_pipeline_run.py)."
     }
   ],
   "linked_review_path": ".agent/reviews/menhir-section-audit-S3-S4-recheck-erase-in-progress-2027-01-01.md",
   "method_version": 1,
-  "prior_review_uuid": "8dca0943-061b-4bea-86f6-80ee1b85ab6a",
+  "prior_review_uuid": "9e4c2a22-e0c4-49a0-ae36-f68ed3f60af7",
   "repository": "Archolith/menhir",
-  "review_uuid": "89eb353b-6d04-4910-9860-c3847b156c8e",
-  "reviewed_at": "2027-01-01T21:29:21Z",
-  "reviewed_commit": "bf159aed72157a027075a623205a8533dfe0983c",
+  "review_uuid": "42523ca1-267c-4c29-8c88-6c2a64083f6c",
+  "reviewed_at": "2027-01-01T23:30:17Z",
+  "reviewed_commit": "991fe851d17f1b825c4343b8245f0f944682500b",
   "reviewer": "Claude Code (orchestrator)",
   "schema": 1,
-  "scope_notes": "Recheck of 8dca0943-061b-4bea-86f6-80ee1b85ab6a after reads and model calls were made to respect a running erase, not a second full review. The diff since ae742b591 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
-  "supersedes_review_uuid": "8dca0943-061b-4bea-86f6-80ee1b85ab6a",
+  "scope_notes": "Recheck of 9e4c2a22-e0c4-49a0-ae36-f68ed3f60af7 after reads and model calls were made to respect a running erase, not a second full review. The diff since bab4094f6 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "9e4c2a22-e0c4-49a0-ae36-f68ed3f60af7",
   "unit": "S3.6.2",
   "unknowns": [
     "The fix for #1945 was tested through RecallService with stubbed stores, not on a live database.",
@@ -259,8 +270,8 @@
     },
     {
       "audit": "A14",
-      "notes": "F14 fixed by #1948.",
-      "verdict": "pass"
+      "notes": "See F18.",
+      "verdict": "fail"
     },
     {
       "audit": "A15",

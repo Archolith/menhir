@@ -145,11 +145,11 @@
         "path": "src/menhir/mcp/tools/recall/build_context.py"
       },
       {
-        "blob": "5a755c600ee4bb0cc4c424e5ac2c73637c3062fa",
+        "blob": "9a2e834e74b744b3d4abaacc92445829075fd41f",
         "path": "src/menhir/services/context_builder.py"
       },
       {
-        "blob": "0252491cc212ae61361c26a1f139679ceab35d45",
+        "blob": "2ce658dd8ecd7b64a4b4f541adf73590b4d2af47",
         "path": "src/menhir/services/recall_pipeline_run.py"
       },
       {
@@ -171,6 +171,10 @@
       {
         "blob": "684eeda7c98c020f9a7a8d91b81689288a8f8468",
         "path": "tests/test_context_packing_172.py"
+      },
+      {
+        "blob": "2d2fc3fdd504309fb3f6fd3ce605e582dd80f2db",
+        "path": "tests/test_history_lane_past_period.py"
       }
     ],
     "observed_callers": [
@@ -182,11 +186,11 @@
     "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
     "test_results": [
       {
-        "command": "python -m pytest -q --run-online tests/test_context_builder.py tests/test_context_packing_172.py tests/test_context_builder_history_verdict.py tests/test_all_warden_labels.py tests/test_conflicts_on_still_true_questions.py (Neo4j 2026.11.0 and falkordblite 1.0.0; counted from one combined run) [172 passed]",
+        "command": "python -m pytest -q --run-online tests/test_context_builder.py tests/test_context_packing_172.py tests/test_context_builder_history_verdict.py tests/test_all_warden_labels.py tests/test_conflicts_on_still_true_questions.py tests/test_history_lane_past_period.py (Neo4j 2026.11.0 and falkordblite 1.0.0; counted from one combined run) [199 passed]",
         "result": "pass"
       }
     ],
-    "unit_definition_digest": "be153849a3f753316482da8b1f664481400aa4d844e647f668f9a94f7d523914"
+    "unit_definition_digest": "12a11d1a24b19a96885e940e72bd2432c90f5dd8af39a279dad7bcf9bc62b9b0"
   },
   "exclusions": [],
   "findings": [
@@ -249,15 +253,15 @@
   ],
   "linked_review_path": ".agent/reviews/menhir-section-audit-S3-S4-recheck-erase-in-progress-2027-01-01.md",
   "method_version": 1,
-  "prior_review_uuid": "69f295b3-7034-4ad3-9676-46063a91df70",
+  "prior_review_uuid": "4b5ae4c2-9004-4c0a-a95c-fd422027514a",
   "repository": "Archolith/menhir",
-  "review_uuid": "5bcd8624-4ad7-4da7-beb9-39c3ab05ba71",
-  "reviewed_at": "2027-01-01T21:29:02Z",
-  "reviewed_commit": "bf159aed72157a027075a623205a8533dfe0983c",
+  "review_uuid": "91fb8575-2515-4736-b76c-4d81917d4bd6",
+  "reviewed_at": "2027-01-01T23:30:17Z",
+  "reviewed_commit": "991fe851d17f1b825c4343b8245f0f944682500b",
   "reviewer": "Claude Code (orchestrator)",
   "schema": 1,
-  "scope_notes": "Recheck of 69f295b3-7034-4ad3-9676-46063a91df70 after reads and model calls were made to respect a running erase, not a second full review. The diff since ae742b591 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
-  "supersedes_review_uuid": "69f295b3-7034-4ad3-9676-46063a91df70",
+  "scope_notes": "Recheck of 4b5ae4c2-9004-4c0a-a95c-fd422027514a after reads and model calls were made to respect a running erase, not a second full review. The diff since b07df2651 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "4b5ae4c2-9004-4c0a-a95c-fd422027514a",
   "unit": "S3.5.10",
   "unknowns": [
     "When labels are dropped to fit the budget, truncated may stay false; read from code, not run.",

@@ -85,7 +85,7 @@
         "path": "src/menhir/services/recall_pipeline_history.py"
       },
       {
-        "blob": "0252491cc212ae61361c26a1f139679ceab35d45",
+        "blob": "2ce658dd8ecd7b64a4b4f541adf73590b4d2af47",
         "path": "src/menhir/services/recall_pipeline_run.py"
       },
       {
@@ -273,15 +273,15 @@
   ],
   "linked_review_path": ".agent/reviews/menhir-section-audit-S3-S4-recheck-erase-in-progress-2027-01-01.md",
   "method_version": 1,
-  "prior_review_uuid": "0aec9fa7-e5b0-4f8c-b43c-47a642504073",
+  "prior_review_uuid": "fbf17c8c-e501-4e78-8988-02b8aa0982ac",
   "repository": "Archolith/menhir",
-  "review_uuid": "4cab39a6-a498-49f4-852d-a0863602252d",
-  "reviewed_at": "2027-01-01T21:29:04Z",
-  "reviewed_commit": "bf159aed72157a027075a623205a8533dfe0983c",
+  "review_uuid": "c156a01a-5c5e-478f-993f-8948d3fd3036",
+  "reviewed_at": "2027-01-01T23:30:17Z",
+  "reviewed_commit": "991fe851d17f1b825c4343b8245f0f944682500b",
   "reviewer": "Claude Code (orchestrator)",
   "schema": 1,
-  "scope_notes": "Recheck of 0aec9fa7-e5b0-4f8c-b43c-47a642504073 after reads and model calls were made to respect a running erase, not a second full review. The diff since ca1db5221 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
-  "supersedes_review_uuid": "0aec9fa7-e5b0-4f8c-b43c-47a642504073",
+  "scope_notes": "Recheck of fbf17c8c-e501-4e78-8988-02b8aa0982ac after reads and model calls were made to respect a running erase, not a second full review. The diff since b07df2651 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "fbf17c8c-e501-4e78-8988-02b8aa0982ac",
   "unit": "S3.5.11",
   "unknowns": [
     "Whether one memory can appear twice in the ranked list, and so exceed the limit, was not settled.",

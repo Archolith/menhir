@@ -29,7 +29,7 @@
         "path": "src/menhir/domain/recall.py"
       },
       {
-        "blob": "69762db2c4f772108b0e3a02d8166388e29e7549",
+        "blob": "23bcf8864a9f01b87213da256ec77e8af31b453f",
         "path": "src/menhir/domain/scalar_view_authority.py"
       },
       {
@@ -49,7 +49,7 @@
         "path": "src/menhir/services/recall_pipeline_core.py"
       },
       {
-        "blob": "0252491cc212ae61361c26a1f139679ceab35d45",
+        "blob": "2ce658dd8ecd7b64a4b4f541adf73590b4d2af47",
         "path": "src/menhir/services/recall_pipeline_run.py"
       },
       {
@@ -139,15 +139,15 @@
   ],
   "linked_review_path": ".agent/reviews/menhir-section-audit-S3-S4-recheck-erase-in-progress-2027-01-01.md",
   "method_version": 1,
-  "prior_review_uuid": "5be055c9-8697-4853-acda-3d3925409a28",
+  "prior_review_uuid": "fbeb8af7-9ba7-40ab-a64d-731f1db6036f",
   "repository": "Archolith/menhir",
-  "review_uuid": "48833711-c858-4f3d-9ffa-76142fae9963",
-  "reviewed_at": "2027-01-01T21:28:45Z",
-  "reviewed_commit": "bf159aed72157a027075a623205a8533dfe0983c",
+  "review_uuid": "51494a69-ecaf-4179-b751-117cdfa37fff",
+  "reviewed_at": "2027-01-01T23:30:17Z",
+  "reviewed_commit": "991fe851d17f1b825c4343b8245f0f944682500b",
   "reviewer": "Claude Code (orchestrator)",
   "schema": 1,
-  "scope_notes": "Recheck of 5be055c9-8697-4853-acda-3d3925409a28 after reads and model calls were made to respect a running erase, not a second full review. The diff since ca1db5221 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
-  "supersedes_review_uuid": "5be055c9-8697-4853-acda-3d3925409a28",
+  "scope_notes": "Recheck of fbeb8af7-9ba7-40ab-a64d-731f1db6036f after reads and model calls were made to respect a running erase, not a second full review. The diff since bab4094f6 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "fbeb8af7-9ba7-40ab-a64d-731f1db6036f",
   "unit": "S3.2.4",
   "unknowns": [
     "The newer-evidence query was read, not run, on either engine, and its cost was not measured.",
