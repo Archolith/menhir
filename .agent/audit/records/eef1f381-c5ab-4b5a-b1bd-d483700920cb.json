@@ -1,0 +1,337 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "fb62b0e13a3843b68c2e08774ea77676289495ac",
+        "path": "src/menhir/domain/artifact_role.py"
+      },
+      {
+        "blob": "de2e32f55ba5c122709b08299474f181d7f53acc",
+        "path": "src/menhir/domain/intent_affinity.py"
+      },
+      {
+        "blob": "a98a51e6df21ca4e900e06e2ff27f63284bfc545",
+        "path": "src/menhir/domain/metadata_strings.py"
+      },
+      {
+        "blob": "c36158284ff91ac08e85b45d00a8e7a8d240a323",
+        "path": "src/menhir/domain/namespace.py"
+      },
+      {
+        "blob": "9c48a69fdca84c0318bb06e87eceacb448fecc68",
+        "path": "src/menhir/domain/oracle_combiner.py"
+      },
+      {
+        "blob": "ce90ea4059ff1bec89292aad9c6e44e635a85712",
+        "path": "src/menhir/domain/oracles.py"
+      },
+      {
+        "blob": "40161b100e02e8b490a968eb3eaff97ec5b27b1d",
+        "path": "src/menhir/domain/query_intent.py"
+      },
+      {
+        "blob": "db9e7708d1b87fc89ae9cee331dfb1fef2e94069",
+        "path": "src/menhir/domain/scope.py"
+      },
+      {
+        "blob": "2871d92b4c5e9ffec2db2062507329b2e08626f0",
+        "path": "src/menhir/domain/self_reinforcement.py"
+      },
+      {
+        "blob": "ca8b05ff461074609078efaa5d3c97ad2563926f",
+        "path": "src/menhir/domain/temporal.py"
+      },
+      {
+        "blob": "9cb22787529a54cfed51e0794edf18e7e13ab19b",
+        "path": "src/menhir/domain/warden.py"
+      },
+      {
+        "blob": "9500eb9b3d20a173cd70580968dccee0f1905ad9",
+        "path": "src/menhir/infrastructure/base/candidate_provenance.py"
+      },
+      {
+        "blob": "43667c2a1fb2292fbffb2184ff399d58559c9ebe",
+        "path": "src/menhir/infrastructure/cypher.py"
+      },
+      {
+        "blob": "78e351c791a24649be2182ea3fdeb46c34bdfe9d",
+        "path": "src/menhir/infrastructure/memory_queries_candidate.py"
+      },
+      {
+        "blob": "8497d956b7642b99b0ae0fadc183382ac7690a07",
+        "path": "src/menhir/infrastructure/neo4j_backend/pending_reads.py"
+      },
+      {
+        "blob": "6bfe48ad93bdf0f8584308b5b1c09291354082d5",
+        "path": "src/menhir/services/assertion_pipeline.py"
+      },
+      {
+        "blob": "ed19964d5d63041097738c589d21c46eea605a7a",
+        "path": "src/menhir/services/oracle_executor.py"
+      },
+      {
+        "blob": "089b9363336ba9446c051bd99a414a8977a9043f",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "c61a6a1af3151c27ca787d826bea5f529e3a9435",
+        "path": "src/menhir/services/recall_policies.py"
+      },
+      {
+        "blob": "96f4843d09b7f90131d7114d2a01582def332d25",
+        "path": "src/menhir/services/recall_support_adjacency.py"
+      },
+      {
+        "blob": "73539cfa490b14625b95d1690a2313ced7ab7cac",
+        "path": "src/menhir/services/recall_support_frontier.py"
+      },
+      {
+        "blob": "40374d2ad1a4b7fa16d7b02f5288464f25e24a2e",
+        "path": "src/menhir/services/retrieval_oracles.py"
+      },
+      {
+        "blob": "ba171593c0eb8fd4b293e1a6af60aca65d85c6d9",
+        "path": "tests/test_intent_oracle.py"
+      },
+      {
+        "blob": "a87183008d34d452f0e646da5ad3b917f0543e6e",
+        "path": "tests/test_oracle_live_inputs_579_566.py"
+      },
+      {
+        "blob": "79caba3f3bf5d71dfd54cbd22fb26ab17f036a09",
+        "path": "tests/test_retrieval_oracles.py"
+      },
+      {
+        "blob": "686fd1be2f6df655bb359172622cd7cd14832a9f",
+        "path": "tests/test_s3_c9_oracle_intent.py"
+      },
+      {
+        "blob": "ba558c736c46af0ba03b288f6b508888768a3905",
+        "path": "tests/test_s3_f1_namespace_reads.py"
+      },
+      {
+        "blob": "d4333904faa225f217e9e20397d49f506dccc5f0",
+        "path": "tests/test_s3_f3_temporal_cutoffs.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/services/assertion_pipeline.py",
+      "src/menhir/services/oracle_executor.py",
+      "src/menhir/services/recall_support_frontier.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_intent_oracle.py tests/test_oracle_live_inputs_579_566.py tests/test_retrieval_oracles.py tests/test_s3_c9_oracle_intent.py tests/test_s3_f1_namespace_reads.py tests/test_s3_f3_temporal_cutoffs.py [153 passed]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "68fbfef04a2abdabc954010e8642886bd49f19f3f4abb3c8ac86fff67f969414"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A01",
+      "finding_id": "97edadaa-8806-4d5d-a872-c35de91f8dca/F01",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Six query inputs of the oracles are never supplied. No src caller sets QueryContext.repo, branch, symbols, tests, as_of_time or as_of_world_only. The repo and branch axes of ScopeOracle and the symbol and test overlap of StructureOracle therefore never act in recall. The StructureOracle docstring says so for symbols and tests; nothing says so for the rest."
+    },
+    {
+      "audit": "A09",
+      "finding_id": "97edadaa-8806-4d5d-a872-c35de91f8dca/F02",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The text scorer behind SemanticOracle is never reached in recall. Recall always supplies the similarity, and default_oracles() is called without a scorer, so the semantic_scorer parameter and the word-overlap scorer matter only to tests."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "97edadaa-8806-4d5d-a872-c35de91f8dca/F03",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A non-finite similarity would score as a perfect match. _oracle_similarity in recall_policies.py returns 1.0 for NaN, because min(1.0, nan) is 1.0, so SemanticOracle's own check never sees it. Search drops non-finite scores earlier and no other source of one was found."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "97edadaa-8806-4d5d-a872-c35de91f8dca/F04",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. No test follows an intent result into the combiner. Tests check the oracle's result alone. A change to the affinity weights or to how the combiner treats NEUTRAL would not fail this unit's tests. Nothing pins that structure overlap uses files only when the query has only files."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "97edadaa-8806-4d5d-a872-c35de91f8dca/F05",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The 'no_temporal_anchor' note is wrong when only created_at is known. Under a world-time as-of query a candidate with only created_at gets this note although an anchor exists. The score is right."
+    },
+    {
+      "audit": "A13",
+      "finding_id": "97edadaa-8806-4d5d-a872-c35de91f8dca/F06",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The module header lists the wrong default oracles. It names Evidence as part of the cheap set. default_oracles returns Intent instead and leaves Evidence out."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-recheck-issue1499-self-tiers-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": "8848bade-f7b4-48b7-865c-6c5f8cc8eddd",
+  "repository": "Archolith/menhir",
+  "review_uuid": "eef1f381-c5ab-4b5a-b1bd-d483700920cb",
+  "reviewed_at": "2027-01-01T03:54:48Z",
+  "reviewed_commit": "6d87b58e7f5f4b17fbdd651d2a7cf7be891ded6e",
+  "reviewer": "Claude Code (orchestrator)",
+  "schema": 1,
+  "scope_notes": "Recheck of 8848bade-f7b4-48b7-865c-6c5f8cc8eddd after the self-tier fix for recall without a namespace (#1499), not a second full review. The diff since bfd9bdefa in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "8848bade-f7b4-48b7-865c-6c5f8cc8eddd",
+  "unit": "S3.3.2",
+  "unknowns": [
+    "Whether an episode receipt's own source should win over the episode's source for evidence kinds was not traced.",
+    "Nothing was run on a live Neo4j or FalkorDB for this review."
+  ],
+  "unwired_code": [
+    {
+      "disposition": "remove",
+      "evidence": "Searched src, tests and scripts: only its definition remains.",
+      "reachability": "ORPHANED",
+      "reason": "Scope and temporal metadata are now read by the shared domain helpers.",
+      "symbol": "src/menhir/services/retrieval_oracles.py#_s"
+    },
+    {
+      "disposition": "keep",
+      "evidence": "default_oracles leaves it out, and no src code builds one. Only the inline type check and tests name it.",
+      "reachability": "TEST_ONLY",
+      "reason": "Its docstring and the zero weight for its family record that it is an opt-in diagnostic.",
+      "symbol": "src/menhir/services/retrieval_oracles.py#EvidenceOracle"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Its callers in src are SemanticOracle's fallback branch only, and both places that build candidates (recall_support_frontier.py and recall_support_adjacency.py) always set the precomputed similarity.",
+      "reachability": "TEST_ONLY",
+      "reason": "It is SemanticOracle's default when no similarity is supplied. Removing it means making the similarity required.",
+      "symbol": "src/menhir/services/retrieval_oracles.py#LexicalSemanticScorer.similarity"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Its callers in src are SemanticOracle's fallback branch only, and both places that build candidates (recall_support_frontier.py and recall_support_adjacency.py) always set the precomputed similarity.",
+      "reachability": "TEST_ONLY",
+      "reason": "It is SemanticOracle's default when no similarity is supplied. Removing it means making the similarity required.",
+      "symbol": "src/menhir/services/retrieval_oracles.py#_tokens"
+    }
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F01, F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F01, F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}

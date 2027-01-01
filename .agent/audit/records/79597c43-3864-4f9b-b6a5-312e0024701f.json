@@ -1,0 +1,359 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "c0939e451a117c6e83d391b7eb737ec2b899394f",
+        "path": "src/menhir/api/routes_bootstrap.py"
+      },
+      {
+        "blob": "569938f53803e5aa5e9924c7cc3646898418710a",
+        "path": "src/menhir/api/routes_support_context.py"
+      },
+      {
+        "blob": "e2eaded59a5f5be31adf0f627df25758d55048c2",
+        "path": "src/menhir/api/routes_support_core.py"
+      },
+      {
+        "blob": "c86fe92719fc159f0f609195906518286302ce2f",
+        "path": "src/menhir/cli/_backend_context.py"
+      },
+      {
+        "blob": "b557825bc3baa05caa50aec31cd3bd082a5c34b4",
+        "path": "src/menhir/cli/bootstrap.py"
+      },
+      {
+        "blob": "e35816e0b09155f193f4a7081419e16fda2fa4e6",
+        "path": "src/menhir/cli/hook.py"
+      },
+      {
+        "blob": "15211664497bedd22fa7b477e6a8e43e8cadc703",
+        "path": "src/menhir/cli/output.py"
+      },
+      {
+        "blob": "64d904d888aad2f41906c44989350ad8fccadbbf",
+        "path": "src/menhir/core/backend_client_ops_recall.py"
+      },
+      {
+        "blob": "f1225a35841ece4eb68116c1d5a4735a7804934d",
+        "path": "src/menhir/core/backend_protocol_recall.py"
+      },
+      {
+        "blob": "e4fe14890c977668f4963b84c6281c97cc89ae08",
+        "path": "src/menhir/core/backend_runtime_data_ops_recall.py"
+      },
+      {
+        "blob": "81bfddfbf03eab03c6d139f2131ef4af050bcadc",
+        "path": "src/menhir/core/backend_scrub.py"
+      },
+      {
+        "blob": "595f6d5d172492b40f8c5ebcfb0da3342c1bcefb",
+        "path": "src/menhir/core/bootstrap.py"
+      },
+      {
+        "blob": "c661f08ad0bf2cc1239b3bf253ba5503186c4f8d",
+        "path": "src/menhir/domain/context_packing.py"
+      },
+      {
+        "blob": "c36158284ff91ac08e85b45d00a8e7a8d240a323",
+        "path": "src/menhir/domain/namespace.py"
+      },
+      {
+        "blob": "6d6131e04d30975640d1e20eb914efd8ef3b9195",
+        "path": "src/menhir/domain/profile_line.py"
+      },
+      {
+        "blob": "0f8357bb1d516975225aed90aac48f86e54d51da",
+        "path": "src/menhir/domain/recall.py"
+      },
+      {
+        "blob": "a38c55ef07eab99195dec452bc80ec4e3abb409c",
+        "path": "src/menhir/domain/recall_secret_guard.py"
+      },
+      {
+        "blob": "3fe1f650bbc78058a5906eda49a9019e7a0a111f",
+        "path": "src/menhir/domain/retrieval_tuning.py"
+      },
+      {
+        "blob": "ca8b05ff461074609078efaa5d3c97ad2563926f",
+        "path": "src/menhir/domain/temporal.py"
+      },
+      {
+        "blob": "b6ffc083ba2539ebe02bbb6e18aa7e199b10fa34",
+        "path": "src/menhir/domain/value_change.py"
+      },
+      {
+        "blob": "ba28d652916f8b495515210377c15ab3e184bab5",
+        "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_lifecycle.py"
+      },
+      {
+        "blob": "23f84fb2ca1f22b88295b6e5c55f9b1ca27f18ba",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_work_artifacts.py"
+      },
+      {
+        "blob": "d03d6135b27802ba07b0dadc8c73fe29d8686bd1",
+        "path": "src/menhir/infrastructure/todo_context_search.py"
+      },
+      {
+        "blob": "370b4cf13e182cb509a7c0adc00f11da4aa402ba",
+        "path": "src/menhir/infrastructure/todo_repository_search.py"
+      },
+      {
+        "blob": "88e3861449f29558d6373ca3ac16f6162c3844b8",
+        "path": "src/menhir/mcp/contracts_tool.py"
+      },
+      {
+        "blob": "ed04f380568815871f920107eb359ff341b86f22",
+        "path": "src/menhir/mcp/formatters.py"
+      },
+      {
+        "blob": "64f2d02c26640f9d8ff1a2c70e141d1189d3653c",
+        "path": "src/menhir/mcp/formatters_warnings.py"
+      },
+      {
+        "blob": "87ca7b5d6be9522baebc2dc5930e592573acc4d6",
+        "path": "src/menhir/mcp/service_access.py"
+      },
+      {
+        "blob": "ce0f5804e1f611580e36ad4cd0d6b3a90f5edba4",
+        "path": "src/menhir/mcp/tools/recall/__init__.py"
+      },
+      {
+        "blob": "02238ecf4027f1acd0629dadc550c2683fc8199f",
+        "path": "src/menhir/mcp/tools/recall/build_context.py"
+      },
+      {
+        "blob": "62662b220cb2d79497670afd2b78707ef4fdb58f",
+        "path": "src/menhir/services/context_builder.py"
+      },
+      {
+        "blob": "089b9363336ba9446c051bd99a414a8977a9043f",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "aab57d609e383e80d59c4838062d2fd7bb502167",
+        "path": "tests/test_context_builder.py"
+      },
+      {
+        "blob": "f4777e26f24e7470b2f0b82a0cca0fe3eccc9f89",
+        "path": "tests/test_context_builder_history_verdict.py"
+      },
+      {
+        "blob": "684eeda7c98c020f9a7a8d91b81689288a8f8468",
+        "path": "tests/test_context_packing_172.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/routes_support_context.py",
+      "src/menhir/cli/bootstrap.py",
+      "src/menhir/cli/output.py",
+      "src/menhir/mcp/tools/recall/__init__.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_context_builder.py tests/test_context_packing_172.py tests/test_context_builder_history_verdict.py [115 passed]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "7e8a7138e0b2ee5304c12ef0f252859e76d7932aece4168a23d1060d5c247b0d"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F01",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "Authority block packing uses break instead of continue on budget overflow, dropping all subsequent smaller authority verdicts (context_builder.py:491-496; duplicate of #1290)."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "d7d8bc95-1033-41ca-a7b4-326bad856530/F14",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Merging near-duplicates depends on their order. A memory joins the first kept entry it matches. When a better one replaces that entry, it is not compared with the other kept ones."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "d7d8bc95-1033-41ca-a7b4-326bad856530/F15",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Packing counts the same text again and again. Every offered block recounts the whole text so far, source memories are rendered again, and the full pack can run several times to fit labels. All of it runs on the event loop. The cost was not measured."
+    },
+    {
+      "audit": "A09",
+      "finding_id": "d7d8bc95-1033-41ca-a7b4-326bad856530/F16",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. MENHIR_FRONTIER_SHADOW has no effect on build_context. The context builder never asks recall for a trace, and the shadow comparison is only recorded in one."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "d7d8bc95-1033-41ca-a7b4-326bad856530/F17",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The token budget is checked only at the public edges, with two different defaults. The service and the hook route accept any number, and the default is 4000 in some layers and 2000 in others."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "d7d8bc95-1033-41ca-a7b4-326bad856530/F18",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. REST callers cannot tell a failed search except by reading the text. ContextResult has no search_error field; the failure appears only as a sentence in the context."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "d7d8bc95-1033-41ca-a7b4-326bad856530/F19",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Some trims do not set truncated. At most three to-dos are included and each is cut to 80 characters, without setting the flag."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "d7d8bc95-1033-41ca-a7b4-326bad856530/F20",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. No test covers a verdict that does not fit the budget. Only the order of verdicts is tested, not what happens to later ones when one is too large."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-recheck-issue1499-self-tiers-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": "b3cc62b1-ae66-4444-920c-66e26b620c22",
+  "repository": "Archolith/menhir",
+  "review_uuid": "79597c43-3864-4f9b-b6a5-312e0024701f",
+  "reviewed_at": "2027-01-01T03:55:11Z",
+  "reviewed_commit": "6d87b58e7f5f4b17fbdd651d2a7cf7be891ded6e",
+  "reviewer": "Claude Code (orchestrator)",
+  "schema": 1,
+  "scope_notes": "Recheck of b3cc62b1-ae66-4444-920c-66e26b620c22 after the self-tier fix for recall without a namespace (#1499), not a second full review. The diff since bfd9bdefa in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "b3cc62b1-ae66-4444-920c-66e26b620c22",
+  "unit": "S3.5.10",
+  "unknowns": [
+    "When labels are dropped to fit the budget, truncated may stay false; read from code, not run.",
+    "Whether to-do text is scrubbed before it is counted was not settled; the finished context is scrubbed on every route."
+  ],
+  "unwired_code": [
+    {
+      "disposition": "remove",
+      "evidence": "Searched src and tests: only BuildContextTool is imported, and registration uses its endpoint method.",
+      "reachability": "ORPHANED",
+      "reason": "It holds a second copy of the argument docs that can drift.",
+      "symbol": "src/menhir/mcp/tools/recall/build_context.py#build_context"
+    }
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F17.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F20.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F18, F19.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}

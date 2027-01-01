@@ -10,9 +10,11 @@ import pytest
 
 from menhir.domain.recall import ScoredMemory, TemporalFact
 from menhir.domain.retrieval_trace_models import RelevanceBreakdown
+from menhir.domain.self_identity import self_uuids_for_namespace
 from menhir.mcp.formatters import _compact_scored_item
 from menhir.services.recall_pipeline import _inferred_self_on
 from menhir.services.recall_policies import label_and_collapse_self_tiers
+from tests.test_scalar_history_recall import _build_svc, _setup_search_and_metadata
 
 pytestmark = pytest.mark.unit
 
@@ -190,6 +192,72 @@ def test_inferred_self_on_truth_table():
     # resolve_inferred_mode strips and lower-cases.
     assert _inferred_self_on(SimpleNamespace(inferred_self_mode=" ENFORCE ")) is True
     assert _inferred_self_on(SimpleNamespace(inferred_self_mode="Observe")) is True
+
+
+# ----------------------------------------------------------------- 3. the recall coordinator
+
+
+def _fact_row(node_uuid: str, fact: str) -> dict:
+    return {"node_uuid": node_uuid, "fact": fact, "valid_at": None, "invalid_at": None,
+            "created_at": "2026-12-01T00:00:00Z", "expired_at": None}
+
+
+async def _recall_both_selves(client, adapter, *, owner, mode="enforce", **kwargs):
+    """Recall a pool holding *owner*'s two selves, which share one of the inferred self's facts."""
+    anchored, inferred = self_uuids_for_namespace(owner)
+    _setup_search_and_metadata(client, adapter)
+    client.search_scored_results = [(anchored, "user", 0.85), (inferred, "user-inferred", 0.65)]
+    for row, uuid in zip(adapter.candidate_metadata, (anchored, inferred), strict=True):
+        row.update(uuid=uuid, namespace=owner)
+    adapter.temporal_fact_rows = [
+        _fact_row(anchored, "the user tests on FalkorDB"),
+        _fact_row(inferred, "user tests on FalkorDB"),
+        _fact_row(inferred, "the user prefers short reports"),
+    ]
+    service = _build_svc(client, adapter)
+    service.inferred_self_mode = mode
+    result = await service.recall("q", **kwargs)
+    by_uuid = {sm.uuid: sm for sm in result.results}
+    return [
+        (by_uuid[uuid].self_tier, sorted((f.fact, f.corroborated) for f in by_uuid[uuid].temporal_facts))
+        for uuid in (anchored, inferred)
+    ]
+
+
+UNTOUCHED = [
+    (None, [("the user tests on FalkorDB", False)]),
+    (None, [("the user prefers short reports", False), ("user tests on FalkorDB", False)]),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scope", [{}, {"namespace": None}, {"namespace": ""}, {"namespace": "default"}])
+async def test_recall_labels_and_collapses_default_selves_with_or_without_a_namespace(
+    stub_graphiti_client, stub_memory_graph_adapter, scope,
+):
+    # Fails if leaving the namespace out gives other output than naming the default silo (#1499).
+    assert await _recall_both_selves(
+        stub_graphiti_client, stub_memory_graph_adapter, owner="default", **scope,
+    ) == [
+        ("anchored", [("the user tests on FalkorDB", True)]),
+        ("inferred", [("the user prefers short reports", False)]),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_recall_without_a_namespace_leaves_another_silos_selves_alone(
+    stub_graphiti_client, stub_memory_graph_adapter,
+):
+    assert await _recall_both_selves(
+        stub_graphiti_client, stub_memory_graph_adapter, owner="proj") == UNTOUCHED
+
+
+@pytest.mark.asyncio
+async def test_recall_without_a_namespace_respects_the_switch(
+    stub_graphiti_client, stub_memory_graph_adapter,
+):
+    assert await _recall_both_selves(
+        stub_graphiti_client, stub_memory_graph_adapter, owner="default", mode="off") == UNTOUCHED
 
 
 # ----------------------------------------------------------------- 5. MCP formatter

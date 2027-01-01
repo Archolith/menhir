@@ -1,0 +1,300 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "b557825bc3baa05caa50aec31cd3bd082a5c34b4",
+        "path": "src/menhir/cli/bootstrap.py"
+      },
+      {
+        "blob": "e35816e0b09155f193f4a7081419e16fda2fa4e6",
+        "path": "src/menhir/cli/hook.py"
+      },
+      {
+        "blob": "83e343bc6302a1da553323c24a85fc4161eb27ea",
+        "path": "src/menhir/config/feature_flags.py"
+      },
+      {
+        "blob": "96ebf26ebab691616420f418cc31c0cf100f1c0b",
+        "path": "src/menhir/config/settings_model.py"
+      },
+      {
+        "blob": "7012fc3e2b3dde2c26ff43c161bffad3e0733d9c",
+        "path": "src/menhir/config/settings_model_validation.py"
+      },
+      {
+        "blob": "595f6d5d172492b40f8c5ebcfb0da3342c1bcefb",
+        "path": "src/menhir/core/bootstrap.py"
+      },
+      {
+        "blob": "26fc972fa80b7c92597446e6a2ad79a2a76ee25f",
+        "path": "src/menhir/core/runtime_init.py"
+      },
+      {
+        "blob": "ce90ea4059ff1bec89292aad9c6e44e635a85712",
+        "path": "src/menhir/domain/oracles.py"
+      },
+      {
+        "blob": "3fe1f650bbc78058a5906eda49a9019e7a0a111f",
+        "path": "src/menhir/domain/retrieval_tuning.py"
+      },
+      {
+        "blob": "4971a257c4cdaedac1c947d4f0921219545448ef",
+        "path": "src/menhir/services/cross_encoder_rerank.py"
+      },
+      {
+        "blob": "ed19964d5d63041097738c589d21c46eea605a7a",
+        "path": "src/menhir/services/oracle_executor.py"
+      },
+      {
+        "blob": "68e69391788a829db6101826427753ca4251463c",
+        "path": "src/menhir/services/recall_pipeline_core.py"
+      },
+      {
+        "blob": "089b9363336ba9446c051bd99a414a8977a9043f",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "73539cfa490b14625b95d1690a2313ced7ab7cac",
+        "path": "src/menhir/services/recall_support_frontier.py"
+      },
+      {
+        "blob": "b6c9c6011482f616d3c3b06fe09b07dbbaefdec0",
+        "path": "src/menhir/services/rerank_oracle.py"
+      },
+      {
+        "blob": "fb57672be4c82ef1088a1e2f7f04a4cb91f2f300",
+        "path": "src/menhir/services/scoring_service.py"
+      },
+      {
+        "blob": "3862eb373c1ebba4100c9e68c098e0f0d10294fd",
+        "path": "tests/test_c6_rerank_core.py"
+      },
+      {
+        "blob": "d42d0488ef387e9d8fc8c97b430b813d83eed467",
+        "path": "tests/test_c6_rerank_wiring.py"
+      },
+      {
+        "blob": "a87183008d34d452f0e646da5ad3b917f0543e6e",
+        "path": "tests/test_oracle_live_inputs_579_566.py"
+      },
+      {
+        "blob": "abaec244f44f32310f007d116eae7f9d368c6928",
+        "path": "tests/test_recall_cross_encoder_rerank.py"
+      },
+      {
+        "blob": "64f99475f7e2cec967b79b9cc59a148f2b8d7879",
+        "path": "tests/test_recall_ranking_strategies.py"
+      },
+      {
+        "blob": "4ffda691e7d5e72fadab37f3101aff875c354fdc",
+        "path": "tests/test_rerank_model_cache.py"
+      },
+      {
+        "blob": "98316919478d7fb9e7b03164ff192f987c73d64f",
+        "path": "tests/test_rerank_threads_567.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/cli/bootstrap.py",
+      "src/menhir/core/bootstrap.py",
+      "src/menhir/core/runtime_init.py",
+      "src/menhir/services/recall_pipeline_run.py",
+      "src/menhir/services/recall_support_frontier.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_c6_rerank_core.py tests/test_c6_rerank_wiring.py tests/test_oracle_live_inputs_579_566.py tests/test_recall_cross_encoder_rerank.py tests/test_recall_ranking_strategies.py tests/test_rerank_model_cache.py tests/test_rerank_threads_567.py [197 passed, 2 skipped]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "9e783362fc98b4d87b6e55b4e940f686d241ecef4250282fb891dc58a6a89a5b"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A04",
+      "finding_id": "7fe13d9d-e24b-4e2d-bf98-e736cbd7516e/F01",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The hook waits for a rerank it has already given up on. After the 4 s rerank limit recall continues, but asyncio.run joins the worker thread before it returns, and the hook prints only after that. If model loading or scoring stalls, the whole hook output is late and the 8 s context limit does not hold. Reproduced with a 3 s scorer and a 0.2 s limit: asyncio.run took 3.02 s. With the real model on one 20-CPU desktop, load plus 50 long passages took about 1.4 s, so it needs a stalled or very slow machine."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "7fe13d9d-e24b-4e2d-bf98-e736cbd7516e/F02",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Callers cannot see that reranking is off. While the model is downloading, after a failed pin, and after the third failed attempt (retries then stop until restart), recall uses the fallback order with no note. Only the server log says so."
+    },
+    {
+      "audit": "A12",
+      "finding_id": "7fe13d9d-e24b-4e2d-bf98-e736cbd7516e/F03",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. evaluate_batch and RerankFailed are used only by tests. Recall calls score_batch and gives the executor a PrecomputedBatchOracle; nothing in src registers CrossEncoderRerankOracle with the executor."
+    },
+    {
+      "audit": "A13",
+      "finding_id": "7fe13d9d-e24b-4e2d-bf98-e736cbd7516e/F04",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Two comments still explain the code by Recall Lab. cross_encoder_rerank.py and core/bootstrap.py give a removed tool as the reason for the scoring queue and for clearing the model dir. The behaviour is still right."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "7fe13d9d-e24b-4e2d-bf98-e736cbd7516e/F05",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Some rerank tests do not run the code they name. In test_c6_rerank_wiring.py the preload test calls asyncio.to_thread itself, another searches the source text for two strings, and the hook budget test compares two constants. The long-query test uses a tiny stand-in tokenizer; the pinned one is used only when MENHIR_TEST_RERANK_MODEL_DIR is set."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "7fe13d9d-e24b-4e2d-bf98-e736cbd7516e/F06",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Reranked results have no minimum relevance. Every reranked candidate with a finite score skips the similarity floor and none is dropped for a low score, so a query with no relevant memory can still return up to 7 results scored near 0. How often this happens was not measured."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "7fe13d9d-e24b-4e2d-bf98-e736cbd7516e/F07",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A repeated rerank failure is logged only once per process. warn_once remembers the full message for the life of the process, so a model that fails, recovers and fails the same way again is silent the second time, while messages that differ only in detail each add an entry."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-recheck-issue1499-self-tiers-2026-12-31.md",
+  "method_version": 1,
+  "prior_review_uuid": "a6f7e8ff-9748-4980-b70f-8a9a628a242f",
+  "repository": "Archolith/menhir",
+  "review_uuid": "14a268b0-7863-490c-9f68-874495a5a048",
+  "reviewed_at": "2027-01-01T03:54:39Z",
+  "reviewed_commit": "6d87b58e7f5f4b17fbdd651d2a7cf7be891ded6e",
+  "reviewer": "Claude Code (orchestrator)",
+  "schema": 1,
+  "scope_notes": "Recheck of a6f7e8ff-9748-4980-b70f-8a9a628a242f after the self-tier fix for recall without a namespace (#1499), not a second full review. The diff since bfd9bdefa in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "a6f7e8ff-9748-4980-b70f-8a9a628a242f",
+  "unit": "S3.2.2",
+  "unknowns": [
+    "The real model was run once on one 20-CPU desktop, on CPU only. No GPU, no download and no slower machine was tested.",
+    "The pinned tokenizer's handling of a query over 512 tokens was not run.",
+    "Not every overlap of a model fetch retry with a finishing fetch was modelled.",
+    "Unconfirmed (A04): A stuck scoring call could block every later recall. Servers set no rerank time limit, and the scoring slot is held until the worker ends. No cause of a stuck ONNX call was found.",
+    "Unconfirmed (A03): A failed GPU session could print to standard output. ONNX Runtime prints a message when it falls back to CPU while building a session, which in the hook would come before the JSON reply. It needs a GPU build whose CUDA setup raises; that was not reproduced."
+  ],
+  "unwired_code": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F03, F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F01, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F02, F03, F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F02, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}
