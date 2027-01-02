@@ -1,0 +1,134 @@
+{
+  "schema": 1,
+  "review_uuid": "2149df68-4da7-4471-bab9-01988e7d5b6d",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T01:33:06Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "3a6b7ed5b53c9a8bee8995dc186089f4fdcecc70",
+  "unit": "S1.5.4",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A09"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Offline S1 reachability and wiring review. Traces from 0d6591bee reconciled with the current unit, source changes and caller inventory at 3a6b7ed5b. No credit for unrelated checks or live behavior.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "pass",
+      "notes": "The MCP registry adds staging tools conditionally and the handlers validate observation envelopes."
+    },
+    {
+      "audit": "A09",
+      "verdict": "pass",
+      "notes": "accepts_uploads controls registration. The shadow and write capability properties have no observed production readers. They do not launch extraction."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/cli/__init__.py",
+        "blob": "303becc365aafd2fd04e16e1b9e7d69e71b5fac7"
+      },
+      {
+        "path": "src/menhir/cli/sync.py",
+        "blob": "6fb9b23a531931fa1001612570626b0e3432b80f"
+      },
+      {
+        "path": "src/menhir/config/snapshot_mode.py",
+        "blob": "57b833f6e535e9a806689dd57932a45ef8a9cbe0"
+      },
+      {
+        "path": "src/menhir/mcp/served_metadata.py",
+        "blob": "514824f66891cabafe4f4ceda1fcede1916c977c"
+      },
+      {
+        "path": "src/menhir/mcp/tools/__init__.py",
+        "blob": "d09a141714d9e853075f21fe4a14a651d5a88cd5"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/observation_staging.py",
+        "blob": "29ce69347e0010f069372ed3ec7e043e897b3cf9"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/snapshot_staging.py",
+        "blob": "4435489b01b2e3ae52e7d49fa91a1c1866eb257f"
+      },
+      {
+        "path": "src/menhir/snapshot/observation_envelope.py",
+        "blob": "d2144097910c5c9988c9893c96b0c3e04edb9b57"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol.py",
+        "blob": "a5bc84d0c04210a033d4158bbf9e378ef8679064"
+      },
+      {
+        "path": "src/menhir/snapshot/receive.py",
+        "blob": "7a40cf0143805b880281f677fb1ec52c44b27778"
+      },
+      {
+        "path": "src/menhir/snapshot/upload_client.py",
+        "blob": "504bdd1e85f581d2fb3f4247b1afb145f12188d1"
+      },
+      {
+        "path": "tests/snapshot/test_receiver_and_bundler_guards.py",
+        "blob": "fc3da9728826ed7299efccc425ac89a9d8d7fab6"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_provenance.py",
+        "blob": "5cb9334c22ab0a313b41bbc698ac7cd5ca21d9ac"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_receive.py",
+        "blob": "3d96c3e2e21f83413ba5665a11d825c6e0709060"
+      }
+    ],
+    "unit_definition_digest": "92922c6f332a5ca5ec8de8b2a5ea0cbe709400c70baa536734915cfa1fa190e5",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/cli/sync.py",
+      "src/menhir/mcp/served_metadata.py",
+      "src/menhir/mcp/tools/__init__.py",
+      "src/menhir/snapshot/upload_client.py"
+    ],
+    "configurations": [
+      "Offline source and registration checks on Windows, Python 3.12. No live graph.",
+      "Listed modules are the relevant subset of the combined 82-file run. Overall 1821 passed, 68 deselected, one startup warning."
+    ],
+    "contracts_checked": [
+      "The MCP registry adds staging tools conditionally and the handlers validate observation envelopes.",
+      "accepts_uploads controls registration. The shadow and write capability properties have no observed production readers. They do not launch extraction."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/snapshot/test_snapshot_receive.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend effects and deployed configuration were not verified."
+  ],
+  "linked_review_path": null,
+  "unwired_code": [
+    {
+      "symbol": "src/menhir/config/snapshot_mode.py#SnapshotReceiveMode.extracts_archives",
+      "reachability": "TEST_ONLY",
+      "evidence": "The pinned source scan found extracts_archives referenced by tests but no independent production reference.",
+      "reason": "Keep pending confirmation of indirect or external use.",
+      "disposition": "keep"
+    },
+    {
+      "symbol": "src/menhir/config/snapshot_mode.py#SnapshotReceiveMode.writes_graph",
+      "reachability": "TEST_ONLY",
+      "evidence": "The pinned source scan found writes_graph referenced by tests but no independent production reference.",
+      "reason": "Keep pending confirmation of indirect or external use.",
+      "disposition": "keep"
+    }
+  ]
+}

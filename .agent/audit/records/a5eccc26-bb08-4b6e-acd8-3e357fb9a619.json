@@ -1,0 +1,140 @@
+{
+  "schema": 1,
+  "review_uuid": "a5eccc26-bb08-4b6e-acd8-3e357fb9a619",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T01:33:06Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "3a6b7ed5b53c9a8bee8995dc186089f4fdcecc70",
+  "unit": "S1.5.1",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A09"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Offline S1 reachability and wiring review. Traces from 0d6591bee reconciled with the current unit, source changes and caller inventory at 3a6b7ed5b. No credit for unrelated checks or live behavior.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "pass",
+      "notes": "The sync command invokes selection and the bundler. The observation scan uses the shared selection policy."
+    },
+    {
+      "audit": "A09",
+      "verdict": "pass",
+      "notes": "Root selection and exclusions determine the archive members and scope. The local Git runner is distinct from the CLI wrapper."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/cli/sync.py",
+        "blob": "6fb9b23a531931fa1001612570626b0e3432b80f"
+      },
+      {
+        "path": "src/menhir/config/snapshot_mode.py",
+        "blob": "57b833f6e535e9a806689dd57932a45ef8a9cbe0"
+      },
+      {
+        "path": "src/menhir/infrastructure/project_scanner_selection.py",
+        "blob": "89615e435f3a4c11fbac7fc4d422ad4840b8d824"
+      },
+      {
+        "path": "src/menhir/snapshot/archive_plan.py",
+        "blob": "80c210bb26c853bf8ff5236c09e0f161e061ba94"
+      },
+      {
+        "path": "src/menhir/snapshot/bundler.py",
+        "blob": "fe68ee111cfba32c8d4311518c75c091044e7dfd"
+      },
+      {
+        "path": "src/menhir/snapshot/extract_worker.py",
+        "blob": "6d6a460d6a5b46c661a12c0edbf34ea86bab09bb"
+      },
+      {
+        "path": "src/menhir/snapshot/extraction_writer.py",
+        "blob": "78df163ef8be981990cced321e048e124920cd6c"
+      },
+      {
+        "path": "src/menhir/snapshot/observation.py",
+        "blob": "18613735574cb85716a99e4da5bd37b7f9c453df"
+      },
+      {
+        "path": "src/menhir/snapshot/observation_scan.py",
+        "blob": "4460fda4ca09d7d73d5649ddb7e3a4141191b120"
+      },
+      {
+        "path": "src/menhir/snapshot/policy.py",
+        "blob": "b9a3397d7ae3c631b17689e177ee48d09edd55ea"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol.py",
+        "blob": "a5bc84d0c04210a033d4158bbf9e378ef8679064"
+      },
+      {
+        "path": "src/menhir/snapshot/sync_scope.py",
+        "blob": "70c16b09a18eaf8c7950bf0ca03b981374b35ca6"
+      },
+      {
+        "path": "tests/snapshot/test_hostile_corpus.py",
+        "blob": "d74cc6be09a71df9bdd03ae61ae14d9c2012b9a5"
+      },
+      {
+        "path": "tests/snapshot/test_hostile_manifest.py",
+        "blob": "ca53fefb400491dd7bd79d366996fcafd7bc954c"
+      },
+      {
+        "path": "tests/snapshot/test_limit_boundaries.py",
+        "blob": "a5bccefd52468a8ff8314d790f291b601bd330d8"
+      },
+      {
+        "path": "tests/snapshot/test_secret_filter_814.py",
+        "blob": "0c190aa150cb6edce7458004e6faab32a4d3aaf7"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_bundler.py",
+        "blob": "31011602f9b845b48e0a4145f671ebd8bbf981b0"
+      },
+      {
+        "path": "tests/snapshot/test_sync_cli.py",
+        "blob": "53d842654828796ec5a65142494dc6c21422ca83"
+      },
+      {
+        "path": "tests/snapshot/test_upload_security.py",
+        "blob": "3755d3201f3b4aaed7adf2b7ff19ccdade883982"
+      }
+    ],
+    "unit_definition_digest": "e22139c5320ebd8e83b6a84a7f371482e2e4a4a5a55b78dcbd078fac2118b56c",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/cli/sync.py",
+      "src/menhir/infrastructure/project_scanner_selection.py",
+      "src/menhir/snapshot/extract_worker.py",
+      "src/menhir/snapshot/extraction_writer.py",
+      "src/menhir/snapshot/observation.py"
+    ],
+    "configurations": [
+      "Offline source and registration checks on Windows, Python 3.12. No live graph.",
+      "Listed modules are the relevant subset of the combined 82-file run. Overall 1821 passed, 68 deselected, one startup warning."
+    ],
+    "contracts_checked": [
+      "The sync command invokes selection and the bundler. The observation scan uses the shared selection policy.",
+      "Root selection and exclusions determine the archive members and scope. The local Git runner is distinct from the CLI wrapper."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/snapshot/test_sync_cli.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend effects and deployed configuration were not verified."
+  ],
+  "linked_review_path": null,
+  "unwired_code": []
+}

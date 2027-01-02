@@ -1,0 +1,219 @@
+{
+  "schema": 1,
+  "review_uuid": "aaa2b3c6-c568-47a3-a440-932f2d29ec6f",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T01:33:06Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "3a6b7ed5b53c9a8bee8995dc186089f4fdcecc70",
+  "unit": "S1.7.4",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A09"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Offline S1 reachability and wiring review. Traces from 0d6591bee reconciled with the current unit, source changes and caller inventory at 3a6b7ed5b. No credit for unrelated checks or live behavior.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "pass",
+      "notes": "The CLI registers retire and the MCP registry exposes flags, retirement, restoration and closure. Both backend read paths exist."
+    },
+    {
+      "audit": "A09",
+      "verdict": "pass",
+      "notes": "Explicit operator actions are distinct from automatic decay. Tool profiles and permissions gate available operations."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/api/routes_bootstrap.py",
+        "blob": "c0939e451a117c6e83d391b7eb737ec2b899394f"
+      },
+      {
+        "path": "src/menhir/api/routes_mutations.py",
+        "blob": "a225dc54e58537b395e92a16305a43478e8f0188"
+      },
+      {
+        "path": "src/menhir/cli/__init__.py",
+        "blob": "303becc365aafd2fd04e16e1b9e7d69e71b5fac7"
+      },
+      {
+        "path": "src/menhir/cli/retire_cmd.py",
+        "blob": "c3e12a5b849b1fe2cdf7d3725ec98a9341466826"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_admin.py",
+        "blob": "76c0892476a7e36b048d078ade1bdceb7ded412a"
+      },
+      {
+        "path": "src/menhir/domain/bootstrap_scope.py",
+        "blob": "e18303f712d16bc58ea9290ee7aa5afd99bcce78"
+      },
+      {
+        "path": "src/menhir/domain/recall_visibility.py",
+        "blob": "3e40bd897bacca0b74995a220ecd7b3e9983bd9f"
+      },
+      {
+        "path": "src/menhir/domain/retention.py",
+        "blob": "ac38ffe34aac1614acca7f99625ddcab7f0455b0"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
+        "blob": "50e1bb85482a92e8dcc342dc406e167d1655a8e5"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/timeline.py",
+        "blob": "86bee8b006a320e3746d1688250032bbbaedb37b"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries.py",
+        "blob": "a13b945a2b9c89bc3f2dd9086631b2549d2877b0"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_core.py",
+        "blob": "5459845c4e65054e3c81e9aa05b0539a35012289"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_flagged.py",
+        "blob": "3218ac70bfdfabc76bab6681879b9c6c9a5b2e0d"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_retention.py",
+        "blob": "eca46e205b8f519ee940bcbc6514edb6d7d251fe"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/operator_reads.py",
+        "blob": "0cfc5de5515222ffbcf3f911e5cda2ed05e7c09f"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+        "blob": "7b1813aa84e9a879983f3b8bca92a1bfd4bf18e8"
+      },
+      {
+        "path": "src/menhir/mcp/telemetry/tracker.py",
+        "blob": "f042e871b8791dfd15e2ed0f5bd14524a4c78e9f"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/__init__.py",
+        "blob": "bf1e1b15ffaa10fad4b22557b20bf66bbeb48f24"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/add_memory.py",
+        "blob": "c390b0b3856836b9b2c70935f1174ceeb8019480"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/flag_memory.py",
+        "blob": "ac5ad1cd0811df0bb50d7985ba76df138c63a66a"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/restore_memory.py",
+        "blob": "6d6f386acf18f12163f22c6329f017ac72e99892"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/retire_memory.py",
+        "blob": "2d4d2d9b31942249caf180af7ce0940cdc51e567"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/unflag_memory.py",
+        "blob": "d98960c688dc2ad55ebc5d3688cfcbc8c493afaf"
+      },
+      {
+        "path": "src/menhir/services/auto_mutation_policy.py",
+        "blob": "78bab1644c0a2e1cdb1e7b43cb4ef3872b70c78e"
+      },
+      {
+        "path": "src/menhir/services/retire_judge.py",
+        "blob": "e1d92685695bd3f411a1a7b50f3739f356344dc0"
+      },
+      {
+        "path": "tests/test_backfill_legacy_retention.py",
+        "blob": "7a3af40d29a8695fcaf0b6b5b714358f49d61545"
+      },
+      {
+        "path": "tests/test_bootstrap_scope.py",
+        "blob": "ae5051d5212655580fbdfe6636aac706cd6b9a6b"
+      },
+      {
+        "path": "tests/test_cf238_bootstrap_receipt_identity.py",
+        "blob": "cbc48764ddbc3900439cfe4a139249c1cd8a3b52"
+      },
+      {
+        "path": "tests/test_cf53_bootstrap_pin_requires_flagged.py",
+        "blob": "5becfe854e765315f76dc261ddc3426708e43136"
+      },
+      {
+        "path": "tests/test_cypher_helper_rendering_stable.py",
+        "blob": "00006d3189880a04c2abf82b07462d75af085873"
+      },
+      {
+        "path": "tests/test_high_wave4_pin_scope.py",
+        "blob": "5ac1f7752c4a8a76463daee4e0670fbe89296926"
+      },
+      {
+        "path": "tests/test_issue674_pin_priority.py",
+        "blob": "7787fad6f9accae1f105f3f933e9ca06836dd09f"
+      },
+      {
+        "path": "tests/test_live_source_retention.py",
+        "blob": "4009caf2415d7ffbc91aeef01a95b71da0941d67"
+      },
+      {
+        "path": "tests/test_live_source_retention_live.py",
+        "blob": "7a362157e691004a48730ea420b3996a7751d7c4"
+      },
+      {
+        "path": "tests/test_memory_retire_census.py",
+        "blob": "b19981b58d25d95608e01e59ba624f66d52fb705"
+      },
+      {
+        "path": "tests/test_memory_retire_live.py",
+        "blob": "834f181d7937390da1ba2ff4b70f13a85c632acc"
+      },
+      {
+        "path": "tests/test_memory_retired_reads.py",
+        "blob": "0283fe91b54630c8a0f8cadf50bbb26aea159090"
+      },
+      {
+        "path": "tests/test_merge_retention_live.py",
+        "blob": "01560a623adcb507952ff3469f5715a6dc2e578b"
+      },
+      {
+        "path": "tests/test_migrate_flagged_bootstrap_scope.py",
+        "blob": "094b0c4022ca63710188c24d840d9879da1b0438"
+      }
+    ],
+    "unit_definition_digest": "0aab087281fe19ed26419ccb9813f58d28244c70af4f1610bf2a377489c7c961",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/cli/__init__.py",
+      "src/menhir/infrastructure/memory_queries.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/mcp/tools/ingest/__init__.py"
+    ],
+    "configurations": [
+      "Offline source and registration checks on Windows, Python 3.12. No live graph.",
+      "Listed modules are the relevant subset of the combined 82-file run. Overall 1821 passed, 68 deselected, one startup warning."
+    ],
+    "contracts_checked": [
+      "The CLI registers retire and the MCP registry exposes flags, retirement, restoration and closure. Both backend read paths exist.",
+      "Explicit operator actions are distinct from automatic decay. Tool profiles and permissions gate available operations."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_memory_retire_census.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend effects and deployed configuration were not verified."
+  ],
+  "linked_review_path": null,
+  "unwired_code": []
+}

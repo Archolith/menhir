@@ -1,0 +1,290 @@
+{
+  "schema": 1,
+  "review_uuid": "d342157d-5c88-4a57-a808-78c936a8d458",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T01:33:06Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "3a6b7ed5b53c9a8bee8995dc186089f4fdcecc70",
+  "unit": "S1.4.1",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A09"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Offline S1 reachability and wiring review. Traces from 0d6591bee reconciled with the current unit, source changes and caller inventory at 3a6b7ed5b. No credit for unrelated checks or live behavior.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "pass",
+      "notes": "Hook capture reaches the selected remote client or local adapter. HTTP and intake reach projection after admission."
+    },
+    {
+      "audit": "A09",
+      "verdict": "pass",
+      "notes": "Capture installation is opt-in. Store-only suppresses projection. The admission route can recover and enqueue a pending projection."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/api/routes_ingest.py",
+        "blob": "123a078449535fe72f89a04e2a121db2540aade3"
+      },
+      {
+        "path": "src/menhir/api/routes_support.py",
+        "blob": "0072e7757cf6624a5746223052f872b20a98bf46"
+      },
+      {
+        "path": "src/menhir/api/routes_support_context.py",
+        "blob": "569938f53803e5aa5e9924c7cc3646898418710a"
+      },
+      {
+        "path": "src/menhir/cli/__init__.py",
+        "blob": "303becc365aafd2fd04e16e1b9e7d69e71b5fac7"
+      },
+      {
+        "path": "src/menhir/cli/hook.py",
+        "blob": "e35816e0b09155f193f4a7081419e16fda2fa4e6"
+      },
+      {
+        "path": "src/menhir/cli/turn_capture.py",
+        "blob": "4be322dd238a11d8913dc100f2489a9f26f0bc82"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_queue.py",
+        "blob": "9000409f71070ca3c3a6d068a623c0da4d655043"
+      },
+      {
+        "path": "src/menhir/domain/erased_write.py",
+        "blob": "2bba242b8fcfe83b410998e7a0d4a2ef28ec7e73"
+      },
+      {
+        "path": "src/menhir/domain/namespace.py",
+        "blob": "c36158284ff91ac08e85b45d00a8e7a8d240a323"
+      },
+      {
+        "path": "src/menhir/domain/secret_scrub.py",
+        "blob": "fe6625e314d713765a5654846e105b61e01f03e9"
+      },
+      {
+        "path": "src/menhir/domain/self_identity.py",
+        "blob": "86c6e12400703ec39dca8419741eab87271431a2"
+      },
+      {
+        "path": "src/menhir/domain/truth/admission_gate.py",
+        "blob": "952bdf814019bea3b826b375828d3399709ee6d5"
+      },
+      {
+        "path": "src/menhir/domain/turn_evidence_payload.py",
+        "blob": "bc7de98c2dcc5ca675641a25d816d23eb657ce71"
+      },
+      {
+        "path": "src/menhir/domain/turn_role.py",
+        "blob": "8286f3e01fd650a3001704c8974cf6f0e3bd068b"
+      },
+      {
+        "path": "src/menhir/domain/utils.py",
+        "blob": "3ff139919542d16c642fac248d51ca41ba9f486e"
+      },
+      {
+        "path": "src/menhir/infrastructure/base/graph_reads.py",
+        "blob": "1873eda222d097d6021ed6b97aacb22d45eb97a7"
+      },
+      {
+        "path": "src/menhir/infrastructure/claim_reread_block.py",
+        "blob": "1bbc04c55b58d4ac87224bf9da8f9919e03d4bba"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle.py",
+        "blob": "295be93966e529cf0b3207b6a4bffea8bfd4c164"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_evidence.py",
+        "blob": "0f787c6f701dd8a17cdb67b95436a844ed417c83"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_ready.py",
+        "blob": "4f25014cf203ac1571f2b1e4575ce2d3ca366f2d"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_attempt_guard.py",
+        "blob": "ffbd0d7757fc065ec41bc0e586386e79eef72ae8"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+        "blob": "dc2c5ac88a88b875bfbd8f70f2ac5922099435f6"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py",
+        "blob": "ceb7ab10ba61ef085d3b5b5c58bb7037c212a438"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/factories.py",
+        "blob": "1e6b2b886df52f017334ea059c60848a84e2c753"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+        "blob": "9ba66dbb5e53e9c9323ab0bdb6dbfd0c6ac8d136"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py",
+        "blob": "ae0f832b3272e4761d49f9b23eddc270cd68ba86"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository.py",
+        "blob": "687d611a289177cf967b23929fbe05cdfef29545"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository_record.py",
+        "blob": "d749f6b3e8d27d4aecb4fa9d2bde98e130470e0b"
+      },
+      {
+        "path": "src/menhir/mcp/tools/__init__.py",
+        "blob": "d09a141714d9e853075f21fe4a14a651d5a88cd5"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/add_memory.py",
+        "blob": "c390b0b3856836b9b2c70935f1174ceeb8019480"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/add_memory_and_track.py",
+        "blob": "6739f52da1ab5d7602ac2909214706513c87c824"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_extraction.py",
+        "blob": "066c973ada28d8016ed47ee79d9c16019d801456"
+      },
+      {
+        "path": "src/menhir/services/evidence_projection.py",
+        "blob": "c2cd4b09eea9050ed39902cec443e3c7e35a735b"
+      },
+      {
+        "path": "src/menhir/services/ingest_intake.py",
+        "blob": "eaa76716a6d1106ecb99f1d4ec8fbf3f0b0ab42d"
+      },
+      {
+        "path": "src/menhir/services/ingest_worker.py",
+        "blob": "bfee6382184d3e384098a5cb266ce043a7b351ca"
+      },
+      {
+        "path": "tests/infrastructure/test_falkor_tier3.py",
+        "blob": "64d6684664c0dbf841a54091460ea81fa1de084f"
+      },
+      {
+        "path": "tests/test_agent_quoted_evidence.py",
+        "blob": "7d80cdad340a9e8e76e7b3d97a31a07e6979adc2"
+      },
+      {
+        "path": "tests/test_agent_quoted_repeat_evidence.py",
+        "blob": "92b22bf2516560fa87690d429cd52f2746c5abfc"
+      },
+      {
+        "path": "tests/test_backend_record_turn_evidence.py",
+        "blob": "f6989c6488b43e87e39fbcb3beaeb92ab4c1c493"
+      },
+      {
+        "path": "tests/test_cf165_turn_evidence_direct.py",
+        "blob": "5743f2d05e9729423fc0caebd73cbeecc415c7ef"
+      },
+      {
+        "path": "tests/test_codex_turn_evidence.py",
+        "blob": "82c90b41947ad12df8c8a5b96ddcddd9da075c1b"
+      },
+      {
+        "path": "tests/test_evidence_projection.py",
+        "blob": "9a583a279a8b1e74bdd3915ae582c8000f1c12f0"
+      },
+      {
+        "path": "tests/test_evidence_projection_live.py",
+        "blob": "bc94c9eb7bdf6a0f486173dd69be89d882838fd9"
+      },
+      {
+        "path": "tests/test_hook_capture_install.py",
+        "blob": "b2418d19c5b51ec42c008bacd913d52068b6abcd"
+      },
+      {
+        "path": "tests/test_memory_admission_hook.py",
+        "blob": "c62cd8f06bd9e9645339a24aeab57258f5938ce7"
+      },
+      {
+        "path": "tests/test_opencode_turn_evidence.py",
+        "blob": "4fde4af2a4eadab33953c381968774a997f037ae"
+      },
+      {
+        "path": "tests/test_turn_capture.py",
+        "blob": "a8211534a9801f346b7823af85f06b2ae299a511"
+      },
+      {
+        "path": "tests/test_turn_evidence.py",
+        "blob": "c07848cee45c2bb2b941091b5cf847d265cdd34d"
+      },
+      {
+        "path": "tests/test_turn_role_extraction_policy.py",
+        "blob": "333fa0146e3a8cf8a09071728e5b5c2bdcee907a"
+      },
+      {
+        "path": "tests/test_turn_role_ingest.py",
+        "blob": "5a0d9dd0a06fe67c7d6abac2024aa178d4cdc9e5"
+      },
+      {
+        "path": "tests/test_turn_role_lifecycle_live.py",
+        "blob": "d14f928c8663045dc28e31ff509c5e1709bfb46d"
+      },
+      {
+        "path": "tests/test_turn_role_resolution.py",
+        "blob": "f73daf3ae33cd4b129d9da76cf7f5f86407c0fcc"
+      },
+      {
+        "path": "tests/test_turn_role_wiring.py",
+        "blob": "a1c75cdc5b068f6a6f72041256bd8826dcf9a4a8"
+      },
+      {
+        "path": "tests/test_turn_stash.py",
+        "blob": "4a0a0f5254213e3a613b8a41a5517797b4cdaccc"
+      }
+    ],
+    "unit_definition_digest": "1f2fa67e0c5fce255488a9c5869f3aee23df48ee444aad647488546328b265ce",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/api/routes_ingest.py",
+      "src/menhir/api/routes_support_context.py",
+      "src/menhir/cli/hook.py",
+      "src/menhir/core/backend_runtime_data_ops_queue.py",
+      "src/menhir/domain/self_identity.py",
+      "src/menhir/domain/truth/admission_gate.py",
+      "src/menhir/infrastructure/episode_lifecycle.py",
+      "src/menhir/infrastructure/falkor_backend/factories.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py",
+      "src/menhir/infrastructure/turn_evidence_repository_record.py",
+      "src/menhir/mcp/tools/ingest/add_memory.py",
+      "src/menhir/mcp/tools/ingest/add_memory_and_track.py",
+      "src/menhir/services/enrichment_steps_extraction.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/ingest_worker.py"
+    ],
+    "configurations": [
+      "Offline source and registration checks on Windows, Python 3.12. No live graph.",
+      "Listed modules are the relevant subset of the combined 82-file run. Overall 1821 passed, 68 deselected, one startup warning."
+    ],
+    "contracts_checked": [
+      "Hook capture reaches the selected remote client or local adapter. HTTP and intake reach projection after admission.",
+      "Capture installation is opt-in. Store-only suppresses projection. The admission route can recover and enqueue a pending projection."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_cf165_turn_evidence_direct.py tests/test_evidence_projection.py tests/test_hook_capture_install.py tests/test_turn_capture.py tests/test_turn_role_extraction_policy.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend effects and deployed configuration were not verified."
+  ],
+  "linked_review_path": null,
+  "unwired_code": []
+}

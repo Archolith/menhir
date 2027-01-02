@@ -1,0 +1,205 @@
+{
+  "schema": 1,
+  "review_uuid": "ee0d11d4-abf6-47f5-ad6d-b728c44eb2f8",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T01:33:06Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "3a6b7ed5b53c9a8bee8995dc186089f4fdcecc70",
+  "unit": "S1.6.7",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A09"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Offline S1 reachability and wiring review. Traces from 0d6591bee reconciled with the current unit, source changes and caller inventory at 3a6b7ed5b. No credit for unrelated checks or live behavior.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "pass",
+      "notes": "The worker selects existing-link finalization, preflight or extraction. Early and extraction steps both call stamp_and_finalize."
+    },
+    {
+      "audit": "A09",
+      "verdict": "pass",
+      "notes": "Claim and gate inputs reach extraction. Optional receipt handling depends on the supplied context."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/domain/graphiti_observation.py",
+        "blob": "92f9d2a013db1aceb21e6dcf26444ac4476ac3f8"
+      },
+      {
+        "path": "src/menhir/domain/ingest_contract_versions.py",
+        "blob": "b155022d6760e48826cfee5173f182030345d8e5"
+      },
+      {
+        "path": "src/menhir/infrastructure/__init__.py",
+        "blob": "8671dd720b5119772e1cc3c0ed71ac5d99d50b9a"
+      },
+      {
+        "path": "src/menhir/infrastructure/evidence_publication_intents.py",
+        "blob": "e5073ddd751f865c17d98fd392e1e5f728ce2eb9"
+      },
+      {
+        "path": "src/menhir/infrastructure/finish_in_thread.py",
+        "blob": "e76684ae95c56def6d552df65590823f0a35b93e"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_candidate_capture.py",
+        "blob": "61e0ce6d637425733a26d82267171c349d21f4cb"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py",
+        "blob": "ae0f832b3272e4761d49f9b23eddc270cd68ba86"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_helpers.py",
+        "blob": "16315ec32d6a86b8330b158e2bc633ca1f72a41d"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_observation_store.py",
+        "blob": "2df93e3c16c801a587b98646ea511df70c52e90c"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_request_log.py",
+        "blob": "85fba0b9a4e36d6e66701562f8f10941df531f48"
+      },
+      {
+        "path": "src/menhir/infrastructure/publish_fence.py",
+        "blob": "302e2a0f4cceb5983f87f9ea3eb16e9c980ab353"
+      },
+      {
+        "path": "src/menhir/services/correlation_service.py",
+        "blob": "b187465425eee068344df5477d047a3b04aa1738"
+      },
+      {
+        "path": "src/menhir/services/embedding_identity.py",
+        "blob": "65d75fed93bbcaa60ca82b6faa8b8d6a0f8ccd07"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps.py",
+        "blob": "415a453440ec7d0112485fba3a22a60b6b2c888d"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_context.py",
+        "blob": "aa59eb41e0f648f0c8bed09f111d937ef23951ce"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_early.py",
+        "blob": "7622e82c41699f8e1f69ae920b173bad20e9efe0"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_extraction.py",
+        "blob": "066c973ada28d8016ed47ee79d9c16019d801456"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_failure.py",
+        "blob": "3de45e2ddbfc0767dac02d0eb70f40f787626609"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_finalize.py",
+        "blob": "d606dc811ed4506e7f6742f3b44092b39afed0f8"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_helpers.py",
+        "blob": "0aab376f7257709f02cb993284d2afc0d14ee1c2"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_repair.py",
+        "blob": "5e7924f344eab0092abf0bfc84d15e9dcce5e406"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_stamp.py",
+        "blob": "b399ec487525f9dc94fd07bf17e67c453c0267fe"
+      },
+      {
+        "path": "src/menhir/services/failure_text.py",
+        "blob": "76c012f83bb92b87f89a42d1a47eddcb5939ce4e"
+      },
+      {
+        "path": "src/menhir/services/ingest_intake.py",
+        "blob": "eaa76716a6d1106ecb99f1d4ec8fbf3f0b0ab42d"
+      },
+      {
+        "path": "src/menhir/services/ingest_models.py",
+        "blob": "7ebdc929292a96e4bc6d21d892710397cbb05715"
+      },
+      {
+        "path": "src/menhir/services/ingest_queue.py",
+        "blob": "32a742afd98f687ede2a36c2c4af45595a45df05"
+      },
+      {
+        "path": "src/menhir/services/ingest_service.py",
+        "blob": "60a390ea16dd470844545536d7f499f0c768e819"
+      },
+      {
+        "path": "src/menhir/services/ingest_stage_contracts.py",
+        "blob": "c8644a8400b98ce990e9c8701200c3f4b185480e"
+      },
+      {
+        "path": "src/menhir/services/ingest_worker.py",
+        "blob": "bfee6382184d3e384098a5cb266ce043a7b351ca"
+      },
+      {
+        "path": "tests/test_905_906_878_publish_ready.py",
+        "blob": "69bc63e29e47359e241adf0860d4ef9d8e5672f7"
+      },
+      {
+        "path": "tests/test_combined_extraction_shape_483.py",
+        "blob": "e3f6ed3ef17e656bf4ed559df54b74d9e77c017f"
+      },
+      {
+        "path": "tests/test_issue_876_preflight_budget.py",
+        "blob": "8fcff95f34fbca4ec4b78776d6d472f46eef2cdd"
+      },
+      {
+        "path": "tests/test_services_pipeline.py",
+        "blob": "a65b6a3351cc6c01ea6bde4173c0285c32e3d9b6"
+      },
+      {
+        "path": "tests/test_structural_anchoring.py",
+        "blob": "502abbe8bb938beb7650dcf91c98fdd97af2c093"
+      }
+    ],
+    "unit_definition_digest": "f278292bb859fee67755606f789415537cb46e248fb0ea6d31ff9327268ca545",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/services/enrichment_steps_failure.py",
+      "src/menhir/services/enrichment_steps_finalize.py",
+      "src/menhir/services/enrichment_steps_repair.py",
+      "src/menhir/services/enrichment_steps_stamp.py",
+      "src/menhir/services/failure_text.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/ingest_models.py",
+      "src/menhir/services/ingest_queue.py",
+      "src/menhir/services/ingest_service.py",
+      "src/menhir/services/ingest_worker.py"
+    ],
+    "configurations": [
+      "Offline source and registration checks on Windows, Python 3.12. No live graph.",
+      "Listed modules are the relevant subset of the combined 82-file run. Overall 1821 passed, 68 deselected, one startup warning."
+    ],
+    "contracts_checked": [
+      "The worker selects existing-link finalization, preflight or extraction. Early and extraction steps both call stamp_and_finalize.",
+      "Claim and gate inputs reach extraction. Optional receipt handling depends on the supplied context."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_905_906_878_publish_ready.py tests/test_combined_extraction_shape_483.py tests/test_issue_876_preflight_budget.py tests/test_services_pipeline.py tests/test_structural_anchoring.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend effects and deployed configuration were not verified."
+  ],
+  "linked_review_path": null,
+  "unwired_code": []
+}

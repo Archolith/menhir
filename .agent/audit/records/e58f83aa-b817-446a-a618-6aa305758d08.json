@@ -1,0 +1,198 @@
+{
+  "schema": 1,
+  "review_uuid": "e58f83aa-b817-446a-a618-6aa305758d08",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T01:33:06Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "3a6b7ed5b53c9a8bee8995dc186089f4fdcecc70",
+  "unit": "S1.6.1",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A09"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Offline S1 reachability and wiring review. Traces from 0d6591bee reconciled with the current unit, source changes and caller inventory at 3a6b7ed5b. No credit for unrelated checks or live behavior.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "pass",
+      "notes": "Runtime startup resumes pending work and ingest_worker polls and dispatches to the enrichment service."
+    },
+    {
+      "audit": "A09",
+      "verdict": "pass",
+      "notes": "Candidate-readonly startup skips recovery. Enrichment and scheduler ownership control the local consumer."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/core/backend_client_ops_queue.py",
+        "blob": "989a6912950cba9316c553e46fc6d6e1c07be3dd"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_admin_ops.py",
+        "blob": "02233d7864a4064815052f995f01307fdbb087b2"
+      },
+      {
+        "path": "src/menhir/core/runtime_init.py",
+        "blob": "26fc972fa80b7c92597446e6a2ad79a2a76ee25f"
+      },
+      {
+        "path": "src/menhir/domain/__init__.py",
+        "blob": "40aa80cdf344f3fce6052a27f86aec230839bdf6"
+      },
+      {
+        "path": "src/menhir/domain/models.py",
+        "blob": "04afc65f7cf58ee22854e77256947a3f908386e7"
+      },
+      {
+        "path": "src/menhir/domain/turn_role.py",
+        "blob": "8286f3e01fd650a3001704c8974cf6f0e3bd068b"
+      },
+      {
+        "path": "src/menhir/domain/utils.py",
+        "blob": "3ff139919542d16c642fac248d51ca41ba9f486e"
+      },
+      {
+        "path": "src/menhir/infrastructure/git_log.py",
+        "blob": "16a9e6a3090747e2bf8e55413eacaab28c36ea04"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_receipt_fields.py",
+        "blob": "138432aa7f129f01819b81ec13a2d9c39cd5fb49"
+      },
+      {
+        "path": "src/menhir/infrastructure/observability.py",
+        "blob": "86fbfb9491443186d56ad2509854baf66d9f1056"
+      },
+      {
+        "path": "src/menhir/infrastructure/publish_fence.py",
+        "blob": "302e2a0f4cceb5983f87f9ea3eb16e9c980ab353"
+      },
+      {
+        "path": "src/menhir/services/candidate_approval.py",
+        "blob": "9d5c05abc995743207b3114bf808effdd1bfe07e"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_context.py",
+        "blob": "aa59eb41e0f648f0c8bed09f111d937ef23951ce"
+      },
+      {
+        "path": "src/menhir/services/failure_text.py",
+        "blob": "76c012f83bb92b87f89a42d1a47eddcb5939ce4e"
+      },
+      {
+        "path": "src/menhir/services/ingest_gate.py",
+        "blob": "52a57c0690c24712bf848de6883b1d89f12881dc"
+      },
+      {
+        "path": "src/menhir/services/ingest_intake.py",
+        "blob": "eaa76716a6d1106ecb99f1d4ec8fbf3f0b0ab42d"
+      },
+      {
+        "path": "src/menhir/services/ingest_models.py",
+        "blob": "7ebdc929292a96e4bc6d21d892710397cbb05715"
+      },
+      {
+        "path": "src/menhir/services/ingest_queue.py",
+        "blob": "32a742afd98f687ede2a36c2c4af45595a45df05"
+      },
+      {
+        "path": "src/menhir/services/ingest_service.py",
+        "blob": "60a390ea16dd470844545536d7f499f0c768e819"
+      },
+      {
+        "path": "src/menhir/services/ingest_worker.py",
+        "blob": "bfee6382184d3e384098a5cb266ce043a7b351ca"
+      },
+      {
+        "path": "src/menhir/services/recall_policies.py",
+        "blob": "01dc0cdc61f7223e057d3058751ea06d612ad334"
+      },
+      {
+        "path": "src/menhir/services/recall_service.py",
+        "blob": "eecdb849e807143884a4a4e51869fdb0756294e8"
+      },
+      {
+        "path": "src/menhir/services/recall_support.py",
+        "blob": "bc239013f7382fe8c4235274267c80498788495e"
+      },
+      {
+        "path": "src/menhir/services/scheduler_lease.py",
+        "blob": "d4e9e6a90f1551de47828a22699ffa42ee8f89df"
+      },
+      {
+        "path": "tests/test_905_906_878_publish_ready.py",
+        "blob": "69bc63e29e47359e241adf0860d4ef9d8e5672f7"
+      },
+      {
+        "path": "tests/test_heartbeat_lease_renewal.py",
+        "blob": "a6c645e7db65295e37a098e3600d68caf25b9a9f"
+      },
+      {
+        "path": "tests/test_high_wave1_remediation.py",
+        "blob": "a44a7bcd52d026597b430a960a310dbec16d8e34"
+      },
+      {
+        "path": "tests/test_ingest_gate.py",
+        "blob": "dbccf29badf14e014638f1c09e662470e60d9b90"
+      },
+      {
+        "path": "tests/test_intake_status_880_879.py",
+        "blob": "87d748a7ba42532068438699df2c2d884456e580"
+      },
+      {
+        "path": "tests/test_regression_state_machines.py",
+        "blob": "d74f4dc0810c3dfd09dc0465904a6156b1146034"
+      },
+      {
+        "path": "tests/test_verbatim_skip_worker.py",
+        "blob": "486e8d3c8ac28cad918e1ed9399b6483588a4c73"
+      }
+    ],
+    "unit_definition_digest": "bde93d17f00d2d293b74bb453ed40a9731b28f7c676d0c2d278d1f79831e7119",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/services/candidate_approval.py",
+      "src/menhir/services/enrichment_steps_context.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/ingest_models.py",
+      "src/menhir/services/recall_policies.py",
+      "src/menhir/services/recall_service.py",
+      "src/menhir/services/recall_support.py"
+    ],
+    "configurations": [
+      "Offline source and registration checks on Windows, Python 3.12. No live graph.",
+      "Listed modules are the relevant subset of the combined 82-file run. Overall 1821 passed, 68 deselected, one startup warning."
+    ],
+    "contracts_checked": [
+      "Runtime startup resumes pending work and ingest_worker polls and dispatches to the enrichment service.",
+      "Candidate-readonly startup skips recovery. Enrichment and scheduler ownership control the local consumer."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_905_906_878_publish_ready.py tests/test_heartbeat_lease_renewal.py tests/test_high_wave1_remediation.py tests/test_ingest_gate.py tests/test_intake_status_880_879.py tests/test_regression_state_machines.py tests/test_verbatim_skip_worker.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend effects and deployed configuration were not verified."
+  ],
+  "linked_review_path": null,
+  "unwired_code": [
+    {
+      "symbol": "src/menhir/services/ingest_gate.py#IngestGate.active_group_count",
+      "reachability": "TEST_ONLY",
+      "evidence": "The pinned source scan found active_group_count referenced by tests but no independent production reference.",
+      "reason": "Keep pending confirmation of indirect or external use.",
+      "disposition": "keep"
+    }
+  ]
+}

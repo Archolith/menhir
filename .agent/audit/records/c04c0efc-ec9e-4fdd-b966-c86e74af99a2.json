@@ -1,0 +1,196 @@
+{
+  "schema": 1,
+  "review_uuid": "c04c0efc-ec9e-4fdd-b966-c86e74af99a2",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T01:33:06Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "3a6b7ed5b53c9a8bee8995dc186089f4fdcecc70",
+  "unit": "S1.3.9",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A09"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Offline S1 reachability and wiring review. Traces from 0d6591bee reconciled with the current unit, source changes and caller inventory at 3a6b7ed5b. No credit for unrelated checks or live behavior.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "pass",
+      "notes": "The registered erase_status tool calls runtime records. describe_erase_status reads the stored result and filters the response."
+    },
+    {
+      "audit": "A09",
+      "verdict": "pass",
+      "notes": "The namespace limit reaches the status reader. The convenience decoder is test-facing. The production reader uses read_erasure_result."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/cli/__init__.py",
+        "blob": "303becc365aafd2fd04e16e1b9e7d69e71b5fac7"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_records.py",
+        "blob": "edbfd50cb42b8b96d56d3e54f0c7391363e0ce25"
+      },
+      {
+        "path": "src/menhir/domain/erasure.py",
+        "blob": "b9ff4d5678f676a29b67136cc364d8015ee71916"
+      },
+      {
+        "path": "src/menhir/domain/namespace.py",
+        "blob": "c36158284ff91ac08e85b45d00a8e7a8d240a323"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_erasure_result.py",
+        "blob": "887e2bb088c91e134afcb7e5ff0007fa038e5b7f"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_graph_step.py",
+        "blob": "e4a1e03fe2e17f4137c4416a885f49e0edc05091"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_model.py",
+        "blob": "9f3c3578fea628f864f87edf8816fee200eee01f"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_namespace_block.py",
+        "blob": "5578d7fa7f79913370927f38ca7b0786bce70dcb"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_transitions.py",
+        "blob": "b6dabaf685036f505aa7a4f0559ff372b55e84c8"
+      },
+      {
+        "path": "src/menhir/mcp/tools/__init__.py",
+        "blob": "d09a141714d9e853075f21fe4a14a651d5a88cd5"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ops/__init__.py",
+        "blob": "9b6abd12336e4085cb9c22bc0fa301ce73cfa7cb"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ops/erase_status.py",
+        "blob": "2683fc60d42611adb99f793fd2b61afb7ab401e2"
+      },
+      {
+        "path": "src/menhir/services/erasure_coordinator.py",
+        "blob": "c980fe75be60852e1bc3d4fcd6ad4550c0b23976"
+      },
+      {
+        "path": "src/menhir/services/erasure_resend.py",
+        "blob": "6c927aa5f7792e27e02b9498b7e68d004402149d"
+      },
+      {
+        "path": "src/menhir/services/erasure_result_outcome.py",
+        "blob": "598bb74589e21756f415249ef2094b924913d04e"
+      },
+      {
+        "path": "src/menhir/services/erasure_status.py",
+        "blob": "06c4337e22b5c4c1b7f77373982e6cf252641e92"
+      },
+      {
+        "path": "src/menhir/services/saga_writer_outcomes.py",
+        "blob": "7c333110d3d93b392e4cbc1c2e1bfb72fa12970c"
+      },
+      {
+        "path": "tests/test_api_tier_enforcement.py",
+        "blob": "f6a95599681a0e28bab93225659d5ae33399328a"
+      },
+      {
+        "path": "tests/test_claim_reread_block_online.py",
+        "blob": "d4d9fa351d914902f342e0fde2ffd044420c7489"
+      },
+      {
+        "path": "tests/test_claim_reread_block_reply.py",
+        "blob": "16e7ce2e1c1798eee71e3792dbcb9be7cb8eddfb"
+      },
+      {
+        "path": "tests/test_erase_status_tool.py",
+        "blob": "c284845e639a0b44f0ccb686ee0e94999a8bd52c"
+      },
+      {
+        "path": "tests/test_erasure_graph_step_record.py",
+        "blob": "682ed1a4694cddcb06ab8dc2a95d4d4040836ef1"
+      },
+      {
+        "path": "tests/test_erasure_late_locks.py",
+        "blob": "ffd05bd1d5f571735e6e2570c1ced28f2755abbb"
+      },
+      {
+        "path": "tests/test_erasure_namespace_block.py",
+        "blob": "d2cedcc50ad1a48407353fa479ba0fcfde105bc5"
+      },
+      {
+        "path": "tests/test_erasure_r0_offline.py",
+        "blob": "482c95ac9f3b0a75965f0fc6daf218542418d6f2"
+      },
+      {
+        "path": "tests/test_erasure_rebuild_p0_races_online.py",
+        "blob": "4c4574d7702d12f4f6ad18661e5191e7ef7424c8"
+      },
+      {
+        "path": "tests/test_erasure_reporting.py",
+        "blob": "9819c13db625ac194d0c8d3913074a0c8e5d632c"
+      },
+      {
+        "path": "tests/test_erasure_result_coordinator.py",
+        "blob": "7899948dfd0e04f3ce8f8a322db2a5ece7b9f637"
+      },
+      {
+        "path": "tests/test_erasure_result_record.py",
+        "blob": "07d7d4cf93793908489590aa9519c7b3992ac89f"
+      },
+      {
+        "path": "tests/test_erasure_saved_queries_reply.py",
+        "blob": "0bcfb88fe8643dc97afab30e3a92f364ac45f43a"
+      },
+      {
+        "path": "tests/test_erasure_status.py",
+        "blob": "74d319f7083730fe33935b92f8fbd885687a6b6c"
+      }
+    ],
+    "unit_definition_digest": "4c752a23956c70476fa4c45c4c58ea08086b81c97353c0d050ab4872310c789c",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/core/backend_runtime_data_ops_records.py",
+      "src/menhir/infrastructure/graph_operations_transitions.py",
+      "src/menhir/mcp/tools/ops/__init__.py",
+      "src/menhir/services/erasure_coordinator.py",
+      "src/menhir/services/saga_writer_outcomes.py"
+    ],
+    "configurations": [
+      "Offline source and registration checks on Windows, Python 3.12. No live graph.",
+      "Listed modules are the relevant subset of the combined 82-file run. Overall 1821 passed, 68 deselected, one startup warning."
+    ],
+    "contracts_checked": [
+      "The registered erase_status tool calls runtime records. describe_erase_status reads the stored result and filters the response.",
+      "The namespace limit reaches the status reader. The convenience decoder is test-facing. The production reader uses read_erasure_result."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_claim_reread_block_reply.py tests/test_erase_status_tool.py tests/test_erasure_late_locks.py tests/test_erasure_r0_offline.py tests/test_erasure_result_coordinator.py tests/test_erasure_saved_queries_reply.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend effects and deployed configuration were not verified."
+  ],
+  "linked_review_path": null,
+  "unwired_code": [
+    {
+      "symbol": "src/menhir/infrastructure/graph_operations_erasure_result.py#decode_erasure_result",
+      "reachability": "TEST_ONLY",
+      "evidence": "The pinned source scan found decode_erasure_result referenced by tests but no independent production reference.",
+      "reason": "Keep pending confirmation of indirect or external use.",
+      "disposition": "keep"
+    }
+  ]
+}

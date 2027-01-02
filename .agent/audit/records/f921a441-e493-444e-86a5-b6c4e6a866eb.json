@@ -1,0 +1,223 @@
+{
+  "schema": 1,
+  "review_uuid": "f921a441-e493-444e-86a5-b6c4e6a866eb",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T05:20:29Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "f68a3e6d79de84408a5a7201241fc4a48cb1ce87",
+  "unit": "S1.5.4",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Targeted source and offline evidence for Mode, staging and envelope. Test totals and selected CI controls are in the companion review. Estimates concern the named path only. Prior findings are not automatically resolved.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "1024 root characters pass, 1025 fail, zero and boolean timestamps fail."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "The off mode omits the staging tools."
+    },
+    {
+      "audit": "A04",
+      "verdict": "pass",
+      "notes": "Handlers recheck the current mode when invoked."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "Disabled mode refuses a call even if a tool was registered earlier."
+    },
+    {
+      "audit": "A06",
+      "verdict": "pass",
+      "notes": "Invalid project and timestamp fields cannot become an accepted envelope."
+    },
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "An upload belonging to another caller appears absent."
+    },
+    {
+      "audit": "A08",
+      "verdict": "pass",
+      "notes": "Both staging families consult the same upload capability."
+    },
+    {
+      "audit": "A10",
+      "verdict": "pass",
+      "notes": "Envelope size is checked before staging."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "The boundary probe catches boolean timestamps accepted as integers."
+    },
+    {
+      "audit": "A12",
+      "verdict": "pass",
+      "notes": "Capability properties separate upload permission from future extraction."
+    },
+    {
+      "audit": "A13",
+      "verdict": "pass",
+      "notes": "Mode comments explicitly identify extraction and write as planned behavior."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "Missing provenance is not fabricated."
+    },
+    {
+      "audit": "A15",
+      "verdict": "pass",
+      "notes": "Invalid fields produce envelope refusal codes."
+    },
+    {
+      "audit": "X01",
+      "verdict": "pass",
+      "notes": "Receive-only admission performs no memory copy."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "Caller identity is rechecked when loading the upload."
+    },
+    {
+      "audit": "X03",
+      "verdict": "pass",
+      "notes": "Positive scan time is validated separately from server receipt time."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/cli/__init__.py",
+        "blob": "303becc365aafd2fd04e16e1b9e7d69e71b5fac7"
+      },
+      {
+        "path": "src/menhir/cli/sync.py",
+        "blob": "6fb9b23a531931fa1001612570626b0e3432b80f"
+      },
+      {
+        "path": "src/menhir/config/snapshot_mode.py",
+        "blob": "57b833f6e535e9a806689dd57932a45ef8a9cbe0"
+      },
+      {
+        "path": "src/menhir/mcp/served_metadata.py",
+        "blob": "514824f66891cabafe4f4ceda1fcede1916c977c"
+      },
+      {
+        "path": "src/menhir/mcp/tools/__init__.py",
+        "blob": "d09a141714d9e853075f21fe4a14a651d5a88cd5"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/observation_staging.py",
+        "blob": "29ce69347e0010f069372ed3ec7e043e897b3cf9"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/snapshot_staging.py",
+        "blob": "4435489b01b2e3ae52e7d49fa91a1c1866eb257f"
+      },
+      {
+        "path": "src/menhir/snapshot/observation_envelope.py",
+        "blob": "d2144097910c5c9988c9893c96b0c3e04edb9b57"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol.py",
+        "blob": "a5bc84d0c04210a033d4158bbf9e378ef8679064"
+      },
+      {
+        "path": "src/menhir/snapshot/receive.py",
+        "blob": "7a40cf0143805b880281f677fb1ec52c44b27778"
+      },
+      {
+        "path": "src/menhir/snapshot/upload_client.py",
+        "blob": "504bdd1e85f581d2fb3f4247b1afb145f12188d1"
+      },
+      {
+        "path": "tests/snapshot/test_receiver_and_bundler_guards.py",
+        "blob": "fc3da9728826ed7299efccc425ac89a9d8d7fab6"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_provenance.py",
+        "blob": "5cb9334c22ab0a313b41bbc698ac7cd5ca21d9ac"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_receive.py",
+        "blob": "3d96c3e2e21f83413ba5665a11d825c6e0709060"
+      }
+    ],
+    "unit_definition_digest": "92922c6f332a5ca5ec8de8b2a5ea0cbe709400c70baa536734915cfa1fa190e5",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/cli/sync.py",
+      "src/menhir/mcp/served_metadata.py",
+      "src/menhir/mcp/tools/__init__.py",
+      "src/menhir/snapshot/upload_client.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12. Offline selection excludes online and live. Module results are subsets of combined runs."
+    ],
+    "contracts_checked": [
+      "A02 1024 root characters pass, 1025 fail, zero and boolean timestamps fail.",
+      "A03 The off mode omits the staging tools.",
+      "A04 Handlers recheck the current mode when invoked.",
+      "A05 Disabled mode refuses a call even if a tool was registered earlier.",
+      "A06 Invalid project and timestamp fields cannot become an accepted envelope.",
+      "A07 An upload belonging to another caller appears absent.",
+      "A08 Both staging families consult the same upload capability.",
+      "A10 Envelope size is checked before staging.",
+      "A11 The boundary probe catches boolean timestamps accepted as integers.",
+      "A12 Capability properties separate upload permission from future extraction.",
+      "A13 Mode comments explicitly identify extraction and write as planned behavior.",
+      "A14 Missing provenance is not fabricated.",
+      "A15 Invalid fields produce envelope refusal codes.",
+      "X01 Receive-only admission performs no memory copy.",
+      "X02 Caller identity is rechecked when loading the upload.",
+      "X03 Positive scan time is validated separately from server receipt time."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/snapshot/test_receiver_and_bundler_guards.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/snapshot/test_snapshot_provenance.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/snapshot/test_snapshot_receive.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No production data or deployed configuration was examined."
+  ],
+  "linked_review_path": ".agent/reviews/s1-coverage-f68a3e6d7.md"
+}

@@ -1,0 +1,169 @@
+{
+  "schema": 1,
+  "review_uuid": "192f91b3-1d53-4577-b5f9-4bf59742a5c9",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T05:20:29Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "f68a3e6d79de84408a5a7201241fc4a48cb1ce87",
+  "unit": "S1.2.5",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A11",
+    "A14"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "947264f9-0b4f-4bab-9c18-1d61f6835345",
+  "supersedes_review_uuid": "947264f9-0b4f-4bab-9c18-1d61f6835345",
+  "scope_notes": "Targeted source and offline evidence for Edge invalidation guard. Test totals and selected CI controls are in the companion review. Estimates concern the named path only. Prior findings are not automatically resolved.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "Authority is considered before statement order."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "Lookup errors keep the stored edge."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "Authority reversal and driver fault controls would catch an unsafe invalidation."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "Human evidence outranks an agent contradiction."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": ".github/workflows/tests.yml",
+        "blob": "bded8be9c688c239ce0f89834033a15bbb721534"
+      },
+      {
+        "path": "pyproject.toml",
+        "blob": "64ed75491412ab123d2fe53cd5192f1f44c234db"
+      },
+      {
+        "path": "src/menhir/infrastructure/fact_ended_by.py",
+        "blob": "71ddd0697c4bcb904cb0003620df82bc0d69cf12"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_publish.py",
+        "blob": "1ac662b6884496d00dc1107b2bf8fe9054e2fef5"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_client_add_episode.py",
+        "blob": "72a0cdd99893a5f047e5b6446857753d6bd789b3"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_client_construction.py",
+        "blob": "c3ee1480704737fe11b6ae171134a0aa36d7a4b0"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_edge_invalidation.py",
+        "blob": "56375b68569be6cf70abe48f43c6a2fa739f443b"
+      },
+      {
+        "path": "tests/infrastructure/test_fact_ended_by_backend_parity.py",
+        "blob": "d3c30e33e56a4da71651a05b48f76aac481d1efe"
+      },
+      {
+        "path": "tests/infrastructure/test_falkor_one_command_publish_live.py",
+        "blob": "4fd3e6bde82badf0c2bbd80fd34f7beaeaf00197"
+      },
+      {
+        "path": "tests/infrastructure/test_falkor_tier1.py",
+        "blob": "85dea0407d5eb03c36e182c26f148220385f0c6a"
+      },
+      {
+        "path": "tests/test_edge_invalidation_guard.py",
+        "blob": "a3f3430b72dab18accdd96f4fb2953690e416f86"
+      },
+      {
+        "path": "tests/test_edge_invalidation_guard_online.py",
+        "blob": "3acfce725ea00f9424bf0ea4b98a940ca4476d2b"
+      },
+      {
+        "path": "tests/test_edge_invalidation_statement_order.py",
+        "blob": "c7b59709cad414e2babf01f8825ea71bce1e1bd8"
+      },
+      {
+        "path": "tests/test_edge_invalidation_statement_order_online.py",
+        "blob": "dfecb87cfae8623de35043d778354efe3e337d1a"
+      },
+      {
+        "path": "tests/test_edge_invalidation_statement_order_records.py",
+        "blob": "09f9394d799a94683a2364041b961363ab4d9c8b"
+      },
+      {
+        "path": "tests/test_edge_invalidation_statement_order_records_online.py",
+        "blob": "d627334d8b09bbcb3e874a5379374660fa63216a"
+      },
+      {
+        "path": "tests/test_edge_source_preserved_live.py",
+        "blob": "7f0f4577ca5566758e53d9cf41e244ea178d3b21"
+      },
+      {
+        "path": "tests/test_erasure_r2_scrub_online.py",
+        "blob": "14960beaa8d6a5db268b27b47af95cd300c125fc"
+      },
+      {
+        "path": "tests/test_fact_ended_by.py",
+        "blob": "e4a69c70998e8a59dceb8a69a40f398ea809136e"
+      },
+      {
+        "path": "uv.lock",
+        "blob": "5139c35d80411cb04d029e971a1fb20f4f378539"
+      }
+    ],
+    "unit_definition_digest": "69b06e9a41d1a46661011fd1f81181bfb2294cf28d9a771f4ac7c9a1323b682f",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/infrastructure/graphiti_client_add_episode.py",
+      "src/menhir/infrastructure/graphiti_client_construction.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12. Offline selection excludes online and live. Module results are subsets of combined runs.",
+      "Passing CI case tests/test_erasure_r2_scrub_online.py::test_cf331_conflict_caused_by_the_erased_episode_is_deleted_and_counted in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116704",
+      "Passing CI case tests/test_erasure_r2_scrub_online.py::test_cf331_conflict_on_a_scrubbed_live_edge_is_deleted in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116704",
+      "Passing CI case tests/test_edge_invalidation_statement_order_online.py::test_stored_time_in_another_group_is_not_read in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116720",
+      "Passing CI case tests/test_edge_invalidation_guard_online.py::test_guard_through_real_temporal_invalidation in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116996"
+    ],
+    "contracts_checked": [
+      "A02 Authority is considered before statement order.",
+      "A03 Lookup errors keep the stored edge.",
+      "A11 Authority reversal and driver fault controls would catch an unsafe invalidation.",
+      "A14 Human evidence outranks an agent contradiction."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_edge_invalidation_guard.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_edge_invalidation_statement_order.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_edge_invalidation_statement_order_records.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_fact_ended_by.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No production data or deployed configuration was examined."
+  ],
+  "linked_review_path": ".agent/reviews/s1-coverage-f68a3e6d7.md"
+}

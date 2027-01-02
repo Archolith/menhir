@@ -1,0 +1,143 @@
+{
+  "schema": 1,
+  "review_uuid": "c4a8cc07-2bd3-441a-8c6c-6fd6595eb25c",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T01:33:06Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "3a6b7ed5b53c9a8bee8995dc186089f4fdcecc70",
+  "unit": "S1.5.7",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A09"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Offline S1 reachability and wiring review. Traces from 0d6591bee reconciled with the current unit, source changes and caller inventory at 3a6b7ed5b. No credit for unrelated checks or live behavior.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "fail",
+      "notes": "No production call to promote_snapshot or shadow_scan was found in source, scripts, client or integrations. The observation path is separate."
+    },
+    {
+      "audit": "A09",
+      "verdict": "fail",
+      "notes": "The planned isolated-root publication lacks a mode-to-promotion dispatch. The inner publish_root call alone does not make the path reachable."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/cli/sync.py",
+        "blob": "6fb9b23a531931fa1001612570626b0e3432b80f"
+      },
+      {
+        "path": "src/menhir/config/snapshot_mode.py",
+        "blob": "57b833f6e535e9a806689dd57932a45ef8a9cbe0"
+      },
+      {
+        "path": "src/menhir/domain/utils.py",
+        "blob": "3ff139919542d16c642fac248d51ca41ba9f486e"
+      },
+      {
+        "path": "src/menhir/infrastructure/project_scanner.py",
+        "blob": "7eee4a2a07f9607fc40d198b93261a3acbac30f1"
+      },
+      {
+        "path": "src/menhir/services/observation_apply.py",
+        "blob": "071cdf5ecc9d7eb07813eb57942dd34c38081f86"
+      },
+      {
+        "path": "src/menhir/snapshot/canonical_view.py",
+        "blob": "65ba0734893c982c32f42466e9bf228cf090fc30"
+      },
+      {
+        "path": "src/menhir/snapshot/promotion.py",
+        "blob": "bea50a7b3f11a29091c9c6aa2abd9fb030d9e247"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol.py",
+        "blob": "a5bc84d0c04210a033d4158bbf9e378ef8679064"
+      },
+      {
+        "path": "src/menhir/snapshot/receive.py",
+        "blob": "7a40cf0143805b880281f677fb1ec52c44b27778"
+      },
+      {
+        "path": "src/menhir/snapshot/shadow_scan.py",
+        "blob": "b478e5d9f3337f6c5790768dff8cfceecc39472a"
+      },
+      {
+        "path": "src/menhir/snapshot/snapshot_structure.py",
+        "blob": "5da0540d31718594388e2ee46db79609cef4af45"
+      },
+      {
+        "path": "src/menhir/snapshot/view_root.py",
+        "blob": "45ab452cdd6e369f900f04c3393a93c6fe569da9"
+      },
+      {
+        "path": "tests/snapshot/test_canonical_view_online.py",
+        "blob": "1f9a6b371e4fcf17a40c387c548d9e0c16faa79d"
+      },
+      {
+        "path": "tests/snapshot/test_promotion_online.py",
+        "blob": "6d7d408d8b5dc6cb4771f62264144cca87923853"
+      },
+      {
+        "path": "tests/snapshot/test_shadow_scan.py",
+        "blob": "f11862061dc12a16f7add73358bae322ac7bdc49"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_structure_online.py",
+        "blob": "d8cb2be8ff5c20cc1188d47b97012815d327d437"
+      },
+      {
+        "path": "tests/snapshot/test_view_root_online.py",
+        "blob": "20fd9e54f35ff11d31167f926844c3ea93a73886"
+      }
+    ],
+    "unit_definition_digest": "2da8c47d0ffa05403f778e1171d3d434802b5bbc367af251671f1897aecb5446",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [],
+    "configurations": [
+      "Offline source and registration checks on Windows, Python 3.12. No live graph."
+    ],
+    "contracts_checked": [
+      "No production call to promote_snapshot or shadow_scan was found in source, scripts, client or integrations. The observation path is separate.",
+      "The planned isolated-root publication lacks a mode-to-promotion dispatch. The inner publish_root call alone does not make the path reachable."
+    ],
+    "test_results": []
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend effects and deployed configuration were not verified.",
+    "Source trace only for this refresh. No matching test file in the combined run."
+  ],
+  "linked_review_path": null,
+  "unwired_code": [
+    {
+      "symbol": "src/menhir/snapshot/snapshot_structure.py#iter_root_paths",
+      "reachability": "TEST_ONLY",
+      "evidence": "The pinned source scan found iter_root_paths referenced by tests but no independent production reference.",
+      "reason": "Keep pending confirmation of indirect or external use.",
+      "disposition": "keep"
+    },
+    {
+      "symbol": "src/menhir/snapshot/promotion.py#promote_snapshot",
+      "reachability": "UNWIRED",
+      "evidence": "No production call to promote_snapshot or shadow_scan was found in source, scripts, client or integrations. The observation path is separate. The planned isolated-root publication lacks a mode-to-promotion dispatch. The inner publish_root call alone does not make the path reachable.",
+      "reason": "Archive sync ends at staging.",
+      "disposition": "undecided"
+    },
+    {
+      "symbol": "src/menhir/snapshot/shadow_scan.py#shadow_scan",
+      "reachability": "UNWIRED",
+      "evidence": "No production call to promote_snapshot or shadow_scan was found in source, scripts, client or integrations. The observation path is separate. The planned isolated-root publication lacks a mode-to-promotion dispatch. The inner publish_root call alone does not make the path reachable.",
+      "reason": "The observation workflow is separate.",
+      "disposition": "undecided"
+    }
+  ]
+}

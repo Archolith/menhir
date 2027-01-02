@@ -1,0 +1,125 @@
+{
+  "schema": 1,
+  "review_uuid": "b2e07844-6747-4b18-8163-3a80b2f4bda7",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T01:33:06Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "3a6b7ed5b53c9a8bee8995dc186089f4fdcecc70",
+  "unit": "S1.2.5",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A09"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "74afdd0b-921a-4a22-9305-9bb03ab997c6",
+  "supersedes_review_uuid": "74afdd0b-921a-4a22-9305-9bb03ab997c6",
+  "scope_notes": "Offline S1 reachability and wiring review. Traces from 0d6591bee reconciled with the current unit, source changes and caller inventory at 3a6b7ed5b. No credit for unrelated checks or live behavior.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "fail",
+      "notes": "Graphiti construction installs the invalidation callback. Graphiti edge_operations calls decide_edge_invalidation. The earlier unused owner field still has no observed consumer."
+    },
+    {
+      "audit": "A09",
+      "verdict": "pass",
+      "notes": "The kept-conflicts callback now selects native from the transaction dialect and passes it through. The callback is installed on supported Graphiti. Live persistence remains untested."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/infrastructure/fact_ended_by.py",
+        "blob": "71ddd0697c4bcb904cb0003620df82bc0d69cf12"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_publish.py",
+        "blob": "1ac662b6884496d00dc1107b2bf8fe9054e2fef5"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_client_add_episode.py",
+        "blob": "72a0cdd99893a5f047e5b6446857753d6bd789b3"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_client_construction.py",
+        "blob": "c3ee1480704737fe11b6ae171134a0aa36d7a4b0"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_edge_invalidation.py",
+        "blob": "56375b68569be6cf70abe48f43c6a2fa739f443b"
+      },
+      {
+        "path": "tests/infrastructure/test_fact_ended_by_backend_parity.py",
+        "blob": "d3c30e33e56a4da71651a05b48f76aac481d1efe"
+      },
+      {
+        "path": "tests/infrastructure/test_falkor_one_command_publish_live.py",
+        "blob": "4fd3e6bde82badf0c2bbd80fd34f7beaeaf00197"
+      },
+      {
+        "path": "tests/infrastructure/test_falkor_tier1.py",
+        "blob": "85dea0407d5eb03c36e182c26f148220385f0c6a"
+      },
+      {
+        "path": "tests/test_edge_invalidation_guard.py",
+        "blob": "a3f3430b72dab18accdd96f4fb2953690e416f86"
+      },
+      {
+        "path": "tests/test_edge_invalidation_guard_online.py",
+        "blob": "3acfce725ea00f9424bf0ea4b98a940ca4476d2b"
+      },
+      {
+        "path": "tests/test_edge_invalidation_statement_order.py",
+        "blob": "c7b59709cad414e2babf01f8825ea71bce1e1bd8"
+      },
+      {
+        "path": "tests/test_edge_invalidation_statement_order_online.py",
+        "blob": "dfecb87cfae8623de35043d778354efe3e337d1a"
+      },
+      {
+        "path": "tests/test_edge_invalidation_statement_order_records.py",
+        "blob": "09f9394d799a94683a2364041b961363ab4d9c8b"
+      },
+      {
+        "path": "tests/test_edge_invalidation_statement_order_records_online.py",
+        "blob": "d627334d8b09bbcb3e874a5379374660fa63216a"
+      },
+      {
+        "path": "tests/test_edge_source_preserved_live.py",
+        "blob": "7f0f4577ca5566758e53d9cf41e244ea178d3b21"
+      },
+      {
+        "path": "tests/test_fact_ended_by.py",
+        "blob": "e4a69c70998e8a59dceb8a69a40f398ea809136e"
+      }
+    ],
+    "unit_definition_digest": "69b06e9a41d1a46661011fd1f81181bfb2294cf28d9a771f4ac7c9a1323b682f",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/infrastructure/graphiti_client_add_episode.py",
+      "src/menhir/infrastructure/graphiti_client_construction.py"
+    ],
+    "configurations": [
+      "Offline source and registration checks on Windows, Python 3.12. No live graph.",
+      "Listed modules are the relevant subset of the combined 82-file run. Overall 1821 passed, 68 deselected, one startup warning."
+    ],
+    "contracts_checked": [
+      "Graphiti construction installs the invalidation callback. Graphiti edge_operations calls decide_edge_invalidation. The earlier unused owner field still has no observed consumer.",
+      "The kept-conflicts callback now selects native from the transaction dialect and passes it through. The callback is installed on supported Graphiti. Live persistence remains untested."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_edge_invalidation_guard.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend effects and deployed configuration were not verified."
+  ],
+  "linked_review_path": null,
+  "unwired_code": []
+}

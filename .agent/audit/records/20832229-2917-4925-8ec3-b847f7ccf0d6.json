@@ -1,0 +1,237 @@
+{
+  "schema": 1,
+  "review_uuid": "20832229-2917-4925-8ec3-b847f7ccf0d6",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T05:20:29Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "f68a3e6d79de84408a5a7201241fc4a48cb1ce87",
+  "unit": "S1.5.3",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Targeted source and offline evidence for CLI and transfer. Test totals and selected CI controls are in the companion review. Estimates concern the named path only. Prior findings are not automatically resolved.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "fail",
+      "notes": "CLI stat failures escape before the upload error handler, issue 1901."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "The secret gate runs before any upload call."
+    },
+    {
+      "audit": "A04",
+      "verdict": "pass",
+      "notes": "The receiver makes an identical chunk replay a no-op."
+    },
+    {
+      "audit": "A05",
+      "verdict": "fail",
+      "notes": "A broken progress stream skips abort and leaves the upload receiving."
+    },
+    {
+      "audit": "A06",
+      "verdict": "pass",
+      "notes": "The two-chunk control reaches status after both writes."
+    },
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "Redirect handling refuses forwarding to an unexpected target."
+    },
+    {
+      "audit": "A08",
+      "verdict": "fail",
+      "notes": "Progress can raise a transport-external exception that bypasses the expected abort path."
+    },
+    {
+      "audit": "A10",
+      "verdict": "fail",
+      "notes": "Two broken transfers can reserve both slots for the principal until expiry."
+    },
+    {
+      "audit": "A11",
+      "verdict": "fail",
+      "notes": "The registered deep glob test fails while adding its Windows Git fixture before reaching the assertion. A short temporary root passed. The progress fault probe exposed a cleanup path missed by the normal transfer controls."
+    },
+    {
+      "audit": "A12",
+      "verdict": "fail",
+      "notes": "Stat, file read and progress errors have three different cleanup paths."
+    },
+    {
+      "audit": "A13",
+      "verdict": "pass",
+      "notes": "The CLI states completion is staging only."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "A staged bundle is not reported as published structure."
+    },
+    {
+      "audit": "A15",
+      "verdict": "fail",
+      "notes": "Broken output interrupts the normal status response and leaves no abort confirmation."
+    },
+    {
+      "audit": "X01",
+      "verdict": "pass",
+      "notes": "The client uploads an archive rather than copying stored graph memory."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "The transfer uses the upload handle bound by the receiver."
+    },
+    {
+      "audit": "X03",
+      "verdict": "pass",
+      "notes": "The revision and scan metadata refer to capture time."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/cli/__init__.py",
+        "blob": "303becc365aafd2fd04e16e1b9e7d69e71b5fac7"
+      },
+      {
+        "path": "src/menhir/cli/sync.py",
+        "blob": "6fb9b23a531931fa1001612570626b0e3432b80f"
+      },
+      {
+        "path": "src/menhir/config/snapshot_mode.py",
+        "blob": "57b833f6e535e9a806689dd57932a45ef8a9cbe0"
+      },
+      {
+        "path": "src/menhir/snapshot/bundler.py",
+        "blob": "fe68ee111cfba32c8d4311518c75c091044e7dfd"
+      },
+      {
+        "path": "src/menhir/snapshot/observation.py",
+        "blob": "18613735574cb85716a99e4da5bd37b7f9c453df"
+      },
+      {
+        "path": "src/menhir/snapshot/observation_scan.py",
+        "blob": "4460fda4ca09d7d73d5649ddb7e3a4141191b120"
+      },
+      {
+        "path": "src/menhir/snapshot/policy.py",
+        "blob": "b9a3397d7ae3c631b17689e177ee48d09edd55ea"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol.py",
+        "blob": "a5bc84d0c04210a033d4158bbf9e378ef8679064"
+      },
+      {
+        "path": "src/menhir/snapshot/sync_scope.py",
+        "blob": "70c16b09a18eaf8c7950bf0ca03b981374b35ca6"
+      },
+      {
+        "path": "src/menhir/snapshot/upload_client.py",
+        "blob": "504bdd1e85f581d2fb3f4247b1afb145f12188d1"
+      },
+      {
+        "path": "tests/snapshot/test_limit_boundaries.py",
+        "blob": "a5bccefd52468a8ff8314d790f291b601bd330d8"
+      },
+      {
+        "path": "tests/snapshot/test_secret_filter_814.py",
+        "blob": "0c190aa150cb6edce7458004e6faab32a4d3aaf7"
+      },
+      {
+        "path": "tests/snapshot/test_sync_cli.py",
+        "blob": "53d842654828796ec5a65142494dc6c21422ca83"
+      },
+      {
+        "path": "tests/snapshot/test_upload_client_offline.py",
+        "blob": "b434bc68ba5fe03fff2efb6452628a7a3a062ca6"
+      },
+      {
+        "path": "tests/snapshot/test_upload_security.py",
+        "blob": "3755d3201f3b4aaed7adf2b7ff19ccdade883982"
+      }
+    ],
+    "unit_definition_digest": "f0ad47446853904a314ba82794141d5f668aac1eb84a94bd6a4529c446a40816",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/cli/__init__.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12. Offline selection excludes online and live. Module results are subsets of combined runs."
+    ],
+    "contracts_checked": [
+      "A02 CLI stat failures escape before the upload error handler, issue 1901.",
+      "A03 The secret gate runs before any upload call.",
+      "A04 The receiver makes an identical chunk replay a no-op.",
+      "A05 A broken progress stream skips abort and leaves the upload receiving.",
+      "A06 The two-chunk control reaches status after both writes.",
+      "A07 Redirect handling refuses forwarding to an unexpected target.",
+      "A08 Progress can raise a transport-external exception that bypasses the expected abort path.",
+      "A10 Two broken transfers can reserve both slots for the principal until expiry.",
+      "A11 The registered deep glob test fails while adding its Windows Git fixture before reaching the assertion. A short temporary root passed. The progress fault probe exposed a cleanup path missed by the normal transfer controls.",
+      "A12 Stat, file read and progress errors have three different cleanup paths.",
+      "A13 The CLI states completion is staging only.",
+      "A14 A staged bundle is not reported as published structure.",
+      "A15 Broken output interrupts the normal status response and leaves no abort confirmation.",
+      "X01 The client uploads an archive rather than copying stored graph memory.",
+      "X02 The transfer uses the upload handle bound by the receiver.",
+      "X03 The revision and scan metadata refer to capture time."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/snapshot/test_limit_boundaries.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/snapshot/test_secret_filter_814.py",
+        "result": "fail"
+      },
+      {
+        "command": "python -B -m pytest -q --basetemp=<short-temporary-root> tests/snapshot/test_secret_filter_814.py::test_many_double_star_segments_match_quickly",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/snapshot/test_sync_cli.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/snapshot/test_upload_client_offline.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/snapshot/test_upload_security.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No production data or deployed configuration was examined.",
+    "Partial or skipped cases in tests/snapshot/test_secret_filter_814.py. No credit for skipped cases."
+  ],
+  "linked_review_path": ".agent/reviews/s1-coverage-f68a3e6d7.md"
+}

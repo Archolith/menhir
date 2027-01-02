@@ -1,0 +1,170 @@
+{
+  "schema": 1,
+  "review_uuid": "937a9147-6b16-4e34-9d16-2ce8c4e41200",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T01:33:06Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "3a6b7ed5b53c9a8bee8995dc186089f4fdcecc70",
+  "unit": "S1.6.5",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A09"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Offline S1 reachability and wiring review. Traces from 0d6591bee reconciled with the current unit, source changes and caller inventory at 3a6b7ed5b. No credit for unrelated checks or live behavior.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "pass",
+      "notes": "The enrichment operator tools are in the MCP registry. Queue and episode formatters consume their results."
+    },
+    {
+      "audit": "A09",
+      "verdict": "pass",
+      "notes": "Permissions and profile selection limit availability. Watch deadline handling is tracked separately in #1895."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/cli/__init__.py",
+        "blob": "303becc365aafd2fd04e16e1b9e7d69e71b5fac7"
+      },
+      {
+        "path": "src/menhir/core/backend_client_ops_queue.py",
+        "blob": "989a6912950cba9316c553e46fc6d6e1c07be3dd"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_admin_ops.py",
+        "blob": "02233d7864a4064815052f995f01307fdbb087b2"
+      },
+      {
+        "path": "src/menhir/domain/models.py",
+        "blob": "04afc65f7cf58ee22854e77256947a3f908386e7"
+      },
+      {
+        "path": "src/menhir/domain/verbatim_skip_status.py",
+        "blob": "46eda85df6c2b883683f6f7bf6a5b9e24e3773f2"
+      },
+      {
+        "path": "src/menhir/mcp/formatters.py",
+        "blob": "ed04f380568815871f920107eb359ff341b86f22"
+      },
+      {
+        "path": "src/menhir/mcp/formatters_core.py",
+        "blob": "dfc6aad17c412a1f6a4aa6c556a4c9ec8cc8b16e"
+      },
+      {
+        "path": "src/menhir/mcp/formatters_episode.py",
+        "blob": "2c847f734ffdb9dc058086c66feeba9dedad0cc1"
+      },
+      {
+        "path": "src/menhir/mcp/formatters_queue.py",
+        "blob": "9ca79fe8acfd1f3da45786c9a3a1eb5fe7a2ba03"
+      },
+      {
+        "path": "src/menhir/mcp/formatters_warnings.py",
+        "blob": "64f2d02c26640f9d8ff1a2c70e141d1189d3653c"
+      },
+      {
+        "path": "src/menhir/mcp/telemetry/__init__.py",
+        "blob": "55767179c09ee59667f9fb1571f39275a7b79af9"
+      },
+      {
+        "path": "src/menhir/mcp/telemetry/tracker.py",
+        "blob": "f042e871b8791dfd15e2ed0f5bd14524a4c78e9f"
+      },
+      {
+        "path": "src/menhir/mcp/tool_profiles.py",
+        "blob": "27e15774922839bc889ef4873055b1f557fe184a"
+      },
+      {
+        "path": "src/menhir/mcp/tools/__init__.py",
+        "blob": "d09a141714d9e853075f21fe4a14a651d5a88cd5"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ops/__init__.py",
+        "blob": "9b6abd12336e4085cb9c22bc0fa301ce73cfa7cb"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ops/force_reenrich.py",
+        "blob": "c40cddf627339fbe91acc94abd8e080148c757d4"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ops/force_release_lease.py",
+        "blob": "42989ddb60f2067311c67dd15dfb283434050a2d"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ops/get_enrichment_status.py",
+        "blob": "19a67b673b7611ffe7b56650922c7a76565724a1"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ops/list_enrichment_queue.py",
+        "blob": "ae09eb77996cb4c48cbe2d998a5203933fd590da"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ops/repair_stale_enrichment.py",
+        "blob": "51d434f9853d805f66aa28e1ed4e980fdbb9a0ad"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ops/watch_enrichment.py",
+        "blob": "41c6822c6dde871230b4464e6a08439cfd948f51"
+      },
+      {
+        "path": "src/menhir/services/scheduler_lease.py",
+        "blob": "d4e9e6a90f1551de47828a22699ffa42ee8f89df"
+      },
+      {
+        "path": "tests/test_cf261_verbatim_skip_reporters.py",
+        "blob": "54a4e6655e7815e88d1f4bd063e449e32eebe201"
+      },
+      {
+        "path": "tests/test_intake_status_880_879.py",
+        "blob": "87d748a7ba42532068438699df2c2d884456e580"
+      },
+      {
+        "path": "tests/test_mcp_server.py",
+        "blob": "fceb884653192d773489ce522fff3ea87d10f2be"
+      },
+      {
+        "path": "tests/test_regression_state_machines.py",
+        "blob": "d74f4dc0810c3dfd09dc0465904a6156b1146034"
+      },
+      {
+        "path": "tests/test_verbatim_skip_status.py",
+        "blob": "f18598c492853047980d95a63ff6d1f9add8ab6d"
+      }
+    ],
+    "unit_definition_digest": "9f58afdb447a7a7acaabeb46d4608400edda0bf7f10477d78f5ddb5414635cc8",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/mcp/formatters.py",
+      "src/menhir/mcp/formatters_warnings.py",
+      "src/menhir/mcp/tools/ops/__init__.py"
+    ],
+    "configurations": [
+      "Offline source and registration checks on Windows, Python 3.12. No live graph.",
+      "Listed modules are the relevant subset of the combined 82-file run. Overall 1821 passed, 68 deselected, one startup warning."
+    ],
+    "contracts_checked": [
+      "The enrichment operator tools are in the MCP registry. Queue and episode formatters consume their results.",
+      "Permissions and profile selection limit availability. Watch deadline handling is tracked separately in #1895."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_cf261_verbatim_skip_reporters.py tests/test_intake_status_880_879.py tests/test_mcp_server.py tests/test_regression_state_machines.py tests/test_verbatim_skip_status.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend effects and deployed configuration were not verified."
+  ],
+  "linked_review_path": null,
+  "unwired_code": []
+}

@@ -1,0 +1,279 @@
+{
+  "schema": 1,
+  "review_uuid": "cf841928-5bdc-4607-b9bd-e0e13f825c02",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T01:33:06Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "3a6b7ed5b53c9a8bee8995dc186089f4fdcecc70",
+  "unit": "S1.8.1",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A09"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Offline S1 reachability and wiring review. Traces from 0d6591bee reconciled with the current unit, source changes and caller inventory at 3a6b7ed5b. No credit for unrelated checks or live behavior.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "pass",
+      "notes": "MCP deletion tools reach backend erase operations. Batch dispatch checks ownership and distinct IDs."
+    },
+    {
+      "audit": "A09",
+      "verdict": "pass",
+      "notes": "Preview suppresses writes. Apply skips foreign targets and reports unknown outcomes on timeout."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/api/routes_handlers.py",
+        "blob": "c9915622f60cf58c21fd7f5c9034553e2567d645"
+      },
+      {
+        "path": "src/menhir/api/routes_mutations.py",
+        "blob": "a225dc54e58537b395e92a16305a43478e8f0188"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_admin.py",
+        "blob": "76c0892476a7e36b048d078ade1bdceb7ded412a"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_delete.py",
+        "blob": "3a3f4b9c09648b53cf71f14d2b40014895f1a54c"
+      },
+      {
+        "path": "src/menhir/domain/erase_target.py",
+        "blob": "740a04a6b23f3a1f6530525de376b2fc77b66444"
+      },
+      {
+        "path": "src/menhir/domain/erasure.py",
+        "blob": "b9ff4d5678f676a29b67136cc364d8015ee71916"
+      },
+      {
+        "path": "src/menhir/domain/legacy_snapshot.py",
+        "blob": "ec113053eaa23b8fe0c82a78d5c516874afeeaf4"
+      },
+      {
+        "path": "src/menhir/infrastructure/departed_subjects.py",
+        "blob": "788333a799bd60f03c0ccbfc33afc7cabcee3033"
+      },
+      {
+        "path": "src/menhir/infrastructure/departed_subjects_backfill.py",
+        "blob": "39dcb2afb892a507d54327bbb9511c92ff797e14"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_erasure_result.py",
+        "blob": "887e2bb088c91e134afcb7e5ff0007fa038e5b7f"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_namespace_block.py",
+        "blob": "5578d7fa7f79913370927f38ca7b0786bce70dcb"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_namespace_erase.py",
+        "blob": "6bb3d5efb34a6f9c17019c7b3985800b29840b23"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/erasure_denylist.py",
+        "blob": "a2d2e67d817020a24dc736aeb34e101d5701c260"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/erasure_purge.py",
+        "blob": "1840050bb9d5b2cc7327496c441099d3c87ef324"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/failure_text.py",
+        "blob": "39b15ba83e1d471609999b0615cc6741facc22f1"
+      },
+      {
+        "path": "src/menhir/infrastructure/unmatched_history.py",
+        "blob": "a9becb61bd6c682d8edffaf2e966225941368f2f"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/__init__.py",
+        "blob": "bf1e1b15ffaa10fad4b22557b20bf66bbeb48f24"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/delete_memories.py",
+        "blob": "7b95ecab0fc2b2c2922a742cd4382f3828bbaf05"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/delete_memory.py",
+        "blob": "637072729ff9cb716a64c67e5624e58546af28f8"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ops/__init__.py",
+        "blob": "9b6abd12336e4085cb9c22bc0fa301ce73cfa7cb"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ops/delete_namespace.py",
+        "blob": "7ecc0fbbb1394758e0f1bb3dcf87407ec557d624"
+      },
+      {
+        "path": "src/menhir/services/candidate_approval.py",
+        "blob": "9d5c05abc995743207b3114bf808effdd1bfe07e"
+      },
+      {
+        "path": "src/menhir/services/delete_coordinator.py",
+        "blob": "c950f4ae464b21fab51b974c69f791aca508c238"
+      },
+      {
+        "path": "src/menhir/services/erasure_compensation.py",
+        "blob": "c700ae43b69d254cc5676c79bdf208e7673cc00a"
+      },
+      {
+        "path": "src/menhir/services/erasure_coordinator.py",
+        "blob": "c980fe75be60852e1bc3d4fcd6ad4550c0b23976"
+      },
+      {
+        "path": "src/menhir/services/erasure_ended_mark.py",
+        "blob": "c10cb45761baa9e53c324f614f02bac804b234f1"
+      },
+      {
+        "path": "src/menhir/services/erasure_request.py",
+        "blob": "134a1bd2f04a74834f53dc4bfb8a0d19b617902b"
+      },
+      {
+        "path": "src/menhir/services/erasure_result_outcome.py",
+        "blob": "598bb74589e21756f415249ef2094b924913d04e"
+      },
+      {
+        "path": "src/menhir/services/lifecycle_consolidation.py",
+        "blob": "7e8ad2b1b712d40a7288aead1c3e9506f98f17f0"
+      },
+      {
+        "path": "src/menhir/services/lifecycle_decay.py",
+        "blob": "a6955f8b4fa6d04d89397eaf5f70c743a00a38e6"
+      },
+      {
+        "path": "src/menhir/services/merge_coordinator.py",
+        "blob": "92ec62e25644d5ee4bdd16edf4a46dfc03a79d53"
+      },
+      {
+        "path": "src/menhir/services/merge_recoverability.py",
+        "blob": "65193959c0e30529c9ba139daabec232d8aae807"
+      },
+      {
+        "path": "src/menhir/services/saga_preflight.py",
+        "blob": "1521b0a5353bdb23c0bdc10d0e61a18b790a2678"
+      },
+      {
+        "path": "src/menhir/services/split_coordinator.py",
+        "blob": "7d903f58c1ea8988dbc64df9be42072cf91e9ee7"
+      },
+      {
+        "path": "src/menhir/services/unattributed_undo.py",
+        "blob": "f30b04af13d50973b569b5fdc61916825892cc6b"
+      },
+      {
+        "path": "src/menhir/services/unmerge_coordinator.py",
+        "blob": "19a669f83dca948c045256ea7dcff874c91ffbf1"
+      },
+      {
+        "path": "tests/e2e/test_e2e_21_erasure.py",
+        "blob": "d7e9e931b0bf8f9157176bcc5490b2060976fbde"
+      },
+      {
+        "path": "tests/services/test_content_operation_redaction.py",
+        "blob": "d23f159d4cd9ce046ff012bf1f5d96fac52d6448"
+      },
+      {
+        "path": "tests/test_claim_reread_block_online.py",
+        "blob": "d4d9fa351d914902f342e0fde2ffd044420c7489"
+      },
+      {
+        "path": "tests/test_claim_reread_block_reply.py",
+        "blob": "16e7ce2e1c1798eee71e3792dbcb9be7cb8eddfb"
+      },
+      {
+        "path": "tests/test_delete_memories_batch.py",
+        "blob": "dc3ded567849158cc0459572cb12c8eb88805a8d"
+      },
+      {
+        "path": "tests/test_delete_memories_online.py",
+        "blob": "2ad48619868e2d4dbfe1337fab3092d51194a6d9"
+      },
+      {
+        "path": "tests/test_erase_target_validation.py",
+        "blob": "dab889a8f39790a091e75e528eb6fbbe1a6d02e2"
+      },
+      {
+        "path": "tests/test_erasure_backfill.py",
+        "blob": "4e104bb52fef3c8902c90a8a4d12e223278da883"
+      },
+      {
+        "path": "tests/test_erasure_coordinator.py",
+        "blob": "38a1bc87f63e8c131e1d5621d04fc260a419a61b"
+      },
+      {
+        "path": "tests/test_erasure_r0_namespace_online.py",
+        "blob": "07c92ca07fba0cf0a0dd6c9f36e911edbc47137c"
+      },
+      {
+        "path": "tests/test_erasure_r0_offline.py",
+        "blob": "482c95ac9f3b0a75965f0fc6daf218542418d6f2"
+      },
+      {
+        "path": "tests/test_erasure_r0_online.py",
+        "blob": "6825f9ee9e36749d748bd24fe8535570e380a4b3"
+      },
+      {
+        "path": "tests/test_erasure_saved_queries_reply.py",
+        "blob": "0bcfb88fe8643dc97afab30e3a92f364ac45f43a"
+      }
+    ],
+    "unit_definition_digest": "5df72cb551197d53c0a4ddf0b9cd541e9781f0d0a29564bde55712b360253473",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/api/routes_mutations.py",
+      "src/menhir/core/backend_runtime_data_ops_admin.py",
+      "src/menhir/core/backend_runtime_data_ops_delete.py",
+      "src/menhir/domain/legacy_snapshot.py",
+      "src/menhir/infrastructure/departed_subjects_backfill.py",
+      "src/menhir/infrastructure/graph_operations_erasure_result.py",
+      "src/menhir/infrastructure/memory_queries_namespace_erase.py",
+      "src/menhir/infrastructure/telemetry/erasure_denylist.py",
+      "src/menhir/infrastructure/telemetry/erasure_purge.py",
+      "src/menhir/infrastructure/telemetry/failure_text.py",
+      "src/menhir/infrastructure/unmatched_history.py",
+      "src/menhir/mcp/tools/ingest/__init__.py",
+      "src/menhir/mcp/tools/ops/__init__.py",
+      "src/menhir/services/candidate_approval.py",
+      "src/menhir/services/erasure_compensation.py",
+      "src/menhir/services/erasure_coordinator.py",
+      "src/menhir/services/erasure_result_outcome.py",
+      "src/menhir/services/lifecycle_consolidation.py",
+      "src/menhir/services/lifecycle_decay.py",
+      "src/menhir/services/merge_recoverability.py",
+      "src/menhir/services/saga_preflight.py",
+      "src/menhir/services/split_coordinator.py",
+      "src/menhir/services/unattributed_undo.py",
+      "src/menhir/services/unmerge_coordinator.py"
+    ],
+    "configurations": [
+      "Offline source and registration checks on Windows, Python 3.12. No live graph.",
+      "Listed modules are the relevant subset of the combined 82-file run. Overall 1821 passed, 68 deselected, one startup warning."
+    ],
+    "contracts_checked": [
+      "MCP deletion tools reach backend erase operations. Batch dispatch checks ownership and distinct IDs.",
+      "Preview suppresses writes. Apply skips foreign targets and reports unknown outcomes on timeout."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/services/test_content_operation_redaction.py tests/test_claim_reread_block_reply.py tests/test_delete_memories_batch.py tests/test_erase_target_validation.py tests/test_erasure_backfill.py tests/test_erasure_coordinator.py tests/test_erasure_r0_offline.py tests/test_erasure_saved_queries_reply.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend effects and deployed configuration were not verified."
+  ],
+  "linked_review_path": null,
+  "unwired_code": []
+}

@@ -1,0 +1,298 @@
+{
+  "schema": 1,
+  "review_uuid": "07234482-019e-473d-bba4-e13bcc85296f",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T05:20:29Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "f68a3e6d79de84408a5a7201241fc4a48cb1ce87",
+  "unit": "S1.8.4",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Targeted source and offline evidence for Erasure queries. Test totals and selected CI controls are in the companion review. Estimates concern the named path only. Prior findings are not automatically resolved.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "A ready target is removed directly and a missing target follows the absent path."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "A failed member capture prevents namespace deletion."
+    },
+    {
+      "audit": "A04",
+      "verdict": "pass",
+      "notes": "The losing worker race removes twins and sole-source derivatives."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "A late incomplete twin result propagates to the enclosing erase."
+    },
+    {
+      "audit": "A06",
+      "verdict": "pass",
+      "notes": "An unrelated shared child survives direct deletion."
+    },
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "Text blanking is present on both memory and namespace view paths."
+    },
+    {
+      "audit": "A08",
+      "verdict": "pass",
+      "notes": "The namespace count and deletion queries agree on owned children."
+    },
+    {
+      "audit": "A10",
+      "verdict": "pass",
+      "notes": "Candidate matching uses namespace and target identity."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "The same-name foreign twin case catches an overbroad cleanup match."
+    },
+    {
+      "audit": "A12",
+      "verdict": "pass",
+      "notes": "The two query families share scope and member checks."
+    },
+    {
+      "audit": "A13",
+      "verdict": "pass",
+      "notes": "The stated scope refusal occurs before destructive writes."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "Derived-only outcomes preserve shared support for repair."
+    },
+    {
+      "audit": "A15",
+      "verdict": "pass",
+      "notes": "The outer response retains late cleanup failures."
+    },
+    {
+      "audit": "X01",
+      "verdict": "pass",
+      "notes": "Checked deletion and view blanking operate on captured scope."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "Same-name twins in another namespace remain untouched."
+    },
+    {
+      "audit": "X03",
+      "verdict": "pass",
+      "notes": "Replay distinguishes previously purged and newly stranded data."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/domain/episode_nodes.py",
+        "blob": "64c10295d9d108d8735314ebe1790cc9ae7c30a6"
+      },
+      {
+        "path": "src/menhir/domain/erase_target.py",
+        "blob": "740a04a6b23f3a1f6530525de376b2fc77b66444"
+      },
+      {
+        "path": "src/menhir/domain/legacy_snapshot.py",
+        "blob": "ec113053eaa23b8fe0c82a78d5c516874afeeaf4"
+      },
+      {
+        "path": "src/menhir/domain/merge_snapshot.py",
+        "blob": "24c59cf3c5a3dd34d9bde929ad188c107c7d34a4"
+      },
+      {
+        "path": "src/menhir/infrastructure/claim_reread_block.py",
+        "blob": "1bbc04c55b58d4ac87224bf9da8f9919e03d4bba"
+      },
+      {
+        "path": "src/menhir/infrastructure/departed_subjects.py",
+        "blob": "788333a799bd60f03c0ccbfc33afc7cabcee3033"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_attempt_guard.py",
+        "blob": "ffbd0d7757fc065ec41bc0e586386e79eef72ae8"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence.py",
+        "blob": "3a9bcc2e05010d3361b2e697befe8a048abfb923"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence_attempts.py",
+        "blob": "2c3c569bb9430383e9acba5002a80d73fcc37aa8"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_receipts.py",
+        "blob": "f9e189501cd79e118cace34ed6e4c8961bb9d670"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_subjects.py",
+        "blob": "be431c089a14b718f033c5a42c6bff5c5f3090a1"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+        "blob": "023028e752cebb382ab687d0f71091421352a632"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
+        "blob": "e608a0a10b6479859812d21ae5539ac8abb68823"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_graph_step.py",
+        "blob": "e4a1e03fe2e17f4137c4416a885f49e0edc05091"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_namespace_block.py",
+        "blob": "5578d7fa7f79913370927f38ca7b0786bce70dcb"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries.py",
+        "blob": "a13b945a2b9c89bc3f2dd9086631b2549d2877b0"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_core.py",
+        "blob": "5459845c4e65054e3c81e9aa05b0539a35012289"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_erasure.py",
+        "blob": "c09e57328177dd91bf69cc0cd992ad9dc8df4118"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_namespace_erase.py",
+        "blob": "6bb3d5efb34a6f9c17019c7b3985800b29840b23"
+      },
+      {
+        "path": "src/menhir/infrastructure/namespace_erase_members.py",
+        "blob": "222767c9e8fb396b669299ef610818bccc0f71c7"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+        "blob": "8dddceffb0eb7ec46fa9a9d69f0454db8a760859"
+      },
+      {
+        "path": "src/menhir/infrastructure/owed_counts_carry.py",
+        "blob": "ec1133836ddede08ddbf98aaca0824caf1df5d73"
+      },
+      {
+        "path": "src/menhir/infrastructure/reversion_repository.py",
+        "blob": "baf15a3458631c4246caab27284d7c327aef3177"
+      },
+      {
+        "path": "src/menhir/infrastructure/typed_assertion_models.py",
+        "blob": "90a2a4fffa8871f880252b4a5643ac85ce06947f"
+      },
+      {
+        "path": "src/menhir/infrastructure/view_erase_blank.py",
+        "blob": "4d566799342e654a6e0ecba3b3f167bfc5e7df9c"
+      },
+      {
+        "path": "tests/e2e/test_e2e_21_erasure.py",
+        "blob": "d7e9e931b0bf8f9157176bcc5490b2060976fbde"
+      },
+      {
+        "path": "tests/test_counting_after_erase_online.py",
+        "blob": "579c52c62ea0acdc907d8ed12bbdf86879b30108"
+      },
+      {
+        "path": "tests/test_delete_memories_online.py",
+        "blob": "2ad48619868e2d4dbfe1337fab3092d51194a6d9"
+      },
+      {
+        "path": "tests/test_erase_keeps_owed_counts_online.py",
+        "blob": "9f5820d62a76d5eea8677474f83382c8d3533917"
+      },
+      {
+        "path": "tests/test_erasure_inflight_race.py",
+        "blob": "ed2cdab6db83a5a439ca9d55431b4e8c5023c078"
+      },
+      {
+        "path": "tests/test_erasure_inflight_tombstone.py",
+        "blob": "4e5098107a24f8ffe0525d44c33ce4aff977dc38"
+      },
+      {
+        "path": "tests/test_erasure_r0_namespace_online.py",
+        "blob": "07c92ca07fba0cf0a0dd6c9f36e911edbc47137c"
+      },
+      {
+        "path": "tests/test_erasure_r0_offline.py",
+        "blob": "482c95ac9f3b0a75965f0fc6daf218542418d6f2"
+      },
+      {
+        "path": "tests/test_erasure_r0_online.py",
+        "blob": "6825f9ee9e36749d748bd24fe8535570e380a4b3"
+      },
+      {
+        "path": "tests/test_namespace_erase_subordinates.py",
+        "blob": "e2ac73edcca2bf152fa39c5b0821f5be069db327"
+      }
+    ],
+    "unit_definition_digest": "8f2bcf5e340c34eb0bd4ef3ecd18a28a980b7e3b895f21890a9c5bd7b520c35f",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
+      "src/menhir/infrastructure/memory_queries.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12. Offline selection excludes online and live. Module results are subsets of combined runs."
+    ],
+    "contracts_checked": [
+      "A02 A ready target is removed directly and a missing target follows the absent path.",
+      "A03 A failed member capture prevents namespace deletion.",
+      "A04 The losing worker race removes twins and sole-source derivatives.",
+      "A05 A late incomplete twin result propagates to the enclosing erase.",
+      "A06 An unrelated shared child survives direct deletion.",
+      "A07 Text blanking is present on both memory and namespace view paths.",
+      "A08 The namespace count and deletion queries agree on owned children.",
+      "A10 Candidate matching uses namespace and target identity.",
+      "A11 The same-name foreign twin case catches an overbroad cleanup match.",
+      "A12 The two query families share scope and member checks.",
+      "A13 The stated scope refusal occurs before destructive writes.",
+      "A14 Derived-only outcomes preserve shared support for repair.",
+      "A15 The outer response retains late cleanup failures.",
+      "X01 Checked deletion and view blanking operate on captured scope.",
+      "X02 Same-name twins in another namespace remain untouched.",
+      "X03 Replay distinguishes previously purged and newly stranded data."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_erasure_r0_offline.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No production data or deployed configuration was examined."
+  ],
+  "linked_review_path": ".agent/reviews/s1-coverage-f68a3e6d7.md"
+}

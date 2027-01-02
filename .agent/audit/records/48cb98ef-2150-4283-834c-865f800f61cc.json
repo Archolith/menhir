@@ -1,0 +1,247 @@
+{
+  "schema": 1,
+  "review_uuid": "48cb98ef-2150-4283-834c-865f800f61cc",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T05:20:29Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "f68a3e6d79de84408a5a7201241fc4a48cb1ce87",
+  "unit": "S1.3.12",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Targeted source and offline evidence for History and undo. Test totals and selected CI controls are in the companion review. Estimates concern the named path only. Prior findings are not automatically resolved.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "A malformed graph row set stops clearing and undo inspection."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "Without matching graph identity the clear is refused."
+    },
+    {
+      "audit": "A04",
+      "verdict": "pass",
+      "notes": "A pending action refreshed during the lookup survives."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "A new installation can finish without historical work."
+    },
+    {
+      "audit": "A06",
+      "verdict": "pass",
+      "notes": "Merge-restorable history is retained."
+    },
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "Unattributed undo inspection opens the sidecar read-only."
+    },
+    {
+      "audit": "A08",
+      "verdict": "pass",
+      "notes": "Both readers reject a list where a graph result is required."
+    },
+    {
+      "audit": "A10",
+      "verdict": "pass",
+      "notes": "Exactly the maximum checked row count has boundary coverage."
+    },
+    {
+      "audit": "A11",
+      "verdict": "fail",
+      "notes": "Task creation failure leaves an unawaited coroutine warning in the passing test, issue 1901."
+    },
+    {
+      "audit": "A12",
+      "verdict": "fail",
+      "notes": "The three startup helpers duplicate the unscheduled coroutine cleanup gap."
+    },
+    {
+      "audit": "A13",
+      "verdict": "pass",
+      "notes": "Failure to start logs a warning and does not fail service initialization."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "A missing graph association alone cannot prove history is dead."
+    },
+    {
+      "audit": "A15",
+      "verdict": "pass",
+      "notes": "The startup warning distinguishes failure to start from an empty history."
+    },
+    {
+      "audit": "X01",
+      "verdict": "pass",
+      "notes": "The clear only blanks classified history columns under identity checks."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "A foreign graph cannot authorize local history removal."
+    },
+    {
+      "audit": "X03",
+      "verdict": "pass",
+      "notes": "The reread protects data refreshed since initial selection."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_delete.py",
+        "blob": "3a3f4b9c09648b53cf71f14d2b40014895f1a54c"
+      },
+      {
+        "path": "src/menhir/core/runtime_init.py",
+        "blob": "26fc972fa80b7c92597446e6a2ad79a2a76ee25f"
+      },
+      {
+        "path": "src/menhir/core/runtime_scheduler.py",
+        "blob": "5e9d086671addbf277c7e5acc80f21925c146dea"
+      },
+      {
+        "path": "src/menhir/core/runtime_shutdown.py",
+        "blob": "99f61a844f7f7658fc7446537e448e9cfd27b0f4"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence.py",
+        "blob": "3a9bcc2e05010d3361b2e697befe8a048abfb923"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
+        "blob": "e608a0a10b6479859812d21ae5539ac8abb68823"
+      },
+      {
+        "path": "src/menhir/infrastructure/live_node_rows.py",
+        "blob": "39453419afa131949aea0ec34f153532c8ff1658"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+        "blob": "8dddceffb0eb7ec46fa9a9d69f0454db8a760859"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/schema_migrations.py",
+        "blob": "364a13fc630d47eccd5ad781a271b705fd656758"
+      },
+      {
+        "path": "src/menhir/infrastructure/unmatched_history.py",
+        "blob": "a9becb61bd6c682d8edffaf2e966225941368f2f"
+      },
+      {
+        "path": "src/menhir/services/erasure_coordinator.py",
+        "blob": "c980fe75be60852e1bc3d4fcd6ad4550c0b23976"
+      },
+      {
+        "path": "src/menhir/services/erasure_self_release.py",
+        "blob": "01366fe7c70cc06e49aee302ef763a6ab98f0208"
+      },
+      {
+        "path": "src/menhir/services/unattributed_undo.py",
+        "blob": "f30b04af13d50973b569b5fdc61916825892cc6b"
+      },
+      {
+        "path": "src/menhir/services/unmatched_history_clear.py",
+        "blob": "f90e34528dad6a7957925c118e370f44d54d95aa"
+      },
+      {
+        "path": "tests/test_sidecar_inventory_coverage.py",
+        "blob": "ff9ca413ce23df15d7bb4949375dba628d9d6931"
+      },
+      {
+        "path": "tests/test_unattributed_undo_reply.py",
+        "blob": "7729bc627272c9de300aac888ec26a39a5bd44f3"
+      },
+      {
+        "path": "tests/test_unmatched_history_clear.py",
+        "blob": "fcd309afaf1649c9f55ca6186bd75d758f09a890"
+      },
+      {
+        "path": "tests/test_unmatched_history_clear_online.py",
+        "blob": "9661bb9a916622986365313c4dcfd0004414508e"
+      },
+      {
+        "path": "tests/test_unmatched_history_clear_startup.py",
+        "blob": "25008caa125ea068a4ee713dce58742eb6d82f7c"
+      }
+    ],
+    "unit_definition_digest": "e0b3828c85dbccfcbd0cf9ce0af5319179954712d72b7604aa5edf57922393c8",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/core/backend_runtime_data_ops_delete.py",
+      "src/menhir/core/runtime_scheduler.py",
+      "src/menhir/core/runtime_shutdown.py",
+      "src/menhir/services/erasure_self_release.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12. Offline selection excludes online and live. Module results are subsets of combined runs."
+    ],
+    "contracts_checked": [
+      "A02 A malformed graph row set stops clearing and undo inspection.",
+      "A03 Without matching graph identity the clear is refused.",
+      "A04 A pending action refreshed during the lookup survives.",
+      "A05 A new installation can finish without historical work.",
+      "A06 Merge-restorable history is retained.",
+      "A07 Unattributed undo inspection opens the sidecar read-only.",
+      "A08 Both readers reject a list where a graph result is required.",
+      "A10 Exactly the maximum checked row count has boundary coverage.",
+      "A11 Task creation failure leaves an unawaited coroutine warning in the passing test, issue 1901.",
+      "A12 The three startup helpers duplicate the unscheduled coroutine cleanup gap.",
+      "A13 Failure to start logs a warning and does not fail service initialization.",
+      "A14 A missing graph association alone cannot prove history is dead.",
+      "A15 The startup warning distinguishes failure to start from an empty history.",
+      "X01 The clear only blanks classified history columns under identity checks.",
+      "X02 A foreign graph cannot authorize local history removal.",
+      "X03 The reread protects data refreshed since initial selection."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_sidecar_inventory_coverage.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_unattributed_undo_reply.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_unmatched_history_clear.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_unmatched_history_clear_startup.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No production data or deployed configuration was examined."
+  ],
+  "linked_review_path": ".agent/reviews/s1-coverage-f68a3e6d7.md"
+}

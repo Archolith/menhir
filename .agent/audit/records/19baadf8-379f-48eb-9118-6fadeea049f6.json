@@ -1,0 +1,128 @@
+{
+  "schema": 1,
+  "review_uuid": "19baadf8-379f-48eb-9118-6fadeea049f6",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T01:33:06Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "3a6b7ed5b53c9a8bee8995dc186089f4fdcecc70",
+  "unit": "S1.5.3",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A09"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Offline S1 reachability and wiring review. Traces from 0d6591bee reconciled with the current unit, source changes and caller inventory at 3a6b7ed5b. No credit for unrelated checks or live behavior.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "pass",
+      "notes": "CLI sync constructs the upload client and calls begin, chunk and status. Transfer failure handling is tracked separately."
+    },
+    {
+      "audit": "A09",
+      "verdict": "pass",
+      "notes": "The CLI selects check, observation or upload behavior. The transport rejects redirects through the urllib override."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/cli/__init__.py",
+        "blob": "303becc365aafd2fd04e16e1b9e7d69e71b5fac7"
+      },
+      {
+        "path": "src/menhir/cli/sync.py",
+        "blob": "6fb9b23a531931fa1001612570626b0e3432b80f"
+      },
+      {
+        "path": "src/menhir/config/snapshot_mode.py",
+        "blob": "57b833f6e535e9a806689dd57932a45ef8a9cbe0"
+      },
+      {
+        "path": "src/menhir/snapshot/bundler.py",
+        "blob": "fe68ee111cfba32c8d4311518c75c091044e7dfd"
+      },
+      {
+        "path": "src/menhir/snapshot/observation.py",
+        "blob": "18613735574cb85716a99e4da5bd37b7f9c453df"
+      },
+      {
+        "path": "src/menhir/snapshot/observation_scan.py",
+        "blob": "4460fda4ca09d7d73d5649ddb7e3a4141191b120"
+      },
+      {
+        "path": "src/menhir/snapshot/policy.py",
+        "blob": "b9a3397d7ae3c631b17689e177ee48d09edd55ea"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol.py",
+        "blob": "a5bc84d0c04210a033d4158bbf9e378ef8679064"
+      },
+      {
+        "path": "src/menhir/snapshot/sync_scope.py",
+        "blob": "70c16b09a18eaf8c7950bf0ca03b981374b35ca6"
+      },
+      {
+        "path": "src/menhir/snapshot/upload_client.py",
+        "blob": "504bdd1e85f581d2fb3f4247b1afb145f12188d1"
+      },
+      {
+        "path": "tests/snapshot/test_limit_boundaries.py",
+        "blob": "a5bccefd52468a8ff8314d790f291b601bd330d8"
+      },
+      {
+        "path": "tests/snapshot/test_secret_filter_814.py",
+        "blob": "0c190aa150cb6edce7458004e6faab32a4d3aaf7"
+      },
+      {
+        "path": "tests/snapshot/test_sync_cli.py",
+        "blob": "53d842654828796ec5a65142494dc6c21422ca83"
+      },
+      {
+        "path": "tests/snapshot/test_upload_client_offline.py",
+        "blob": "b434bc68ba5fe03fff2efb6452628a7a3a062ca6"
+      },
+      {
+        "path": "tests/snapshot/test_upload_security.py",
+        "blob": "3755d3201f3b4aaed7adf2b7ff19ccdade883982"
+      }
+    ],
+    "unit_definition_digest": "f0ad47446853904a314ba82794141d5f668aac1eb84a94bd6a4529c446a40816",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/cli/__init__.py"
+    ],
+    "configurations": [
+      "Offline source and registration checks on Windows, Python 3.12. No live graph.",
+      "Listed modules are the relevant subset of the combined 82-file run. Overall 1821 passed, 68 deselected, one startup warning."
+    ],
+    "contracts_checked": [
+      "CLI sync constructs the upload client and calls begin, chunk and status. Transfer failure handling is tracked separately.",
+      "The CLI selects check, observation or upload behavior. The transport rejects redirects through the urllib override."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/snapshot/test_sync_cli.py tests/snapshot/test_upload_client_offline.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend effects and deployed configuration were not verified."
+  ],
+  "linked_review_path": null,
+  "unwired_code": [
+    {
+      "symbol": "src/menhir/snapshot/upload_client.py#_RejectRedirect.redirect_request",
+      "reachability": "TEST_ONLY",
+      "evidence": "The pinned source scan found redirect_request referenced by tests but no independent production reference.",
+      "reason": "Keep pending confirmation of indirect or external use.",
+      "disposition": "keep"
+    }
+  ]
+}

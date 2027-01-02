@@ -1,0 +1,296 @@
+{
+  "schema": 1,
+  "review_uuid": "fd5bdc0d-5229-4eb2-ae47-c4338b9ab1f1",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T05:20:29Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "f68a3e6d79de84408a5a7201241fc4a48cb1ce87",
+  "unit": "S1.1.7",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Targeted source and offline evidence for Scoped preferences. Test totals and selected CI controls are in the companion review. Estimates concern the named path only. Prior findings are not automatically resolved.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "Invalid scope is refused before write."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "Ambiguous project identity cannot establish applicability."
+    },
+    {
+      "audit": "A04",
+      "verdict": "pass",
+      "notes": "Repeated source observations only count distinct origins."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "Lookup outages retain the source with unknown applicability."
+    },
+    {
+      "audit": "A06",
+      "verdict": "pass",
+      "notes": "Corrections override the older general rule."
+    },
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "No project is assumed at startup."
+    },
+    {
+      "audit": "A08",
+      "verdict": "pass",
+      "notes": "Source and entity labels use one scope lookup."
+    },
+    {
+      "audit": "A10",
+      "verdict": "pass",
+      "notes": "A single batch labels the final result set."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "The outage test checks that unknown does not imply applicable."
+    },
+    {
+      "audit": "A12",
+      "verdict": "pass",
+      "notes": "Labels are attached after ranking, avoiding a second ranking path."
+    },
+    {
+      "audit": "A13",
+      "verdict": "pass",
+      "notes": "The declared scope options match preference input validation."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "Explicit conditions distinguish situational from standing rules."
+    },
+    {
+      "audit": "A15",
+      "verdict": "pass",
+      "notes": "Unknown applicability is visible on lookup failures."
+    },
+    {
+      "audit": "X01",
+      "verdict": "pass",
+      "notes": "The correction test releases the effect of an erased correction. The label lookup does not rewrite source text."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "Tests separate silos and project conditions."
+    },
+    {
+      "audit": "X03",
+      "verdict": "pass",
+      "notes": "Recent startup alone gives no current project authority."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/cli/__init__.py",
+        "blob": "303becc365aafd2fd04e16e1b9e7d69e71b5fac7"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_admin_ops.py",
+        "blob": "02233d7864a4064815052f995f01307fdbb087b2"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_queue.py",
+        "blob": "9000409f71070ca3c3a6d068a623c0da4d655043"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_records.py",
+        "blob": "edbfd50cb42b8b96d56d3e54f0c7391363e0ce25"
+      },
+      {
+        "path": "src/menhir/domain/namespace.py",
+        "blob": "c36158284ff91ac08e85b45d00a8e7a8d240a323"
+      },
+      {
+        "path": "src/menhir/domain/preference.py",
+        "blob": "79a7e34b0bba1f6ea4a23272dd6e8f008fa45f69"
+      },
+      {
+        "path": "src/menhir/domain/preference_input.py",
+        "blob": "3f2e5625b33d5c03c6b6c0ddc7f450bb7b9d1ff9"
+      },
+      {
+        "path": "src/menhir/domain/recall_visibility.py",
+        "blob": "3e40bd897bacca0b74995a220ecd7b3e9983bd9f"
+      },
+      {
+        "path": "src/menhir/domain/repository_identity.py",
+        "blob": "a4ddc531eae107bff33e5d77df8725335ffcce3c"
+      },
+      {
+        "path": "src/menhir/domain/retirement_marker.py",
+        "blob": "69156d5acbeca4db50c2e57201bd2c341531b23b"
+      },
+      {
+        "path": "src/menhir/infrastructure/candidate_repository.py",
+        "blob": "e31e02b3552abdcf2c33ff7f05fec4cc984eadae"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_pending.py",
+        "blob": "12749de5d29c138eabdef5f3a6fcea9b2742c7f3"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence_cypher.py",
+        "blob": "2222812f2f610c8a017b3dc774dba27b2539bf7d"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+        "blob": "023028e752cebb382ab687d0f71091421352a632"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_repository_contracts.py",
+        "blob": "c0831ebc3bf9ebb3c296ac931da1fe945bc26a76"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
+        "blob": "a854d234313ee2fea52f0bb5810f10fbf31ea88d"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_temporal_candidates.py",
+        "blob": "4bd22202fd131ca64fbe80eadf43fed2be270801"
+      },
+      {
+        "path": "src/menhir/infrastructure/preference_scopes.py",
+        "blob": "937d50c9dd898d7fecb19f4373acc5150e72c4ef"
+      },
+      {
+        "path": "src/menhir/mcp/tools/__init__.py",
+        "blob": "d09a141714d9e853075f21fe4a14a651d5a88cd5"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/__init__.py",
+        "blob": "bf1e1b15ffaa10fad4b22557b20bf66bbeb48f24"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/add_candidate.py",
+        "blob": "92187232193650ea8d8fe0a2a9b68faa05ad366b"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/add_preference.py",
+        "blob": "e4cdf97ab3e95a9cec1e1a5cd66361150496a86a"
+      },
+      {
+        "path": "src/menhir/services/context_builder.py",
+        "blob": "a04f542cb6d4eb0333b1c3c62f82d66b436c7e73"
+      },
+      {
+        "path": "src/menhir/services/ingest_intake.py",
+        "blob": "eaa76716a6d1106ecb99f1d4ec8fbf3f0b0ab42d"
+      },
+      {
+        "path": "src/menhir/services/preference_recall.py",
+        "blob": "ad966b1077e33e072d721cc96e59ba1c59e31c53"
+      },
+      {
+        "path": "src/menhir/services/recall_service.py",
+        "blob": "eecdb849e807143884a4a4e51869fdb0756294e8"
+      },
+      {
+        "path": "tests/infrastructure/test_candidate_recall_backend_parity.py",
+        "blob": "1678b76d205fc4d2fa37cb275a72962a35b42988"
+      },
+      {
+        "path": "tests/test_preference_ingest.py",
+        "blob": "88c59501fe798385f024e08f259cce99cd980824"
+      },
+      {
+        "path": "tests/test_preference_recall.py",
+        "blob": "1056069ece53639c143159d224eb734b977b8224"
+      },
+      {
+        "path": "tests/test_preference_scopes.py",
+        "blob": "c9130e47fd1ab382f540744bdedeeba8dff20056"
+      }
+    ],
+    "unit_definition_digest": "3200093634c5bc7ef528c080063c7d01106060b38c58b20cda3623b9e7b7cbe1",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/core/backend_runtime_admin_ops.py",
+      "src/menhir/core/backend_runtime_data_ops_queue.py",
+      "src/menhir/core/backend_runtime_data_ops_records.py",
+      "src/menhir/infrastructure/candidate_repository.py",
+      "src/menhir/infrastructure/episode_lifecycle_pending.py",
+      "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+      "src/menhir/infrastructure/graph_repository_contracts.py",
+      "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
+      "src/menhir/infrastructure/memory_graph_adapter_temporal_candidates.py",
+      "src/menhir/mcp/tools/ingest/__init__.py",
+      "src/menhir/mcp/tools/ingest/add_candidate.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/recall_service.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12. Offline selection excludes online and live. Module results are subsets of combined runs."
+    ],
+    "contracts_checked": [
+      "A02 Invalid scope is refused before write.",
+      "A03 Ambiguous project identity cannot establish applicability.",
+      "A04 Repeated source observations only count distinct origins.",
+      "A05 Lookup outages retain the source with unknown applicability.",
+      "A06 Corrections override the older general rule.",
+      "A07 No project is assumed at startup.",
+      "A08 Source and entity labels use one scope lookup.",
+      "A10 A single batch labels the final result set.",
+      "A11 The outage test checks that unknown does not imply applicable.",
+      "A12 Labels are attached after ranking, avoiding a second ranking path.",
+      "A13 The declared scope options match preference input validation.",
+      "A14 Explicit conditions distinguish situational from standing rules.",
+      "A15 Unknown applicability is visible on lookup failures.",
+      "X01 The correction test releases the effect of an erased correction. The label lookup does not rewrite source text.",
+      "X02 Tests separate silos and project conditions.",
+      "X03 Recent startup alone gives no current project authority."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_preference_ingest.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_preference_recall.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/test_preference_scopes.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No production data or deployed configuration was examined."
+  ],
+  "linked_review_path": ".agent/reviews/s1-coverage-f68a3e6d7.md"
+}

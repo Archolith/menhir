@@ -1,0 +1,385 @@
+{
+  "schema": 1,
+  "review_uuid": "0784bdc1-4f8b-46b1-9565-11d31a6a8b57",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T05:20:29Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "f68a3e6d79de84408a5a7201241fc4a48cb1ce87",
+  "unit": "S1.6.2",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Targeted source and offline evidence for Claims and lifecycle. Test totals and selected CI controls are in the companion review. Estimates concern the named path only. Prior findings are not automatically resolved.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "Ready state follows successful publish and completion."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "An unowned heartbeat cannot renew another claim."
+    },
+    {
+      "audit": "A04",
+      "verdict": "pass",
+      "notes": "Owner and claim instant restrict the ready write."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "A finished link in failed state goes through the worker for completion."
+    },
+    {
+      "audit": "A06",
+      "verdict": "pass",
+      "notes": "A collapse is stored with the link for replay."
+    },
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "Waiting recall exposes a count rather than unprocessed episode text."
+    },
+    {
+      "audit": "A08",
+      "verdict": "pass",
+      "notes": "Worker row retrieval is separate from count_waiting_episodes."
+    },
+    {
+      "audit": "A10",
+      "verdict": "pass",
+      "notes": "The waiting lookup is bounded instead of loading episode bodies."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "The ownership loss and takeover tests cover displaced writers."
+    },
+    {
+      "audit": "A12",
+      "verdict": "pass",
+      "notes": "The new count method replaces the old batch text lookup across the adapter."
+    },
+    {
+      "audit": "A13",
+      "verdict": "pass",
+      "notes": "The updated processing invariant matches the single-row worker path."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "Waiting text does not become a ready source."
+    },
+    {
+      "audit": "A15",
+      "verdict": "pass",
+      "notes": "Coverage receipts distinguish skipped from empty extraction."
+    },
+    {
+      "audit": "X01",
+      "verdict": "pass",
+      "notes": "Claim predicates include erase and mark exclusions."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "Counts use the request scope and processing uses claimed identity."
+    },
+    {
+      "audit": "X03",
+      "verdict": "pass",
+      "notes": "The lease deadline may move without changing the claim start."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/domain/episode_nodes.py",
+        "blob": "64c10295d9d108d8735314ebe1790cc9ae7c30a6"
+      },
+      {
+        "path": "src/menhir/domain/graphiti_coverage_receipt.py",
+        "blob": "522b60cc1c9deaf60023253e65a6c0d93f0eff18"
+      },
+      {
+        "path": "src/menhir/domain/graphiti_replay_receipt.py",
+        "blob": "79b45ff479f415ab07ff2575a85277469f55800b"
+      },
+      {
+        "path": "src/menhir/domain/models.py",
+        "blob": "04afc65f7cf58ee22854e77256947a3f908386e7"
+      },
+      {
+        "path": "src/menhir/domain/recall_visibility.py",
+        "blob": "3e40bd897bacca0b74995a220ecd7b3e9983bd9f"
+      },
+      {
+        "path": "src/menhir/domain/structural_memory.py",
+        "blob": "80d5f92a212dfcf8a44df136f403fcd3143b3869"
+      },
+      {
+        "path": "src/menhir/domain/turn_role.py",
+        "blob": "8286f3e01fd650a3001704c8974cf6f0e3bd068b"
+      },
+      {
+        "path": "src/menhir/domain/utils.py",
+        "blob": "3ff139919542d16c642fac248d51ca41ba9f486e"
+      },
+      {
+        "path": "src/menhir/domain/verbatim_skip_status.py",
+        "blob": "46eda85df6c2b883683f6f7bf6a5b9e24e3773f2"
+      },
+      {
+        "path": "src/menhir/infrastructure/departed_subjects.py",
+        "blob": "788333a799bd60f03c0ccbfc33afc7cabcee3033"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_failure_text.py",
+        "blob": "4603249e35a8c2226761eb959b2a89f68e797daf"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle.py",
+        "blob": "295be93966e529cf0b3207b6a4bffea8bfd4c164"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_claim.py",
+        "blob": "82f13e08806521582295b715162477c604ecfd73"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_core.py",
+        "blob": "4687330eb2ae335acfdb38be377427fe450cf360"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_embedding.py",
+        "blob": "e867f9393e65c96e152ac8f59f1ed9206f4cee4b"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_evidence.py",
+        "blob": "0f787c6f701dd8a17cdb67b95436a844ed417c83"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_pending.py",
+        "blob": "12749de5d29c138eabdef5f3a6fcea9b2742c7f3"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_processing.py",
+        "blob": "6ed9f762016f12e95e5261942fcf4591ef950d0c"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_ready.py",
+        "blob": "4f25014cf203ac1571f2b1e4575ce2d3ca366f2d"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_self.py",
+        "blob": "44cc9dfe97dc3028f5e12b9a1e9fdaba37b9c800"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_twins.py",
+        "blob": "62354305cd94ad2071f67a7b4253f5a44634b9d6"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_maintenance.py",
+        "blob": "00bc83e924463d13f610b93dc3f11235fc2f692e"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_repository.py",
+        "blob": "7a7a8314c0ae46d6f12894d3db1e645148b7c629"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_stamping.py",
+        "blob": "1edcf66b70f21101999b0281265aa4daeaacc713"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
+        "blob": "38bfc266dbae0ee69a2740075d0198b033039928"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+        "blob": "01a28154ac023d80937c28049570d958e7051f59"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+        "blob": "023028e752cebb382ab687d0f71091421352a632"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/memory_reads.py",
+        "blob": "2940ebf03812d0bfe652f121f7eaed6990dadda5"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+        "blob": "9ba66dbb5e53e9c9323ab0bdb6dbfd0c6ac8d136"
+      },
+      {
+        "path": "src/menhir/infrastructure/ingest_receipt_inventory.py",
+        "blob": "ab44a3a25d85476055a4b36f599ba9c6ad27a53a"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_links.py",
+        "blob": "2ef0a1a4cd0d3264c57cc7d527b37981cce49c9b"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_pending.py",
+        "blob": "29005b2b1c37669a83a6f498e095514c3fb51664"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+        "blob": "8dddceffb0eb7ec46fa9a9d69f0454db8a760859"
+      },
+      {
+        "path": "src/menhir/infrastructure/publish_fence.py",
+        "blob": "302e2a0f4cceb5983f87f9ea3eb16e9c980ab353"
+      },
+      {
+        "path": "src/menhir/services/enrichment_failures.py",
+        "blob": "d7e931c25bbc15fcc956623ce34716aeffa0b943"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_early.py",
+        "blob": "7622e82c41699f8e1f69ae920b173bad20e9efe0"
+      },
+      {
+        "path": "src/menhir/services/ingest_stage_contracts.py",
+        "blob": "c8644a8400b98ce990e9c8701200c3f4b185480e"
+      },
+      {
+        "path": "src/menhir/services/recall_support_pending.py",
+        "blob": "3135fe99dbf6161ee484c92f0fcb97d58770bfbb"
+      },
+      {
+        "path": "src/menhir/services/scheduler_lease.py",
+        "blob": "d4e9e6a90f1551de47828a22699ffa42ee8f89df"
+      },
+      {
+        "path": "src/menhir/services/scheduler_tasks.py",
+        "blob": "64b3e877dcbc39d09445c88027d6959aa01dff84"
+      },
+      {
+        "path": "src/menhir/services/scheduler_tasks_conflicts.py",
+        "blob": "2b3dd6da0f3bfcffb5ea0c1105c2d11860451e25"
+      },
+      {
+        "path": "src/menhir/services/source_embedding_write.py",
+        "blob": "4414ecbccd6457cda9e085a5dfa3f63587507b1a"
+      },
+      {
+        "path": "tests/test_905_906_878_publish_ready.py",
+        "blob": "69bc63e29e47359e241adf0860d4ef9d8e5672f7"
+      },
+      {
+        "path": "tests/test_cf261_verbatim_skip_reporters.py",
+        "blob": "54a4e6655e7815e88d1f4bd063e449e32eebe201"
+      },
+      {
+        "path": "tests/test_episode_lifecycle.py",
+        "blob": "d701b84d6987a6557a33e59ee350e8e898d8c9a1"
+      },
+      {
+        "path": "tests/test_heartbeat_lease_renewal.py",
+        "blob": "a6c645e7db65295e37a098e3600d68caf25b9a9f"
+      },
+      {
+        "path": "tests/test_high_wave1_remediation.py",
+        "blob": "a44a7bcd52d026597b430a960a310dbec16d8e34"
+      },
+      {
+        "path": "tests/test_regression_state_machines.py",
+        "blob": "d74f4dc0810c3dfd09dc0465904a6156b1146034"
+      }
+    ],
+    "unit_definition_digest": "817e66648fae216576a4b84a2a8db9265f030c37c8d65767e58770964b2c65a6",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/infrastructure/episode_lifecycle_evidence.py",
+      "src/menhir/infrastructure/episode_lifecycle_pending.py",
+      "src/menhir/infrastructure/episode_lifecycle_self.py",
+      "src/menhir/infrastructure/episode_maintenance.py",
+      "src/menhir/infrastructure/episode_repository.py",
+      "src/menhir/infrastructure/episode_stamping.py",
+      "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/memory_reads.py",
+      "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+      "src/menhir/infrastructure/ingest_receipt_inventory.py",
+      "src/menhir/infrastructure/memory_graph_adapter_episode_pending.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "src/menhir/services/enrichment_failures.py",
+      "src/menhir/services/enrichment_steps_early.py",
+      "src/menhir/services/ingest_stage_contracts.py",
+      "src/menhir/services/scheduler_tasks.py",
+      "src/menhir/services/scheduler_tasks_conflicts.py",
+      "src/menhir/services/source_embedding_write.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12. Offline selection excludes online and live. Module results are subsets of combined runs."
+    ],
+    "contracts_checked": [
+      "A02 Ready state follows successful publish and completion.",
+      "A03 An unowned heartbeat cannot renew another claim.",
+      "A04 Owner and claim instant restrict the ready write.",
+      "A05 A finished link in failed state goes through the worker for completion.",
+      "A06 A collapse is stored with the link for replay.",
+      "A07 Waiting recall exposes a count rather than unprocessed episode text.",
+      "A08 Worker row retrieval is separate from count_waiting_episodes.",
+      "A10 The waiting lookup is bounded instead of loading episode bodies.",
+      "A11 The ownership loss and takeover tests cover displaced writers.",
+      "A12 The new count method replaces the old batch text lookup across the adapter.",
+      "A13 The updated processing invariant matches the single-row worker path.",
+      "A14 Waiting text does not become a ready source.",
+      "A15 Coverage receipts distinguish skipped from empty extraction.",
+      "X01 Claim predicates include erase and mark exclusions.",
+      "X02 Counts use the request scope and processing uses claimed identity.",
+      "X03 The lease deadline may move without changing the claim start."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_905_906_878_publish_ready.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_cf261_verbatim_skip_reporters.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_episode_lifecycle.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_heartbeat_lease_renewal.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_high_wave1_remediation.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_regression_state_machines.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No production data or deployed configuration was examined."
+  ],
+  "linked_review_path": ".agent/reviews/s1-coverage-f68a3e6d7.md"
+}

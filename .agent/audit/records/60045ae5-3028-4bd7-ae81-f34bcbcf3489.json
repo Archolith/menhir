@@ -1,0 +1,333 @@
+{
+  "schema": 1,
+  "review_uuid": "60045ae5-3028-4bd7-ae81-f34bcbcf3489",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T05:20:29Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "f68a3e6d79de84408a5a7201241fc4a48cb1ce87",
+  "unit": "S1.6.4",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Targeted source and offline evidence for Receipts and skip status. Test totals and selected CI controls are in the companion review. Estimates concern the named path only. Prior findings are not automatically resolved.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "A ready projection resolves the skipped parent status."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "A raw ready episode does not imply projection completion."
+    },
+    {
+      "audit": "A04",
+      "verdict": "pass",
+      "notes": "Waiters keep polling while a projection is enriching."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "Replay of a collapsed link can force extraction again."
+    },
+    {
+      "audit": "A06",
+      "verdict": "pass",
+      "notes": "Missing retention provenance prevents marking ready."
+    },
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "Skip reporting uses state codes rather than unrestricted source bodies."
+    },
+    {
+      "audit": "A08",
+      "verdict": "pass",
+      "notes": "CLI and MCP consume the same skip-state mapping."
+    },
+    {
+      "audit": "A10",
+      "verdict": "pass",
+      "notes": "Waiting is bounded by the requested status timeout in the skip helper."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "The counterexample switches off projection checking to expose false readiness."
+    },
+    {
+      "audit": "A12",
+      "verdict": "pass",
+      "notes": "Shared skip interpretation avoids per-reporter state drift."
+    },
+    {
+      "audit": "A13",
+      "verdict": "pass",
+      "notes": "Receipt validators reject duplicate entries and noninteger versions."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "The projection result supplies counts for the relevant extraction."
+    },
+    {
+      "audit": "A15",
+      "verdict": "pass",
+      "notes": "Status identifies the resolved projection and outstanding work."
+    },
+    {
+      "audit": "X01",
+      "verdict": "pass",
+      "notes": "A lost publish fence does not generate a new success receipt."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "Projection lookup follows the scoped linked identity."
+    },
+    {
+      "audit": "X03",
+      "verdict": "pass",
+      "notes": "Status reflects processing progress rather than fact chronology."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/domain/graphiti_coverage_receipt.py",
+        "blob": "522b60cc1c9deaf60023253e65a6c0d93f0eff18"
+      },
+      {
+        "path": "src/menhir/domain/graphiti_replay_receipt.py",
+        "blob": "79b45ff479f415ab07ff2575a85277469f55800b"
+      },
+      {
+        "path": "src/menhir/domain/models.py",
+        "blob": "04afc65f7cf58ee22854e77256947a3f908386e7"
+      },
+      {
+        "path": "src/menhir/domain/turn_role.py",
+        "blob": "8286f3e01fd650a3001704c8974cf6f0e3bd068b"
+      },
+      {
+        "path": "src/menhir/domain/verbatim_skip_status.py",
+        "blob": "46eda85df6c2b883683f6f7bf6a5b9e24e3773f2"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_core.py",
+        "blob": "4687330eb2ae335acfdb38be377427fe450cf360"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_pending.py",
+        "blob": "12749de5d29c138eabdef5f3a6fcea9b2742c7f3"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_processing.py",
+        "blob": "6ed9f762016f12e95e5261942fcf4591ef950d0c"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_ready.py",
+        "blob": "4f25014cf203ac1571f2b1e4575ce2d3ca366f2d"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_maintenance.py",
+        "blob": "00bc83e924463d13f610b93dc3f11235fc2f692e"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+        "blob": "dc2c5ac88a88b875bfbd8f70f2ac5922099435f6"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py",
+        "blob": "cf7467411c3126c9561ff7bdc1ed633821e1762a"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/coverage_structure.py",
+        "blob": "76135fd7a9d245ab26a8bc004bc32228ef86caf3"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/queries.py",
+        "blob": "4cc1833120dc90dcc7f3e56116ee707fb1e0a34f"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/verbatim_replay.py",
+        "blob": "a6e8731d3c8611bec1e82f917a01b2df671d26bc"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_receipt_fields.py",
+        "blob": "138432aa7f129f01819b81ec13a2d9c39cd5fb49"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_replay_serving.py",
+        "blob": "bddd778ac373c52f93f49edddc860cd48c59ce1a"
+      },
+      {
+        "path": "src/menhir/infrastructure/ingest_receipt_inventory.py",
+        "blob": "ab44a3a25d85476055a4b36f599ba9c6ad27a53a"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_overview.py",
+        "blob": "460307cb24d1e964850b33425f142aa019357a5c"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+        "blob": "7b1813aa84e9a879983f3b8bca92a1bfd4bf18e8"
+      },
+      {
+        "path": "src/menhir/infrastructure/publish_fence.py",
+        "blob": "302e2a0f4cceb5983f87f9ea3eb16e9c980ab353"
+      },
+      {
+        "path": "src/menhir/mcp/formatters.py",
+        "blob": "ed04f380568815871f920107eb359ff341b86f22"
+      },
+      {
+        "path": "src/menhir/mcp/formatters_episode.py",
+        "blob": "2c847f734ffdb9dc058086c66feeba9dedad0cc1"
+      },
+      {
+        "path": "src/menhir/mcp/formatters_memory.py",
+        "blob": "55802b2848d173827761ef44e9f9eb32d3723b18"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ops/get_enrichment_status.py",
+        "blob": "19a67b673b7611ffe7b56650922c7a76565724a1"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ops/get_episode_trace.py",
+        "blob": "103919469b977f2b3238b4946204312386732af6"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ops/list_enrichment_queue.py",
+        "blob": "ae09eb77996cb4c48cbe2d998a5203933fd590da"
+      },
+      {
+        "path": "src/menhir/services/graphiti_reextract.py",
+        "blob": "5643b399d9f80bf52bd8eebe86f4a438bb157760"
+      },
+      {
+        "path": "src/menhir/services/graphiti_replay.py",
+        "blob": "d0331d6a662a8d86c46cfa6a5e37bbad400d71e3"
+      },
+      {
+        "path": "src/menhir/services/ingest_intake.py",
+        "blob": "eaa76716a6d1106ecb99f1d4ec8fbf3f0b0ab42d"
+      },
+      {
+        "path": "src/menhir/services/recall_support.py",
+        "blob": "bc239013f7382fe8c4235274267c80498788495e"
+      },
+      {
+        "path": "tests/test_905_906_878_publish_ready.py",
+        "blob": "69bc63e29e47359e241adf0860d4ef9d8e5672f7"
+      },
+      {
+        "path": "tests/test_cf261_verbatim_skip_reporters.py",
+        "blob": "54a4e6655e7815e88d1f4bd063e449e32eebe201"
+      },
+      {
+        "path": "tests/test_verbatim_skip_status.py",
+        "blob": "f18598c492853047980d95a63ff6d1f9add8ab6d"
+      },
+      {
+        "path": "tests/test_verbatim_skip_worker.py",
+        "blob": "486e8d3c8ac28cad918e1ed9399b6483588a4c73"
+      }
+    ],
+    "unit_definition_digest": "48e889569375956637725f11c6c00e54d9860265de38effc934778e01e09c634",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/infrastructure/episode_lifecycle_core.py",
+      "src/menhir/infrastructure/episode_lifecycle_pending.py",
+      "src/menhir/infrastructure/episode_lifecycle_processing.py",
+      "src/menhir/infrastructure/episode_lifecycle_ready.py",
+      "src/menhir/infrastructure/episode_maintenance.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py",
+      "src/menhir/infrastructure/falkor_backend/coverage_structure.py",
+      "src/menhir/infrastructure/falkor_backend/queries.py",
+      "src/menhir/infrastructure/falkor_backend/verbatim_replay.py",
+      "src/menhir/infrastructure/graphiti_receipt_fields.py",
+      "src/menhir/infrastructure/graphiti_replay_serving.py",
+      "src/menhir/infrastructure/ingest_receipt_inventory.py",
+      "src/menhir/infrastructure/memory_queries_overview.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/infrastructure/publish_fence.py",
+      "src/menhir/mcp/formatters.py",
+      "src/menhir/mcp/formatters_episode.py",
+      "src/menhir/mcp/formatters_memory.py",
+      "src/menhir/mcp/tools/ops/get_enrichment_status.py",
+      "src/menhir/mcp/tools/ops/get_episode_trace.py",
+      "src/menhir/mcp/tools/ops/list_enrichment_queue.py",
+      "src/menhir/services/graphiti_reextract.py",
+      "src/menhir/services/graphiti_replay.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/recall_support.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12. Offline selection excludes online and live. Module results are subsets of combined runs."
+    ],
+    "contracts_checked": [
+      "A02 A ready projection resolves the skipped parent status.",
+      "A03 A raw ready episode does not imply projection completion.",
+      "A04 Waiters keep polling while a projection is enriching.",
+      "A05 Replay of a collapsed link can force extraction again.",
+      "A06 Missing retention provenance prevents marking ready.",
+      "A07 Skip reporting uses state codes rather than unrestricted source bodies.",
+      "A08 CLI and MCP consume the same skip-state mapping.",
+      "A10 Waiting is bounded by the requested status timeout in the skip helper.",
+      "A11 The counterexample switches off projection checking to expose false readiness.",
+      "A12 Shared skip interpretation avoids per-reporter state drift.",
+      "A13 Receipt validators reject duplicate entries and noninteger versions.",
+      "A14 The projection result supplies counts for the relevant extraction.",
+      "A15 Status identifies the resolved projection and outstanding work.",
+      "X01 A lost publish fence does not generate a new success receipt.",
+      "X02 Projection lookup follows the scoped linked identity.",
+      "X03 Status reflects processing progress rather than fact chronology."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_905_906_878_publish_ready.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_cf261_verbatim_skip_reporters.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_verbatim_skip_status.py",
+        "result": "pass"
+      },
+      {
+        "command": "python -B -m pytest -v -m \"not online and not live\" tests/test_verbatim_skip_worker.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No production data or deployed configuration was examined."
+  ],
+  "linked_review_path": ".agent/reviews/s1-coverage-f68a3e6d7.md"
+}

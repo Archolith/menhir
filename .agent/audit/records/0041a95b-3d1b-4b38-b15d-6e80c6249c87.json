@@ -1,0 +1,257 @@
+{
+  "schema": 1,
+  "review_uuid": "0041a95b-3d1b-4b38-b15d-6e80c6249c87",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-31T05:20:29Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "f68a3e6d79de84408a5a7201241fc4a48cb1ce87",
+  "unit": "S1.5.7",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Targeted source and offline evidence for Promotion, shadow and views. Test totals and selected CI controls are in the companion review. Estimates concern the named path only. Prior findings are not automatically resolved.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "The shadow scan detects actual content changes while ignoring file location."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "Pre-flip failure leaves the building root unreferenced."
+    },
+    {
+      "audit": "A04",
+      "verdict": "pass",
+      "notes": "The flip compares the expected generation and rechecks ownership on already-current."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "CI verified compensation after interrupted post-flip verification and degraded state when compensation fails."
+    },
+    {
+      "audit": "A06",
+      "verdict": "pass",
+      "notes": "Verification precedes publication and lease loss prevents the flip."
+    },
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "Promotion errors carry codes rather than file content."
+    },
+    {
+      "audit": "A08",
+      "verdict": "pass",
+      "notes": "The degraded view refuses further promotion and stale-generation publication is refused in CI."
+    },
+    {
+      "audit": "A10",
+      "verdict": "pass",
+      "notes": "Shadow cleanup removes the temporary root even when scanning raises."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "Shadow tests check retained counts and physical cleanup."
+    },
+    {
+      "audit": "A12",
+      "verdict": "pass",
+      "notes": "The view and root layers separate building from public selection."
+    },
+    {
+      "audit": "A13",
+      "verdict": "fail",
+      "notes": "The header orders completion before verification but the implementation verifies before complete_root."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "A failed pre-flip write cannot advertise a new canonical snapshot."
+    },
+    {
+      "audit": "A15",
+      "verdict": "pass",
+      "notes": "Lease loss and write failure have separate codes."
+    },
+    {
+      "audit": "X01",
+      "verdict": "pass",
+      "notes": "Structure writes use snapshot-specific labels rather than copying memory facts."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "View publication matches project and view key together."
+    },
+    {
+      "audit": "X03",
+      "verdict": "pass",
+      "notes": "Generation, rather than file modification time, orders publication."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": ".github/workflows/tests.yml",
+        "blob": "bded8be9c688c239ce0f89834033a15bbb721534"
+      },
+      {
+        "path": "pyproject.toml",
+        "blob": "64ed75491412ab123d2fe53cd5192f1f44c234db"
+      },
+      {
+        "path": "src/menhir/cli/sync.py",
+        "blob": "6fb9b23a531931fa1001612570626b0e3432b80f"
+      },
+      {
+        "path": "src/menhir/config/snapshot_mode.py",
+        "blob": "57b833f6e535e9a806689dd57932a45ef8a9cbe0"
+      },
+      {
+        "path": "src/menhir/domain/utils.py",
+        "blob": "3ff139919542d16c642fac248d51ca41ba9f486e"
+      },
+      {
+        "path": "src/menhir/infrastructure/project_scanner.py",
+        "blob": "7eee4a2a07f9607fc40d198b93261a3acbac30f1"
+      },
+      {
+        "path": "src/menhir/services/observation_apply.py",
+        "blob": "071cdf5ecc9d7eb07813eb57942dd34c38081f86"
+      },
+      {
+        "path": "src/menhir/snapshot/canonical_view.py",
+        "blob": "65ba0734893c982c32f42466e9bf228cf090fc30"
+      },
+      {
+        "path": "src/menhir/snapshot/promotion.py",
+        "blob": "bea50a7b3f11a29091c9c6aa2abd9fb030d9e247"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol.py",
+        "blob": "a5bc84d0c04210a033d4158bbf9e378ef8679064"
+      },
+      {
+        "path": "src/menhir/snapshot/receive.py",
+        "blob": "7a40cf0143805b880281f677fb1ec52c44b27778"
+      },
+      {
+        "path": "src/menhir/snapshot/shadow_scan.py",
+        "blob": "b478e5d9f3337f6c5790768dff8cfceecc39472a"
+      },
+      {
+        "path": "src/menhir/snapshot/snapshot_structure.py",
+        "blob": "5da0540d31718594388e2ee46db79609cef4af45"
+      },
+      {
+        "path": "src/menhir/snapshot/view_root.py",
+        "blob": "45ab452cdd6e369f900f04c3393a93c6fe569da9"
+      },
+      {
+        "path": "tests/snapshot/test_canonical_view_online.py",
+        "blob": "1f9a6b371e4fcf17a40c387c548d9e0c16faa79d"
+      },
+      {
+        "path": "tests/snapshot/test_promotion_online.py",
+        "blob": "6d7d408d8b5dc6cb4771f62264144cca87923853"
+      },
+      {
+        "path": "tests/snapshot/test_shadow_scan.py",
+        "blob": "f11862061dc12a16f7add73358bae322ac7bdc49"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_structure_online.py",
+        "blob": "d8cb2be8ff5c20cc1188d47b97012815d327d437"
+      },
+      {
+        "path": "tests/snapshot/test_view_root_online.py",
+        "blob": "20fd9e54f35ff11d31167f926844c3ea93a73886"
+      },
+      {
+        "path": "uv.lock",
+        "blob": "5139c35d80411cb04d029e971a1fb20f4f378539"
+      }
+    ],
+    "unit_definition_digest": "2da8c47d0ffa05403f778e1171d3d434802b5bbc367af251671f1897aecb5446",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [],
+    "configurations": [
+      "Windows, Python 3.12. Offline selection excludes online and live. Module results are subsets of combined runs.",
+      "Passing CI case tests/snapshot/test_promotion_online.py::test_a_promotion_publishes_the_root_it_built in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116938",
+      "Passing CI case tests/snapshot/test_promotion_online.py::test_a_second_promotion_keeps_the_first_as_previous in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116938",
+      "Passing CI case tests/snapshot/test_promotion_online.py::test_a_failed_write_publishes_nothing_and_leaves_the_root_unreferenced in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116938",
+      "Passing CI case tests/snapshot/test_promotion_online.py::test_an_interrupted_write_propagates_and_leaves_the_root_unfinished in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116938",
+      "Passing CI case tests/snapshot/test_promotion_online.py::test_a_view_that_moved_during_the_build_supersedes_the_promotion in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116938",
+      "Passing CI case tests/snapshot/test_promotion_online.py::test_a_reused_root_is_verified_before_the_flip in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116938",
+      "Passing CI case tests/snapshot/test_promotion_online.py::test_an_already_current_retry_still_runs_post_flip_verification in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116938",
+      "Passing CI case tests/snapshot/test_promotion_online.py::test_an_already_current_retry_never_compensates_another_publishers_root in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116938",
+      "Passing CI case tests/snapshot/test_promotion_online.py::test_an_interrupted_post_flip_verification_still_compensates in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116938",
+      "Passing CI case tests/snapshot/test_promotion_online.py::test_verification_before_the_flip_costs_nothing_when_it_fails in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116938",
+      "Passing CI case tests/snapshot/test_promotion_online.py::test_a_root_abandoned_before_the_flip_can_never_be_published in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116938",
+      "Passing CI case tests/snapshot/test_promotion_online.py::test_a_write_that_outlives_its_lease_publishes_nothing in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116938",
+      "Passing CI case tests/snapshot/test_promotion_online.py::test_renewing_during_a_long_write_keeps_the_promotion_alive in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116938",
+      "Passing CI case tests/snapshot/test_promotion_online.py::test_a_promotion_that_fails_verification_is_rolled_back_to_previous in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116938",
+      "Passing CI case tests/snapshot/test_promotion_online.py::test_a_failed_compensation_degrades_the_view_and_says_so in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116938",
+      "Passing CI case tests/snapshot/test_promotion_online.py::test_a_degraded_view_refuses_the_next_promotion_entirely in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116938",
+      "Passing CI case tests/snapshot/test_promotion_online.py::test_a_retry_after_a_successful_publish_does_not_republish in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116938",
+      "Passing CI case tests/snapshot/test_promotion_online.py::test_a_retry_adopts_a_root_an_earlier_attempt_finished in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116938",
+      "Passing CI case tests/snapshot/test_promotion_online.py::test_a_retry_does_not_adopt_a_root_that_is_still_being_written in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116938",
+      "Passing CI case tests/snapshot/test_promotion_online.py::test_a_file_removed_from_the_project_leaves_the_graph_without_any_prune in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116938",
+      "Passing CI case tests/snapshot/test_promotion_online.py::test_the_root_left_behind_by_a_failed_promotion_is_reclaimable in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116938",
+      "Passing CI case tests/snapshot/test_promotion_online.py::test_a_completed_but_unpublished_root_is_not_mistaken_for_a_live_one in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693116938",
+      "Passing CI case tests/snapshot/test_canonical_view_online.py::test_a_promotion_built_against_a_stale_generation_is_refused in https://github.com/Archolith/menhir/actions/runs/52876089805/job/163693117142"
+    ],
+    "contracts_checked": [
+      "A02 The shadow scan detects actual content changes while ignoring file location.",
+      "A03 Pre-flip failure leaves the building root unreferenced.",
+      "A04 The flip compares the expected generation and rechecks ownership on already-current.",
+      "A05 CI verified compensation after interrupted post-flip verification and degraded state when compensation fails.",
+      "A06 Verification precedes publication and lease loss prevents the flip.",
+      "A07 Promotion errors carry codes rather than file content.",
+      "A08 The degraded view refuses further promotion and stale-generation publication is refused in CI.",
+      "A10 Shadow cleanup removes the temporary root even when scanning raises.",
+      "A11 Shadow tests check retained counts and physical cleanup.",
+      "A12 The view and root layers separate building from public selection.",
+      "A13 The header orders completion before verification but the implementation verifies before complete_root.",
+      "A14 A failed pre-flip write cannot advertise a new canonical snapshot.",
+      "A15 Lease loss and write failure have separate codes.",
+      "X01 Structure writes use snapshot-specific labels rather than copying memory facts.",
+      "X02 View publication matches project and view key together.",
+      "X03 Generation, rather than file modification time, orders publication."
+    ],
+    "test_results": [
+      {
+        "command": "python -B -m pytest -p short_id -v -m \"not online and not live\" tests/snapshot/test_shadow_scan.py",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No production data or deployed configuration was examined."
+  ],
+  "linked_review_path": ".agent/reviews/s1-coverage-f68a3e6d7.md"
+}
