@@ -6,7 +6,6 @@ Part of menhir.services.enrichment_steps; re-exported by that facade.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 from dataclasses import replace
 from hashlib import sha256
 from typing import (
@@ -35,10 +34,7 @@ from menhir.infrastructure.graphiti_candidate_capture import (
     bound_candidate_capture,
 )
 from menhir.infrastructure.graphiti_request_log import active_request_log
-from menhir.infrastructure.publish_fence import FenceLost
 from menhir.infrastructure.send_guard import (
-    SEND_CHECK_FAILED,
-    SendRefused,
     bind_send_guard,
     ids_readable_guard,
 )
@@ -54,29 +50,13 @@ from menhir.services.enrichment_steps_context import (
     replay_capture_enabled,
 )
 from menhir.services.enrichment_steps_failure import add_episode_with_timeout
-from menhir.services.enrichment_steps_finalize import _stamp_progress
+from menhir.services.enrichment_steps_finalize import _publish_fence_guard, _stamp_progress
 from menhir.services.enrichment_steps_helpers import (
     _compose_ctx_episode_body,
     claimed_namespace,
     coerce_reference_time,
 )
 from menhir.services.enrichment_steps_stamp import stamp_and_finalize
-
-
-def _publish_fence_guard(ctx: EnrichmentContext) -> Callable[[], None]:
-    """Refuse every send of this extraction once its claim or gate fence no longer holds."""
-
-    def _check() -> None:
-        try:
-            ctx.graph_adapter.backend.check_publish_fence(ctx.claim_fence, ctx.gate_fence)
-        except FenceLost as exc:
-            raise SendRefused(exc.reason) from exc
-        except Exception as exc:
-            # The worker handles FenceLost, so the real fault is only named here.
-            logger.warning("Erase check failed before a send: %s", type(exc).__name__)
-            raise SendRefused(SEND_CHECK_FAILED) from FenceLost(SEND_CHECK_FAILED)
-
-    return _check
 
 
 # ---------------------------------------------------------------------------
@@ -258,12 +238,7 @@ async def run_graphiti_extraction(
                     )
             # Only the send itself is guarded; finalize_remote_outcome and stamp_and_finalize
             # run unguarded.
-            guard_scope = (
-                bind_send_guard(_publish_fence_guard(ctx))
-                if ctx.claim_fence is not None
-                else contextlib.nullcontext()
-            )
-            with guard_scope:
+            with bind_send_guard(_publish_fence_guard(ctx)):
                 graphiti_result = await add_episode_with_timeout(
                     ctx.graphiti_client,
                     name=episode_name,

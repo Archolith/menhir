@@ -10,7 +10,6 @@ judge-gated merge decision stay on the facade (SSOT-03).
 from __future__ import annotations
 
 import asyncio
-import contextlib
 from functools import partial
 import logging
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
@@ -87,7 +86,7 @@ async def _search_live(
         return None
     guard = _node_send_guard(readable_ids, node_uuid)
     try:
-        with bind_send_guard(guard) if guard is not None else contextlib.nullcontext():
+        with bind_send_guard(guard):
             similar = await search_client.search_scored(query, **search_kwargs)
     except SendRefused:
         return None
@@ -96,7 +95,7 @@ async def _search_live(
     if await _erase_covers(readable_ids, node_uuid):
         return None
     try:
-        with bind_send_guard(guard) if guard is not None else contextlib.nullcontext():
+        with bind_send_guard(guard):
             ranked = await _rank_without_removed(
                 search_client.search_scored_without_removed, query, search_kwargs)
     except SendRefused:

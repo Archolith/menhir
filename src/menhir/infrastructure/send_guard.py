@@ -75,11 +75,15 @@ _SEND_GUARD: ContextVar[Callable[[], None] | None] = ContextVar(
 
 
 @contextmanager
-def bind_send_guard(guard: Callable[[], None]) -> Iterator[Callable[[], None]]:
+def bind_send_guard(guard: Callable[[], None] | None) -> Iterator[None]:
     """Check the sends in this context (and the tasks/threads it spawns) with ``guard``.
 
     Nested binds both hold: the guard bound outside runs first, then the one bound inside.
+    ``None`` binds nothing.
     """
+    if guard is None:
+        yield
+        return
     outer = _SEND_GUARD.get()
 
     def _chained() -> None:
@@ -98,25 +102,28 @@ def bind_send_guard(guard: Callable[[], None]) -> Iterator[Callable[[], None]]:
 
     token = _SEND_GUARD.set(_chained)
     try:
-        yield guard
+        yield
     finally:
         _SEND_GUARD.reset(token)
 
 
 @contextmanager
-def guarded_by(check: Callable[[], None] | None) -> Iterator[None]:
-    """Runs nothing up front; binds ``check`` for the block and re-raises the exception it raised."""
-    if check is None:
-        yield
-        return
+def guarded_by(
+    check: Callable[[], None] | None, *passes: type[Exception]
+) -> Iterator[None]:
+    """Bind ``check`` for the block; a refusal caused by one of ``passes`` re-raises that cause.
+
+    Any other failure of ``check`` (a database error, say) stays a ``SendRefused``, so a caller
+    cannot mistake it for a failed model call.
+    """
     try:
         with bind_send_guard(check):
             yield
     except SendRefused as refused:
         cause = refused.__cause__
-        if cause is None:
-            raise
-        raise cause from None
+        if isinstance(cause, passes):
+            raise cause from None
+        raise
 
 
 def check_send() -> None:

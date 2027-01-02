@@ -36,6 +36,7 @@ from menhir.infrastructure.graphiti_extraction_policy import (
 )
 from menhir.infrastructure.graphiti_helpers import SYNTHETIC_FACT_PREFIX
 from menhir.infrastructure.publish_fence import ClaimFence, FenceLost, GateFence, MenhirPublishFence
+from menhir.infrastructure.send_guard import SendRefused, acheck_send
 from menhir.services import enrichment_steps
 from menhir.services.enrichment_steps import (
     CombinedExtractionCollapsedError,
@@ -544,6 +545,39 @@ def test_epoch_move_between_publish_and_ready_then_from_link_runs_the_steps_on_r
     updates = adapter.update_edge_facts.call_args.args[0]
     assert updates == [{"uuid": "edge-syn", "fact": "Alice manages work at Acme", "fact_source": "llm_repaired"}]
     assert adapter.mark_episode_ready.call_count == 1
+
+
+def test_a_correlation_send_is_refused_once_the_claim_is_lost() -> None:
+    """The extracted name came from this episode, so an erase must stop correlation's sends too."""
+    adapter = _adapter(_steps_artifact())
+    lost = {"now": False}
+    outcomes: list[str] = []
+
+    def fence(_claim: Any, _gate: Any) -> None:
+        if lost["now"]:
+            raise FenceLost("epoch_moved")
+
+    async def check_correlation(*_args: Any, **_kwargs: Any) -> Any:
+        lost["now"] = True  # the erase lands after the per-node check, before the send
+        try:
+            await acheck_send()
+        except SendRefused as refused:
+            outcomes.append(refused.reason)
+            raise
+        outcomes.append("sent")
+        return SimpleNamespace(results=[], related=0, merged=0, conflicts=0)
+
+    service = MagicMock()
+    service.return_value.check_correlation = check_correlation
+    with patch.object(adapter.backend, "check_publish_fence", fence), \
+            patch.object(adapter.backend, "read_gate_fence", lambda *_: GateFence(epoch=1)), \
+            patch("menhir.services.correlation_service.CorrelationService", service), \
+            patch("menhir.services.enrichment_steps_early.record_mcp_event"), \
+            patch("menhir.services.enrichment_steps_stamp.record_mcp_event"), \
+            pytest.raises(FenceLost):
+        asyncio.run(finalize_from_link(_ctx(adapter, llm=_RepairLLM(), claim_fence=_claim())))
+
+    assert outcomes == ["epoch_moved"]
 
 
 def test_from_link_does_not_relabel_an_edge_an_earlier_attempt_repaired() -> None:

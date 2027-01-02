@@ -64,6 +64,7 @@ POLICY_DECLINED = "POLICY_DECLINED"
 MISSING_READ_VALUES = "MISSING_READ_VALUES"
 GATE_REFUSED = "GATE_REFUSED"
 ERASE_COVERS_TARGETS = "erase_covers_targets"
+DELETE_FAILED = "DELETE_FAILED"
 
 
 def _relationship_fingerprint(state: Mapping[str, Any]) -> tuple[int, list[str]]:
@@ -94,6 +95,9 @@ def _merged_results(results: list[dict[str, Any]]) -> dict[str, Any]:
             {u for r in results for u in r.get("newly_unreferenced_evidence") or []}
         ),
     }
+    op_ids = [str(r["op_id"]) for r in results if r.get("op_id")]
+    if op_ids:
+        merged["op_ids"] = op_ids
     reasons = [str(r["reason"]) for r in results if r.get("reason")]
     if len(reasons) == len(results) and len(set(reasons)) == 1:
         merged["reason"] = reasons[0]
@@ -173,16 +177,20 @@ class DeleteCoordinator:
         if result.get("reason") != ERASE_COVERS_TARGETS or len(result.get("skipped") or []) <= 1:
             return result
         # One covered item must not stop the sweep's other items; each is tried once alone.
-        merged = _merged_results([
-            self._run(
-                kind="SESSION_TTL_DELETE",
-                targets=[uuid],
-                require_scope="SESSION",
-                trigger="demote_ttl_expiry",
-                dry_run=dry_run,
-            )
-            for uuid in result["skipped"]
-        ])
+        alone: list[dict[str, Any]] = []
+        for uuid in result["skipped"]:
+            try:
+                alone.append(self._run(
+                    kind="SESSION_TTL_DELETE",
+                    targets=[uuid],
+                    require_scope="SESSION",
+                    trigger="demote_ttl_expiry",
+                    dry_run=dry_run,
+                ))
+            except Exception as exc:  # noqa: BLE001 - the journal keeps what the item got to
+                logger.warning("SESSION_TTL_DELETE failed for %s: %s", uuid, type(exc).__name__)
+                alone.append({"deleted": [], "skipped": [uuid], "reason": DELETE_FAILED})
+        merged = _merged_results(alone)
         merged["already_absent"] = sorted(
             set(result.get("already_absent") or []) | set(merged["already_absent"])
         )
@@ -251,7 +259,12 @@ class DeleteCoordinator:
 
         # Read BEFORE anything is captured: an erase that starts after this read is caught at PREPARE
         # instead of being journaled after its purge already ran.
-        watermark = self.journal.read_erasure_watermark()
+        try:
+            watermark = self.journal.read_erasure_watermark()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("%s abstained: erase history unreadable: %s", kind, type(exc).__name__)
+            return {"deleted": [], "skipped": targets, "reason": PREPARE_FAILED,
+                    "diagnostics": {"error": type(exc).__name__}}
         # Complete before-snapshot of every target. Reuses the Phase 4 lossless capture, so a deleted
         # node's labels, typed properties, and full incident graph are all preserved.
         try:

@@ -707,6 +707,24 @@ class SearchMixin:
             logger.warning("Graphiti cosine count visibility unavailable: %s", type(exc).__name__)
             return -1
 
+    def _log_lane_failure(self, method: str, query: str, exc: Exception) -> None:
+        """Say why one retrieval lane came back empty; the other lanes still count."""
+        if method == "cosine_similarity" and self._embed_unavailable(exc) is not None:
+            logger.info("Graphiti cosine pass skipped: embedding unavailable")
+        elif method == "cosine_similarity" and _is_vector_dimension_mismatch_error(exc):
+            logger.warning(
+                "Graphiti cosine pass skipped after vector dimension mismatch: %s",
+                exc.__class__.__name__,
+            )
+        else:
+            logger.error(
+                "Graphiti %s lane failed query=%s; other retrieval lanes will continue: %s",
+                method,
+                query_ref(query),
+                exc.__class__.__name__,
+                exc_info=withheld_exc_info(exc),
+            )
+
     async def search_ranked_by_method(
         self,
         query: str,
@@ -784,29 +802,9 @@ class SearchMixin:
             except SendRefused:
                 raise
             except Exception as exc:
-                if method == "cosine_similarity" and self._embed_unavailable(exc) is not None:
-                    logger.info("Graphiti cosine pass skipped: embedding unavailable")
-                    ranked[method] = []
-                    failures[method] = exc
-                    return
-                if method == "cosine_similarity" and _is_vector_dimension_mismatch_error(exc):
-                    logger.warning(
-                        "Graphiti cosine pass skipped after vector dimension mismatch: %s",
-                        exc.__class__.__name__,
-                    )
-                    ranked[method] = []
-                    failures[method] = exc
-                    return
-                logger.error(
-                    "Graphiti %s lane failed query=%s; other retrieval lanes will continue: %s",
-                    method,
-                    query_ref(query),
-                    exc.__class__.__name__,
-                    exc_info=withheld_exc_info(exc),
-                )
+                self._log_lane_failure(method, query, exc)
                 ranked[method] = []
                 failures[method] = exc
-                return
 
         # `_run_lane` turns every Exception into a `failures` entry; only a cancellation or another
         # BaseException gets out of a lane.

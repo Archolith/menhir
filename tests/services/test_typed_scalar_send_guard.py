@@ -146,10 +146,18 @@ def test_guarded_by_re_raises_the_check_exception() -> None:
     def check() -> None:
         raise fenced
 
-    with pytest.raises(CopyFenced) as exc_info, guarded_by(check):
+    with pytest.raises(CopyFenced) as exc_info, guarded_by(check, CopyFenced):
         raise SendRefused("send_check_failed") from fenced
 
     assert exc_info.value is fenced
+
+
+def test_guarded_by_keeps_a_failed_check_a_refusal() -> None:
+    """A database fault in the check must not look like a failed model call to the caller."""
+    with pytest.raises(SendRefused) as exc_info, guarded_by(lambda: None, CopyFenced):
+        raise SendRefused("send_check_failed") from ConnectionError("graph down")
+
+    assert exc_info.value.reason == "send_check_failed"
 
 
 def test_guarded_by_propagates_a_refusal_without_a_cause() -> None:

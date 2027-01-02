@@ -320,6 +320,15 @@ async def apply(
         consecutive = 0
         count(outcome)
 
+    async def embed_singly(chunk: list[dict[str, Any]]) -> None:
+        for row in chunk:
+            if report.stopped:
+                return
+            if report.embed_calls >= max_embed_calls:
+                report.stopped = "call_budget"
+                return
+            await embed_one(row)
+
     async def embed_chunk(chunk: list[dict[str, Any]]) -> None:
         nonlocal consecutive
         assert embed_batch is not None
@@ -345,26 +354,16 @@ async def apply(
             if len(vectors) != len(chunk):
                 raise RuntimeError(f"{len(vectors)} vectors for {len(chunk)} inputs")
         except SendRefused:
-            # The refused batch is not resent whole; each row is checked alone.
-            for row in chunk:
-                if report.stopped:
-                    return
-                if report.embed_calls >= max_embed_calls:
-                    report.stopped = "call_budget"
-                    return
-                await embed_one(row)
+            # The provider answered none of it: refund the charge, and check each row alone.
+            store.refund_calls(approval_sha256, owner_token, len(chunk))
+            report.embed_calls -= len(chunk)
+            await embed_singly(chunk)
             return
         except Exception as failure:  # noqa: BLE001 - retried one at a time below
             # One bad input must not sink the page: retry each, under the same budget.
             logger.warning("ingest-apply batch of %d failed, retrying singly: %s",
                            len(chunk), failure)
-            for row in chunk:
-                if report.stopped:
-                    return
-                if report.embed_calls >= max_embed_calls:
-                    report.stopped = "call_budget"
-                    return
-                await embed_one(row)
+            await embed_singly(chunk)
             return
         consecutive = 0
         for row, vector in zip(chunk, vectors):

@@ -84,6 +84,44 @@ def test_make_view_embedder_returns_none_for_unsupported_provider(monkeypatch) -
 
 
 @pytest.mark.unit
+def test_a_refused_embed_raises_and_announces_no_call(monkeypatch) -> None:
+    """An erase must reach the caller: None would read as a provider fault."""
+    from menhir.infrastructure import view_embedder
+    from menhir.infrastructure.observability import (
+        reset_llm_usage_callback,
+        set_llm_usage_callback,
+    )
+    from menhir.infrastructure.send_guard import SendRefused, bind_send_guard
+
+    provider = SimpleNamespace(
+        kind=SimpleNamespace(value="openai"), embed_model="embed-test", api_key="test",
+        base_url="http://localhost:1234/v1", supports_graphiti_openai_contract=lambda: True,
+    )
+    monkeypatch.setattr(
+        view_embedder.ProviderConfig, "for_graphiti_embedder",
+        classmethod(lambda cls, settings: provider),
+    )
+    sent: list[Any] = []
+    client = SimpleNamespace(embeddings=SimpleNamespace(create=lambda **kw: sent.append(kw)))
+    monkeypatch.setitem(sys.modules, "openai", SimpleNamespace(OpenAI=lambda **_kw: client))
+
+    def refuse() -> None:
+        raise SendRefused("erase_in_progress")
+
+    seen: list[Any] = []
+    token = set_llm_usage_callback(seen.append)
+    try:
+        embed = view_embedder.make_view_embedder(object())
+        assert embed is not None
+        with bind_send_guard(refuse), pytest.raises(SendRefused):
+            embed("hello")
+    finally:
+        reset_llm_usage_callback(token)
+
+    assert sent == [] and seen == []
+
+
+@pytest.mark.unit
 def test_make_view_embedder_records_provider_reported_tokens(monkeypatch) -> None:
     from menhir.infrastructure import view_embedder
     from menhir.infrastructure.observability import (

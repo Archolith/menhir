@@ -106,6 +106,44 @@ def test_a_batch_deletes_only_the_targets_an_erase_does_not_cover(
     assert SECRET not in repr(_rows(journal))
 
 
+def test_one_failing_item_does_not_stop_the_sweeps_other_items(
+    journal, subjects, monkeypatch
+) -> None:
+    monkeypatch.setenv("MENHIR_AUTO_DELETE_MODE", "on")
+    adapter = _Adapter(
+        ["n1", "n2", "n3"], subjects=subjects, erase_on_capture=["n3"], purge=False
+    )
+    real = adapter.delete_entities_returning_uuids
+
+    def delete(uuids, **kwargs):
+        if "n1" in uuids:
+            raise ConnectionError("graph down")
+        return real(uuids, **kwargs)
+
+    adapter.delete_entities_returning_uuids = delete
+    coord = DeleteCoordinator(graph_adapter=adapter, journal=journal)
+
+    result = coord.delete_expired_session_nodes()
+
+    assert result["deleted"] == ["n2"] and result["skipped"] == ["n1", "n3"]
+    assert len(result["op_ids"]) == 1  # the delete that ran keeps its journal reference
+
+
+def test_an_unreadable_erase_history_abstains(journal, monkeypatch) -> None:
+    def broken():
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(journal, "read_erasure_watermark", broken)
+    adapter = _Adapter(["n1"])
+
+    result = DeleteCoordinator(graph_adapter=adapter, journal=journal).delete_entity("n1")
+
+    assert result["deleted"] == [] and result["skipped"] == ["n1"]
+    assert result["reason"] == "PREPARE_FAILED"
+    assert result["diagnostics"] == {"error": "OperationalError"}
+    assert adapter.present == {"n1": "n1"}
+
+
 def test_an_erase_finished_before_the_run_leaves_the_delete_unaffected(journal, subjects) -> None:
     subjects.record_subjects("erase", [("NODE_UUID", "n1")])
     subjects.mark_purged("erase")

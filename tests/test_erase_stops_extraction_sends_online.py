@@ -421,6 +421,7 @@ def test_erase_stops_extraction_sends(
             _run(test_neo4j_repo, tmp_path, s0, s1, s2, target=target, at=at)
         )
         if state.erase is None:
+            assert at > 1, "every extraction makes at least two model calls"
             pytest.skip("fewer model calls than this")
         assert state.erase.get("reason") == ERASED
         leaked = [name for name, carries in state.after_llm if carries]

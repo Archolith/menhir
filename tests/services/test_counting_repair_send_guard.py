@@ -20,7 +20,7 @@ from menhir.infrastructure.openai_rate_limit import (
     acall_with_rate_limit_backoff,
     call_with_rate_limit_backoff,
 )
-from menhir.infrastructure.publish_fence import CopyFenced
+from menhir.infrastructure.publish_fence import CopyFenced, FenceLost
 from menhir.infrastructure.turn_evidence_repository import CountingFenceLost
 from menhir.services import enrichment_steps
 from menhir.services.counting_consolidation_decide import (
@@ -181,7 +181,15 @@ class _RepairGraph:
     def readable_ids(self, ids: list[str], *, since: Any) -> set[str]:
         return set(ids) - self.covered
 
-    def update_edge_facts(self, updates: list[dict[str, Any]]) -> None:
+    @property
+    def backend(self) -> _RepairGraph:
+        return self
+
+    def check_publish_fence(self, _claim: Any, _gate: Any) -> None:
+        if self.covered:
+            raise FenceLost("erased")
+
+    def update_edge_facts(self, updates: list[dict[str, Any]], **_fence: Any) -> None:
         self.updates.append(*updates) if len(updates) == 1 else self.updates.extend(updates)
 
 
@@ -203,17 +211,18 @@ class _RepairLlm:
         )
 
 
-def test_repair_retry_is_refused_and_falls_back_to_the_fenced_write() -> None:
+def test_repair_retry_is_refused_and_leaves_the_edges_for_the_next_attempt() -> None:
+    """The lost claim must reach the worker; a fallback write would end the repair for good."""
     import asyncio
 
     graph = _RepairGraph()
     llm = _RepairLlm(graph)
     ctx = SimpleNamespace(
-        episode_uuid="ep-1", llm=llm, graph_adapter=graph, claim_fence=None
+        episode_uuid="ep-1", llm=llm, graph_adapter=graph, claim_fence=object(), gate_fence=None
     )
     edge = SimpleNamespace(uuid="e1", name="a -> b", fact=f"{SYNTHETIC_FACT_PREFIX}a b")
 
-    asyncio.run(enrichment_steps._repair_synthetic_edge_facts(ctx, [edge], "episode text"))
+    with pytest.raises(FenceLost):
+        asyncio.run(enrichment_steps._repair_synthetic_edge_facts(ctx, [edge], "episode text"))
 
-    assert len(llm.attempts) == 1
-    assert [u["fact_source"] for u in graph.updates] == ["synthetic_fallback"]
+    assert len(llm.attempts) == 1 and graph.updates == []

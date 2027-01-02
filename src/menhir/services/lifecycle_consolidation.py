@@ -525,7 +525,7 @@ class LifecycleConsolidationMixin:
         duplicate is still not merged unless MENHIR_AUTO_MERGE_MODE is "on"; classify_pair then
         returns ``none`` with a reason and the node's scan ends without a conflict.
         """
-        from menhir.services.correlation_service_checks import scan_node
+        from menhir.services.correlation_service_checks import _note_unchecked, scan_node
 
         correlation_service = self._build_correlation_service()
         conflicts = 0
@@ -569,8 +569,7 @@ class LifecycleConsolidationMixin:
                         readable_ids=partial(self.graph_adapter.readable_ids, since=since),
                     )
             except SendRefused:
-                if errors is not None:
-                    errors.append(uuid)
+                _note_unchecked(errors, uuid)
                 continue
             if absorbed_into is not None:
                 for cr in scan.results or []:

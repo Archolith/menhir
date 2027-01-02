@@ -202,6 +202,14 @@ class IngestApplyRunStore:
             manifest_sha256, owner_token, "embed_calls = embed_calls + ?", (int(count),)
         )
 
+    def refund_calls(self, manifest_sha256: str, owner_token: str, count: int) -> None:
+        """Take back ``count`` embed inputs whose request an erase refused."""
+        if count < 1:
+            raise ValueError("count must be positive")
+        self._update(
+            manifest_sha256, owner_token, "embed_calls = embed_calls - ?", (int(count),)
+        )
+
     def record_outcome(self, manifest_sha256: str, owner_token: str, outcome: str) -> None:
         if outcome not in _COUNTERS:
             raise ValueError(f"unknown outcome {outcome!r}")

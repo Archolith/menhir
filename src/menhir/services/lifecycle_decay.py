@@ -27,6 +27,7 @@ from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
 from menhir.infrastructure.pending_actions import PendingActionStore
 from menhir.infrastructure.send_guard import (
+    ERASE_IN_PROGRESS,
     SendRefused,
     bind_send_guard,
     ids_readable_guard,
@@ -185,6 +186,18 @@ class LifecycleDecayMixin:
             return stored, "legacy"
         return None, None
 
+    async def _merge_context(
+        self, existing: str, context: str, *, sent: set[str], since: dict[str, int],
+    ) -> str | None:
+        """The model's merge of the two texts; ``SendRefused`` once an erase covers ``sent``."""
+        readable_ids = self.graph_adapter.readable_ids
+        if not sent <= await asyncio.to_thread(readable_ids, sorted(sent), since=since):
+            raise SendRefused(ERASE_IN_PROGRESS)
+        with bind_send_guard(ids_readable_guard(readable_ids, sent, since=since)):
+            return await await_with_backoff_aware_timeout(
+                self.llm.merge_content(existing, context), timeout_s=_LLM_CALL_TIMEOUT_S
+            )
+
     async def rehydrate_node(
         self,
         node_uuid: str,
@@ -289,26 +302,11 @@ class LifecycleDecayMixin:
             )
             return False
 
-        sent = {node_uuid, *([source_uuid] if source_uuid else [])}
-        if not sent <= await asyncio.to_thread(
-            self.graph_adapter.readable_ids, sorted(sent), since=erasure_epochs
-        ):
-            await asyncio.to_thread(
-                self.pending_actions.upsert,
-                node_uuid,
-                "rehydrate",
-                source_uuid=source_uuid,
-                failure_reason="erase_in_progress",
-            )
-            return False
-
-        guard = ids_readable_guard(self.graph_adapter.readable_ids, sent, since=erasure_epochs)
         try:
-            with bind_send_guard(guard):
-                merged = await await_with_backoff_aware_timeout(
-                    self.llm.merge_content(existing_content, context_text),
-                    timeout_s=_LLM_CALL_TIMEOUT_S,
-                )
+            merged = await self._merge_context(
+                existing_content, context_text,
+                sent={node_uuid, *([source_uuid] if source_uuid else [])}, since=erasure_epochs,
+            )
         except SendRefused:
             await asyncio.to_thread(
                 self.pending_actions.upsert,

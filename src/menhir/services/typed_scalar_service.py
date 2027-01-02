@@ -12,6 +12,7 @@ from menhir.domain.typed_assertion import TypedAssertion
 from menhir.infrastructure import consolidation_audit as _audit
 from menhir.infrastructure.publish_fence import CopyFenced, refuse_if_gate_moved
 from menhir.infrastructure.send_guard import guarded_by
+from menhir.infrastructure.turn_evidence_repository import CountingFenceLost
 from menhir.services.typed_scalar_persistence import (
     bind_and_persist_typed_scalars,
     repair_pending_bindings,
@@ -170,7 +171,7 @@ class TypedScalarPerceptionService:
         def _embed_checked(text: str) -> list[float] | None:
             if before_send is not None:
                 before_send()
-            with guarded_by(before_send):
+            with guarded_by(before_send, CopyFenced, CountingFenceLost):
                 return embed(text)
         return _embed_checked
 
@@ -266,7 +267,7 @@ class TypedScalarPerceptionService:
                 marks: set[int | None] = set()
                 unclean.append(marks)
                 extra["on_unclean"] = marks.add
-            with guarded_by(before_send):
+            with guarded_by(before_send, CopyFenced, CountingFenceLost):
                 return extract_typed_scalars_once(
                     episodes, llm_complete, on_drop=_note_drop,
                     system_prompt=system_prompt, allowed_operations=allowed_operations,

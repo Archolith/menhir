@@ -15,7 +15,7 @@ from menhir.domain.count_match import (
     RELATED_PER_CANDIDATE, RELATED_POOL_LIMIT, related_sets, relation_needles, relation_tokens,
 )
 from menhir.infrastructure.publish_fence import CopyFenced, refuse_if_gate_moved
-from menhir.infrastructure.send_guard import guarded_by
+from menhir.infrastructure.send_guard import SendRefused, guarded_by
 from menhir.services.counting_consolidation_core import logger
 from menhir.services.counting_consolidation_rebuild import _rebuild_incomplete, _rebuild_subject
 
@@ -76,9 +76,9 @@ def _key_vectors(ctx: _DecideContext, rows: list[dict[str, Any]]) -> dict[str, l
             continue
         ctx.before_send()
         try:
-            with guarded_by(ctx.before_send):
+            with guarded_by(ctx.before_send, CopyFenced, CountingFenceLost):
                 vec = ctx.embed(text)
-        except (CopyFenced, CountingFenceLost):
+        except (CopyFenced, CountingFenceLost, SendRefused):
             raise
         except Exception:
             logger.warning("counting: key embedding failed; relating by tokens only")
@@ -160,7 +160,7 @@ def _decide_and_rebuild(
             samples = []
             for _ in range(DECIDE_K):
                 ctx.before_send()
-                with guarded_by(ctx.before_send):
+                with guarded_by(ctx.before_send, CopyFenced, CountingFenceLost):
                     samples.append(parse_decide_response(
                         ctx.llm(DECIDE_SYSTEM_PROMPT, prompt.user), prompt))
             voted = vote(samples, [str(rs.candidate["assertion_id"]) for rs in need], k=DECIDE_K)

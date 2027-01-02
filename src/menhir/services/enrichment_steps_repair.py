@@ -6,7 +6,6 @@ Part of menhir.services.enrichment_steps; re-exported by that facade.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import re
 from typing import Any
 
@@ -16,11 +15,13 @@ from menhir.infrastructure.graphiti_helpers import (
     strip_synthetic_prefix,
 )
 from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
-from menhir.infrastructure.send_guard import bind_send_guard, ids_readable_guard
+from menhir.infrastructure.publish_fence import FenceLost
+from menhir.infrastructure.send_guard import guarded_by
 from menhir.services.enrichment_steps_context import (
     logger,
     EnrichmentContext,
 )
+from menhir.services.enrichment_steps_finalize import _publish_fence_guard
 
 #: A hung repair LLM call must not hold a published episode; only the model call is bounded, the
 #: graph write after it is never cancelled. Tests monkeypatch this module global.
@@ -37,6 +38,31 @@ async def _write_edge_facts(ctx: EnrichmentContext, updates: list[dict[str, str]
         {} if ctx.claim_fence is None else {"claim": ctx.claim_fence, "gate": ctx.gate_fence}
     )
     await asyncio.to_thread(ctx.graph_adapter.update_edge_facts, updates, **fence)
+
+
+async def _model_repaired_facts(
+    ctx: EnrichmentContext, episode_content: str, stubs: list[dict[str, str]],
+) -> list[str | None]:
+    """The model's fact per stub, all None when the call failed.
+
+    Raises ``FenceLost`` when the claim is lost before a send: the edges then keep no
+    ``fact_source``, so the next attempt repairs them. Callers must not catch it.
+    """
+    try:
+        with guarded_by(_publish_fence_guard(ctx), FenceLost):
+            return await await_with_backoff_aware_timeout(
+                ctx.llm.repair_edge_facts(episode_content, stubs),
+                timeout_s=_POST_PUBLISH_CALL_TIMEOUT_S,
+            )
+    except FenceLost:
+        raise
+    except TimeoutError:
+        logger.warning(
+            "Edge fact repair LLM call timed out (best-effort) episode_id=%s", ctx.episode_uuid
+        )
+    except Exception as failure:  # noqa: BLE001 - best effort, log type only
+        logger.debug("Edge fact repair LLM call failed error=%s", type(failure).__name__)
+    return [None] * len(stubs)
 
 
 async def _repair_synthetic_edge_facts(
@@ -86,26 +112,7 @@ async def _repair_synthetic_edge_facts(
                 "relation": name or "related_to",
             })
 
-        readable_ids = getattr(ctx.graph_adapter, "readable_ids", None)
-        guard = (
-            ids_readable_guard(readable_ids, [ctx.episode_uuid], since=None)
-            if readable_ids is not None
-            else None
-        )
-        try:
-            with bind_send_guard(guard) if guard is not None else contextlib.nullcontext():
-                repaired = await await_with_backoff_aware_timeout(
-                    ctx.llm.repair_edge_facts(episode_content, stubs),
-                    timeout_s=_POST_PUBLISH_CALL_TIMEOUT_S,
-                )
-        except TimeoutError:
-            logger.warning(
-                "Edge fact repair LLM call timed out (best-effort) episode_id=%s", ctx.episode_uuid
-            )
-            repaired = [None] * len(synthetic_edges)
-        except Exception as failure:  # noqa: BLE001 - best effort, log type only
-            logger.debug("Edge fact repair LLM call failed error=%s", type(failure).__name__)
-            repaired = [None] * len(synthetic_edges)
+        repaired = await _model_repaired_facts(ctx, episode_content, stubs)
 
     # Build bulk update list
     updates: list[dict[str, str]] = []

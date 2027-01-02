@@ -259,6 +259,37 @@ async def test_correlation_merge_refusal_returns_none_reason_and_no_merge():
 
 
 @pytest.mark.asyncio
+async def test_an_erased_merge_target_does_not_stop_the_scan():
+    """Only the hit is gone; the source's next hit must still be judged."""
+    repo = _MergeRepo()
+    judged: list[str] = []
+
+    class _Judge:
+        async def confirm_same_entity(self, **kw: Any) -> bool:
+            judged.append(kw["name_a"])
+            repo.covered.add("gone")
+
+            async def send():
+                return False
+
+            return await acall_with_rate_limit_backoff(send, label="test.judge")
+
+    class _Search:
+        async def search_scored(self, _query, **_kw):
+            return [("gone", "name", 0.99), ("tgt", "name", 0.98)]
+
+    svc = CorrelationService(repo, SimpleNamespace(), llm=_Judge())
+    errors: list[str] = []
+    await scan_node(
+        svc.classify_pair, _Search(), "src", "source text", group_ids=None, num_results=5,
+        stop_on_drop=True, errors=errors,
+    )
+
+    assert set(judged) == {"gone", "tgt"}
+    assert errors == []
+
+
+@pytest.mark.asyncio
 async def test_correlation_refusal_is_not_a_batch_stop():
     repo = _MergeRepo()
     judge = _MergeJudge(repo)
@@ -463,6 +494,9 @@ async def test_ingest_apply_batch_refusal_refuses_only_covered_row(tmp_path: Pat
 
     assert sent_batch == [] and sent_single == ["text u-000"]
     assert (report.written, report.refused, report.failed) == (1, 1, 0)
+    # The refused batch is refunded. Each row checked alone is charged before its own check.
+    assert report.embed_calls == 2
+    assert store.get(sha)["embed_calls"] == 2
 
 def test_source_embedding_repair_refusal_is_skipped_not_failed() -> None:
     graph = _Graph({"a": "erased text", "b": "beta"})
@@ -487,7 +521,10 @@ def test_source_embedding_repair_refusal_is_skipped_not_failed() -> None:
 
 
 @pytest.mark.asyncio
-async def test_candidate_name_embedding_refusal_returns_erase_in_progress() -> None:
+@pytest.mark.parametrize("erased", [True, False])
+async def test_candidate_name_embedding_refusal_returns_erase_in_progress(erased: bool) -> None:
+    """A refreshed candidate's handle carries its revision; the erase check needs the node's uuid."""
+
     class _Adapter(NoErase):
         def __init__(self) -> None:
             self.covered: set[str] = set()
@@ -500,7 +537,7 @@ async def test_candidate_name_embedding_refusal_returns_erase_in_progress() -> N
             return set(ids) - self.covered
 
         def fetch_candidate(self, uuid, **_scope):
-            return {"uuid": uuid, "name": "candidate name", "content": "text",
+            return {"uuid": uuid.split("@")[0], "name": "candidate name", "content": "text",
                     "structured": False}
 
         def promote_candidate(self, uuid, **_kw):
@@ -512,7 +549,8 @@ async def test_candidate_name_embedding_refusal_returns_erase_in_progress() -> N
 
     class _Embedder:
         async def embed_query(self, text: str) -> list[float]:
-            adapter.covered.add("c1")
+            if erased:
+                adapter.covered.add("c1")
 
             async def send():
                 sent.append(text)
@@ -525,10 +563,11 @@ async def test_candidate_name_embedding_refusal_returns_erase_in_progress() -> N
         lifecycle_service=SimpleNamespace(graphiti_client=_Embedder()),
     )
 
-    result = await service.approve("c1")
+    result = await service.approve("c1@rev1")
 
-    assert result["status"] == "erase_in_progress"
-    assert sent == [] and adapter.promoted == []
+    assert (result["status"] == "erase_in_progress") is erased
+    assert sent == ([] if erased else ["candidate name"])
+    assert bool(adapter.promoted) is not erased
 
 
 @pytest.mark.asyncio

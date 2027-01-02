@@ -107,6 +107,7 @@ def test_load_filters_blocked_and_empty_before_the_bound_limit(store_cls, native
         [source_row(f"ep-valid-{i}", f"valid source {i}", f"2026-01-0{i + 1}T00:00:00Z")
          for i in range(3)],
         [{"blocked": False}],
+        [item_row(episodes)],  # read again: unchanged
     ])
 
     item = load_fact(store, native=native)
@@ -134,6 +135,7 @@ def test_load_returns_thirty_valid_sources_up_to_the_bound():
         [{"epoch": EPOCH, "erasing_ops": 0}],
         [source_row(u, f"source {u}", "2026-01-01T00:00:00Z") for u in episodes],
         [{"blocked": False}],
+        [item_row(episodes)],  # read again: unchanged
     ])
 
     item = load_fact(store)
@@ -152,6 +154,7 @@ def test_load_marks_sources_truncated_above_the_bound(monkeypatch):
         [{"epoch": EPOCH, "erasing_ops": 0}],
         [source_row(u, f"source {u}", "2026-01-01T00:00:00Z") for u in episodes],
         [{"blocked": False}],
+        [item_row(episodes)],  # read again: unchanged
     ])
 
     item = load_fact(store)
@@ -175,6 +178,7 @@ def test_source_times_aligned_with_none_for_a_missing_timestamp():
              "valid_at": "2026-01-03T00:00:00Z"},
         ],
         [{"blocked": False}],
+        [item_row(episodes)],  # read again: unchanged
     ])
 
     item = load_fact(store)
@@ -223,6 +227,7 @@ def test_genuinely_empty_valid_set_keeps_current_behaviour():
         [{"epoch": EPOCH, "erasing_ops": 0}],
         [],
         [{"blocked": False}],
+        [item_row(["ep-0"])],  # read again: unchanged
     ])
 
     item = load_fact(store)

@@ -32,6 +32,7 @@ from menhir.infrastructure.correlation_queries import CorrelationRepository
 from menhir.infrastructure.graphiti_candidate_capture import report_read
 from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
 from menhir.infrastructure.send_guard import (
+    ERASE_IN_PROGRESS,
     SendRefused,
     bind_send_guard,
     ids_readable_guard,
@@ -71,6 +72,13 @@ if TYPE_CHECKING:
     from menhir.services.merge_coordinator import MergeCoordinator
 
 logger = logging.getLogger(__name__)
+
+#: Refused merge -> classify_pair details. An erased target is simply gone, so the scan goes on to the
+#: next hit; anything else leaves the source unchecked.
+_REFUSED_MERGE: dict[str, dict[str, Any] | None] = {
+    "erase_in_progress": {"reason": "erase_in_progress"},
+    "target_erased": None,
+}
 
 #: A hung identity judge must not stall correlation; a timed-out vote is None, which blocks the merge.
 _LLM_CALL_TIMEOUT_S = 60.0
@@ -221,8 +229,8 @@ class CorrelationService(CorrelationChecksMixin):
                 similarity=similarity,
                 since=since,
             )
-            if judged_action == "erase_in_progress":
-                return "none", {"reason": "erase_in_progress"}
+            if judged_action in _REFUSED_MERGE:
+                return "none", _REFUSED_MERGE[judged_action]
             if judged_action == "merged":
                 # Journaled saga (plan Phase 4), NOT the raw repository primitive: the recovery
                 # snapshot is committed as PREPARED before the absorbed node is deleted, and the
@@ -416,6 +424,19 @@ class CorrelationService(CorrelationChecksMixin):
         )
         return reads
 
+    async def _refused_merge_action(
+        self, refused: SendRefused, *, source_uuid: str, target_uuid: str,
+        since: Mapping[str, int] | None,
+    ) -> str:
+        """A ``_REFUSED_MERGE`` key: whose erase refused the judge, the target's or the source's."""
+        if refused.reason != ERASE_IN_PROGRESS:
+            return "erase_in_progress"  # the check itself failed: nothing is known about either
+        readable = await asyncio.to_thread(
+            self._repo.readable_ids, [source_uuid, target_uuid], since=since
+        )
+        target_only = source_uuid in readable and target_uuid not in readable
+        return "target_erased" if target_only else "erase_in_progress"
+
     async def _handle_merge_proposal(
         self,
         survivor_uuid: str,
@@ -589,11 +610,13 @@ class CorrelationService(CorrelationChecksMixin):
                         ),
                         timeout_s=_LLM_CALL_TIMEOUT_S,
                     )
-            except SendRefused:
+            except SendRefused as refused:
                 logger.info(
-                    "Merge proposal %s <-> %s deferred: erase in progress", survivor_uuid, absorbed_uuid
+                    "Merge proposal %s <-> %s deferred: %s", survivor_uuid, absorbed_uuid, refused.reason
                 )
-                return "erase_in_progress"
+                return await self._refused_merge_action(
+                    refused, source_uuid=absorbed_uuid, target_uuid=survivor_uuid, since=since
+                )
             except TimeoutError:
                 logger.warning(
                     "Identity judge timed out for %s <-> %s; vote abstains", survivor_uuid, absorbed_uuid

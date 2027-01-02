@@ -591,6 +591,7 @@ class _InstrumentedEndpoint:
             if self._event_type == "chat"
             else self._endpoint
         )
+        await acheck_send()  # before the call is announced and counted
         handle = await astart_llm_usage_call(
             kind=self._event_type,
             model=model,
