@@ -1027,6 +1027,42 @@ def test_erase_between_the_vector_read_and_write_stores_nothing(store: Any) -> N
         _cleanup_new(store, tag, [ids["candidate"]], [ids["subject"]])
 
 
+def test_an_erase_after_the_vector_read_keeps_the_quote_from_the_embedder(
+    store: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if the fill sends a quote whose subject was marked erased after the read."""
+
+    adapter = _history_adapter(store, history=True)
+    tag = f"test-candidate-service-{uuidlib.uuid4()}"
+    ids = _seed_value_candidate(store, tag, value=37, at=_LATER_AT, quote=_SEATS_37)
+    try:
+        result = _approve_with_embedder(
+            adapter, ids["candidate"], client=_FakeGraphiti(down=True)
+        )
+        assert result["status"] == "approved", result
+        read = adapter.unembedded_candidate_assertions
+        found: list[str] = []
+
+        def _read_then_erase(**kwargs: Any) -> list[dict[str, Any]]:
+            rows = read(**kwargs)
+            found.extend(str(row["assertion_id"]) for row in rows)
+            _mark_erased(store, tag, "subject", ids["subject"])
+            return rows
+
+        monkeypatch.setattr(adapter, "unembedded_candidate_assertions", _read_then_erase)
+        client = _FakeGraphiti()
+
+        stored = asyncio.run(
+            _vector_service(adapter, client).fill_missing_vectors(uuid=ids["candidate"])
+        )
+
+        assert found == result["assertion_ids"]
+        assert stored == 0
+        assert client.embedded == []
+    finally:
+        _cleanup_new(store, tag, [ids["candidate"]], [ids["subject"]])
+
+
 def test_unembedded_read_skips_erased_sources_superseded_and_marked_rows(store: Any) -> None:
     """Fails if the vector read returns a superseded row or one its subject, source or id marks."""
 

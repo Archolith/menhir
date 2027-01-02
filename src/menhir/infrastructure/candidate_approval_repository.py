@@ -677,6 +677,7 @@ def _unembedded_assertions_cypher(dialect: CypherDialect, *, scoped: bool) -> st
     return f"""
 MATCH (t:TurnEvidence)-[:FOUNDS]->(a:TypedAssertion)
 WHERE {session}
+  AND t.origin = 'candidate_approval'
   AND a.name_embedding IS NULL
   AND trim(coalesce(a.stated_span, '')) <> ''
   AND NOT coalesce(a.superseded, false)

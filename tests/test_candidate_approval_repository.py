@@ -339,6 +339,7 @@ def test_unembedded_read_walks_founds_with_the_read_guard(fake_cls: Any) -> None
     query, params = fake.calls[0]
     assert "MATCH (t:TurnEvidence)-[:FOUNDS]->(a:TypedAssertion)" in query
     assert "t.session_id = $session_id" in query
+    assert "t.origin = 'candidate_approval'" in query
     assert "a.name_embedding IS NULL" in query
     assert "trim(coalesce(a.stated_span, '')) <> ''" in query
     assert "NOT coalesce(a.superseded, false)" in query

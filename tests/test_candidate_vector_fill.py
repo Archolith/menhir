@@ -53,6 +53,17 @@ class _FillAdapter(MentionAdapter):
     read_calls: list[dict[str, Any]] = field(default_factory=list)
     stored_calls: list[dict[str, Any]] = field(default_factory=list)
     stored_result: int | None = None
+    covered: set[str] = field(default_factory=set)
+    epochs: dict[str, int] = field(default_factory=dict)
+    recheck_since: list[dict[str, int]] = field(default_factory=list)
+
+    def namespace_erasure_epochs(self) -> list[tuple[str, int]]:
+        self._rec("namespace_erasure_epochs")
+        return list(self.epochs.items())
+
+    def readable_ids(self, ids: list[str], *, since: dict[str, int]) -> set[str]:
+        self.recheck_since.append(since)
+        return set(ids) - self.covered
 
     def claim_candidate_approval(self, **kwargs: Any) -> dict[str, Any] | None:
         self._rec("claim_candidate_approval", **kwargs)
@@ -221,6 +232,30 @@ def test_stop_at_first_failure_but_store_the_earlier_vectors() -> None:
         "rows": [{"assertion_id": "a-1", "stated_span": QUOTE, "vector": [0.1, 0.2]}],
         "embed_version": "v1",
     }]
+
+
+def test_an_erase_that_starts_mid_fill_stops_only_the_covered_quotes() -> None:
+    adapter = _pending_entity()
+    adapter.epochs = {"ns-b": 3}
+    adapter.fill_rows = [*_rows(), {"assertion_id": "a-3", "stated_span": "third quote"}]
+
+    class _ErasingEmbedder(_Embedder):
+        async def embed_query(self, text: str) -> Any:
+            adapter.covered.add("a-2")
+            return await super().embed_query(text)
+
+    embedder = _ErasingEmbedder([[0.1, 0.2]])
+    service = _service(adapter, embedder=embedder, version="v1")
+
+    stored = asyncio.run(service.fill_missing_vectors())
+
+    assert stored == 2
+    assert embedder.calls == [QUOTE, "third quote"]
+    assert [row["assertion_id"] for row in adapter.stored_calls[0]["rows"]] == ["a-1", "a-3"]
+    assert adapter.recheck_since == [{"ns-b": 3}] * 3
+    assert adapter.calls.index("namespace_erasure_epochs") < adapter.calls.index(
+        "unembedded_candidate_assertions"
+    )
 
 
 def test_resume_only_approve_does_not_embed_a_done_candidate() -> None:

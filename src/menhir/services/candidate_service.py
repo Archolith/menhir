@@ -126,16 +126,26 @@ class CandidateService:
             if getattr(client, "embed_query", None) is None:
                 return 0
             deadline = time.monotonic() + max(0.0, budget_s)
+            erasure_epochs = dict(
+                await asyncio.to_thread(self.graph_adapter.namespace_erasure_epochs)
+            )
             rows = await asyncio.to_thread(
                 self.graph_adapter.unembedded_candidate_assertions, uuid=uuid, limit=limit
             )
             embedded: list[dict[str, Any]] = []
             for row in rows:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
+                if time.monotonic() >= deadline:
                     break
                 assertion_id = str(row.get("assertion_id") or "")
                 stated_span = str(row.get("stated_span") or "")
+                # An erase can start during an earlier send; its text must not go out after that.
+                if assertion_id not in await asyncio.to_thread(
+                    self.graph_adapter.readable_ids, [assertion_id], since=erasure_epochs
+                ):
+                    continue
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
                 vector = await embed_entity_name(
                     client,
                     stated_span,
