@@ -213,11 +213,3 @@ def test_a_node_that_LOST_its_structural_role_is_still_ineligible(test_neo4j_rep
     )
     assert not result.allowed
     assert result.reason_code == me.INELIGIBLE_ROLE
-
-
-class _Clients:
-    """Minimal stand-in: the candidate search is stubbed, so nothing here is reached."""
-
-    llm_client = None
-    embedder = None
-    driver = None

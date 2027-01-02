@@ -5,6 +5,7 @@ Part of menhir.infrastructure.project_scanner; re-exported by that facade.
 
 from __future__ import annotations
 
+import ast
 import os
 import re
 from pathlib import Path
@@ -106,19 +107,43 @@ def _detect_endpoints(
     return endpoints
 
 
+def _tool_name(node: ast.ClassDef) -> str | None:
+    """Only literal class attributes belong to the tool, never nearby examples."""
+    for stmt in reversed(node.body):
+        if not isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+            continue
+        targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+        if any(isinstance(t, ast.Name) and t.id == "name" for t in targets):
+            value = stmt.value
+            if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                name = value.value.strip()
+                return name if name and name != "..." else None
+            return None
+    return None
+
+
+def _mcp_endpoints(rel_path: str, text: str) -> list[EndpointEntry]:
+    if "BaseTextTool" not in text and "BaseJsonTool" not in text:
+        return []
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError):
+        return []
+    endpoints = []
+    for node in tree.body:
+        if not isinstance(node, ast.ClassDef):
+            continue
+        if any(isinstance(b, ast.Name) and b.id in {"BaseTextTool", "BaseJsonTool"} for b in node.bases):
+            if name := _tool_name(node):
+                endpoints.append(EndpointEntry(name=name, file_path=rel_path, kind="mcp_tool"))
+    return endpoints
+
+
 def _file_endpoints(rel_path: str, text: str) -> list[EndpointEntry]:
     endpoints: list[EndpointEntry] = []
 
-    # Python MCP tools: class Foo(BaseTextTool) or class Foo(BaseJsonTool) with name = "..."
     if rel_path.endswith(".py"):
-        for m in re.finditer(r'class\s+\w+\(Base(?:Text|Json)Tool\)', text):
-            # Find the name attribute
-            block = text[m.start():m.start() + 500]
-            nm = re.search(r'name\s*=\s*["\']([^"\']+)["\']', block)
-            if nm:
-                endpoints.append(EndpointEntry(
-                    name=nm.group(1), file_path=rel_path, kind="mcp_tool",
-                ))
+        endpoints.extend(_mcp_endpoints(rel_path, text))
 
         # FastAPI routes
         for m in re.finditer(r'@(?:app|router)\.(get|post|put|delete|patch)\(\s*["\']([^"\']+)', text):
