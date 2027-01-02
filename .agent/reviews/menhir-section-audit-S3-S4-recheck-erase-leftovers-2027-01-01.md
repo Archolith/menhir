@@ -1,10 +1,10 @@
 # Section audit: rechecks after View rebuilds follow the value-history setting
 
-Reviewed at `6bb00831f` on 2027-01-01.
+Reviewed at `6bb00831f` on 2027-01-01, except S4.4.2, reviewed at `b2688cd8a`.
 
 Deleting or erasing a memory rebuilds the Views it fed. Those rebuilds did not know whether value history was turned on, so they stored the surviving earlier values as hidden (#1919). `build_graph_adapter` in `src/menhir/core/bootstrap.py` now passes the effective setting to the graph adapter, and `MemoryGraphAdapter` uses it when a caller does not say.
 
-The units below rely on one of those two files. The change adds one constructor argument and one default. Recall also builds this service without saying which setting it wants, but it calls only `fold_entity`, `current_authority`, `current_expiries` and `entity_values`, which do not read the setting. Only the rebuild and repair code does. Artifact reads do not use it. No finding is closed here.
+The units below rely on one of those two files, except S4.4.2. It reads `scalar_consolidation.py`, where only the declared default of the same argument changed; the one call there passes the setting itself. The change adds one constructor argument and one default. Recall also builds this service without saying which setting it wants, but it calls only `fold_entity`, `current_authority`, `current_expiries` and `entity_values`, which do not read the setting. Only the rebuild and repair code does. Artifact reads do not use it. No finding is closed here.
 
 The same branch changes the erase lookup for approved suggestions (#2035) and the checks before model calls in counting and typed-value extraction (#1943). The units that own that code were already stale or never reviewed on main, so they are left for their own review.
 
@@ -20,3 +20,4 @@ This is a recheck, not a second full review: the change was read against each un
 | S3.6.1 Current scalar authority | `69c4d118-e8f7-4bfe-a047-ff85eab5c28b` | `d475f34a-4b2f-4c63-9ffc-6490050f21c4` ([detail](menhir-section-audit-S3-S4-recheck-erase-in-progress-2027-01-01.md)) | `bootstrap.py` | 411 passed | none | F15, F20, F22 |
 | S3.6.2 Authority lane gating and freshness demotion | `de2df9ef-65ea-4b72-87c5-9bd820c6bd7e` | `df70cdac-0322-4219-882b-17cd9ac725d1` ([detail](menhir-section-audit-S3-S4-recheck-erase-in-progress-2027-01-01.md)) | `bootstrap.py` | 384 passed | none | F15, F16, F18 |
 | S4.3.7 L4 institutional artifacts | `dc8367c8-627d-481e-b9bb-95c5068d8321` | `06b5bfde-f763-45c8-8f61-cb326d1cbe1a` ([detail](menhir-section-audit-S3-S4-recheck-erase-in-progress-2027-01-01.md)) | `memory_graph_adapter.py` | 66 passed | none | F01, F05, F06, F08, F09, F10, F12, F13, F14, F15, F16, F17, F18 |
+| S4.4.2 Merge undo | `dde39313-8149-4aaa-a297-d87dfd9a25a8` | `cf888e21-7e80-453e-94f5-95e0a1dd2f00` ([detail](menhir-section-audit-S3-S4-recheck-erase-in-progress-2027-01-01.md)) | `scalar_consolidation.py` | 366 passed | none | F01, F02, F03, F04, F05, F06 |
