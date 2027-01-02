@@ -37,7 +37,9 @@ def format_p95(p95_ms: float | None, target_s: float) -> str:
     if target_s <= 0:
         return p95_s
     target_label = f"{target_s:g}s"
-    flag = "ok" if p95_ms <= target_s * 1000 else "MISS"
+    # Grade the displayed value: 120049 ms prints as 120.0s against a 120s
+    # target, so grading the unrounded value would show "120.0s: MISS".
+    flag = "ok" if float(p95_s[:-1]) <= target_s else "MISS"
     return f"{p95_s}  (target {target_label}: {flag})"
 
 
