@@ -55,7 +55,7 @@ def test_native_primary_metadata_in_same_statement(monkeypatch):
     repo = Mock()
     repo.fence_locks.hold.return_value = nullcontext()
     found = [{"uuid": "a", "key": "x"}]
-    repo.execute.side_effect = [found, found, [{"epoch": 2}], [{"qs": ["a"]}], [{}], []]
+    repo.execute.side_effect = [found, found, [{"epoch": 2}], [], [{"qs": ["a"]}], [{}], []]
     ef.seal_memory(repo, "op", ["a"])
     query, params = repo.execute.call_args.args
     assert "MERGE (m:" in query and "SET m.sealed_epoch" in query
