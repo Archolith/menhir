@@ -15,7 +15,7 @@ from typing import Any
 
 from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 from menhir.infrastructure.cypher import EPISODE_NOT_ERASED, EPISODE_NOT_MARKED
-from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
+from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J, CypherDialect
 from menhir.infrastructure.erasure_fence import fence_key_cypher
 from menhir.infrastructure.erasure_receipts import Store
 from menhir.infrastructure.falkor import encode_instant
@@ -80,10 +80,9 @@ class DerivedRederiveMixin(MemoryQueryBase):
         )
 
     def _rederive_item_row(
-        self, item_kind: str, item_uuid: str, namespace: str | None, *, native: bool
+        self, item_kind: str, item_uuid: str, namespace: str | None, dialect: CypherDialect
     ) -> dict[str, Any] | None:
         """The flagged item's own row (its text, its sources, its fence key), or None."""
-        dialect = FALKOR if native else NEO4J
         edge_match = self._rederive_edge_match(dialect)
         name_expr = "(" + " + ".join([
             "coalesce(startNode(r).name, '?')", "' '",
@@ -124,7 +123,8 @@ class DerivedRederiveMixin(MemoryQueryBase):
     def _load_derived_rederive_item_impl(
         self, item_kind: str, item_uuid: str, namespace: str | None = None, *, native: bool = False
     ) -> dict[str, Any] | None:
-        row = self._rederive_item_row(item_kind, item_uuid, namespace, native=native)
+        dialect = FALKOR if native else NEO4J
+        row = self._rederive_item_row(item_kind, item_uuid, namespace, dialect)
         if row is None:
             return None
         fence_key = str(row.get("fence_key") or "default")
@@ -222,7 +222,7 @@ class DerivedRederiveMixin(MemoryQueryBase):
         # The item's own text was read before the epoch. An erase that ran in between changed it, so
         # a changed or missing row defers the item instead of pairing old text with the new epoch.
         if not fenced and row != self._rederive_item_row(
-            item_kind, item_uuid, namespace, native=native
+            item_kind, item_uuid, namespace, dialect
         ):
             fenced, sources, source_times = True, [], []
         result: dict[str, Any] = {
