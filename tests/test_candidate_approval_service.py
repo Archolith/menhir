@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from menhir.infrastructure.publish_fence import CopyFenced
 from menhir.services.candidate_service import CandidateService
 from tests._erasure_fence_fakes import NoErase
 
@@ -77,17 +78,27 @@ def _state(**overrides: Any) -> dict[str, Any]:
 
 @dataclass
 class _FakeScalarState:
-    """The ``scalar_state_service()`` seam: records the rebuild and can be made to raise."""
+    """The ``scalar_state_service()`` seam: records the rebuild and can be made to raise.
+
+    ``result`` is what the rebuild reports; ``error`` makes it raise instead.
+    """
 
     adapter: _FakeAdapter
     raise_error: bool = False
+    result: Any = field(default_factory=lambda: {"complete": True})
+    error: BaseException | None = None
 
-    def rebuild_scalar_state(self, subject: str, *, namespace: str | None = None) -> dict[str, Any]:
-        self.adapter.record("rebuild")
+    def rebuild_scalar_projections(
+        self, subject: str, *, namespace: str | None = None, history_enabled: bool = False
+    ) -> Any:
+        self.adapter.record("rebuild_scalar_projections")
         self.adapter.rebuilds.append((subject, namespace))
+        self.adapter.history_flags.append(history_enabled)
+        if self.error is not None:
+            raise self.error
         if self.raise_error:
             raise RuntimeError("fold down")
-        return {"written": 1}
+        return self.result
 
 
 @dataclass
@@ -110,6 +121,9 @@ class _FakeAdapter(NoErase):
     profile: dict[str, Any] | None = field(default_factory=lambda: {"name": "Sam"})
     pending_ids: list[str] = field(default_factory=list)
     rebuild_raises: bool = False
+    rebuild_result: Any = field(default_factory=lambda: {"complete": True})
+    rebuild_error: BaseException | None = None
+    scalar_history_enabled: bool = False
     promote_result: bool = True
     reject_result: bool = True
 
@@ -120,6 +134,7 @@ class _FakeAdapter(NoErase):
     writes: list[dict[str, Any]] = field(default_factory=list)
     rebuilds: list[tuple[str, str | None]] = field(default_factory=list)
     marked: list[list[str]] = field(default_factory=list)
+    history_flags: list[bool] = field(default_factory=list)
 
     def record(self, name: str) -> None:
         self.calls.append(name)
@@ -211,7 +226,10 @@ class _FakeAdapter(NoErase):
 
     def scalar_state_service(self) -> _FakeScalarState:
         self.record("scalar_state_service")
-        return _FakeScalarState(adapter=self, raise_error=self.rebuild_raises)
+        return _FakeScalarState(
+            adapter=self, raise_error=self.rebuild_raises,
+            result=self.rebuild_result, error=self.rebuild_error,
+        )
 
     def mark_projection_complete(self, ids: list[str]) -> int:
         self.record("mark_projection_complete")
@@ -341,7 +359,7 @@ def test_a_pending_candidate_claims_writes_and_projects() -> None:
         "fetch_profile_entity",
         "write_approved_candidate",
         "scalar_state_service",
-        "rebuild",
+        "rebuild_scalar_projections",
         "mark_projection_complete",
     ]
     assert adapter.rebuilds == [(SUBJECT_UUID, NAMESPACE)]
@@ -614,6 +632,65 @@ def test_a_failing_rebuild_does_not_break_the_approved_outcome() -> None:
     assert result["assertion_ids"] == ["a-1", "a-2"]
     assert adapter.rebuilds == [(SUBJECT_UUID, NAMESPACE)]
     assert adapter.marked == []
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("enabled", [True, False])
+def test_the_rebuild_gets_the_adapters_scalar_history_flag(enabled: bool) -> None:
+    adapter = _claiming_adapter(scalar_history_enabled=enabled)
+    result = _approve(adapter, namespace=NAMESPACE)
+
+    assert result["status"] == "approved"
+    assert adapter.history_flags == [enabled]
+
+
+@pytest.mark.unit
+def test_an_incomplete_rebuild_marks_no_rows_and_the_outcome_is_still_approved() -> None:
+    adapter = _claiming_adapter(rebuild_result={"complete": False})
+    result = _approve(adapter, namespace=NAMESPACE)
+
+    assert result["status"] == "approved"
+    assert adapter.rebuilds == [(SUBJECT_UUID, NAMESPACE)]
+    assert adapter.marked == []
+
+
+@pytest.mark.unit
+def test_a_rebuild_without_a_complete_key_marks_no_rows() -> None:
+    adapter = _claiming_adapter(rebuild_result={"written": 1})
+    result = _approve(adapter, namespace=NAMESPACE)
+
+    assert result["status"] == "approved"
+    assert adapter.marked == []
+
+
+@pytest.mark.unit
+def test_a_fenced_rebuild_marks_no_rows() -> None:
+    adapter = _claiming_adapter(rebuild_error=CopyFenced("epoch_moved"))
+    result = _approve(adapter, namespace=NAMESPACE)
+
+    assert result["status"] == "approved"
+    assert adapter.marked == []
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("rebuild_result", "marked"),
+    [({"complete": False}, []), ({"complete": True}, [["a-1", "a-2"]])],
+)
+def test_reapproving_a_done_candidate_checks_the_rebuild_before_marking(
+    rebuild_result: dict[str, Any], marked: list[list[str]]
+) -> None:
+    adapter = _FakeAdapter(
+        candidate=None,
+        approval=_state(approval_state="done"),
+        pending_ids=["a-1", "a-2"],
+        rebuild_result=rebuild_result,
+    )
+    result = _approve(adapter, namespace=NAMESPACE)
+
+    assert result == {"status": "already_approved", "uuid": CANDIDATE_UUID}
+    assert adapter.rebuilds == [(SUBJECT_UUID, NAMESPACE)]
+    assert adapter.marked == marked
 
 
 # --------------------------------------------------------------------------- reject

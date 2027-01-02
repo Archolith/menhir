@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -45,6 +46,8 @@ logger = logging.getLogger(__name__)
 #: Kept well under the stdio bridge's 30 s HTTP timeout, with no 429-backoff extension, so the
 #: embed alone cannot make a caller see a failure for an approval that committed.
 _EMBED_TIMEOUT_S = EMBED_TIMEOUT_S
+#: Overall deadline for one approval's assertion-vector fill, across every row.
+_VECTOR_FILL_BUDGET_S = 10.0
 
 
 def _namespace_scope(namespace: str | None) -> dict[str, Any]:
@@ -60,6 +63,8 @@ class CandidateService:
     lifecycle_service: LifecycleService
     #: Enqueues the evidence episode of a mention-form approval; None = unsupported.
     ingest_service: Any = None
+    #: Version stamped on filled assertion vectors; None disables the fill.
+    assertion_embed_version: str | None = None
     #: Overridable for tests; built lazily on the first mention-form reject.
     erasure_coordinator: Any = None
 
@@ -78,6 +83,10 @@ class CandidateService:
             self.graph_adapter.list_candidates, source=source, limit=limit, **scope
         )
 
+    def _embed_client(self) -> object | None:
+        """The Graphiti client used for embedding, or None when unavailable."""
+        return getattr(self.lifecycle_service, "graphiti_client", None)
+
     async def _name_embedding(self, name: str, *, uuid: str = "") -> list[float] | None:
         """Embed the candidate's name the way Graphiti embeds an entity name, or None.
 
@@ -86,7 +95,7 @@ class CandidateService:
         still approves, and the result reports ``name_embedded: false``.
         """
         try:
-            client = getattr(self.lifecycle_service, "graphiti_client", None)
+            client = self._embed_client()
         except Exception:  # best-effort: never fail an approval reading the client
             logger.warning(
                 "Name embedding failed for approved candidate=%s", uuid, exc_info=True
@@ -100,6 +109,68 @@ class CandidateService:
             with_timeout=await_with_backoff_aware_timeout,
             timeout_s=_EMBED_TIMEOUT_S,
         )
+
+    async def fill_missing_vectors(
+        self,
+        *,
+        uuid: str | None = None,
+        limit: int = 20,
+        budget_s: float = _VECTOR_FILL_BUDGET_S,
+    ) -> int:
+        """Fill missing approval-founded assertion vectors within one overall deadline."""
+        version = self.assertion_embed_version
+        if not version:
+            return 0
+        try:
+            client = self._embed_client()
+            if getattr(client, "embed_query", None) is None:
+                return 0
+            deadline = time.monotonic() + max(0.0, budget_s)
+            erasure_epochs = dict(
+                await asyncio.to_thread(self.graph_adapter.namespace_erasure_epochs)
+            )
+            rows = await asyncio.to_thread(
+                self.graph_adapter.unembedded_candidate_assertions, uuid=uuid, limit=limit
+            )
+            embedded: list[dict[str, Any]] = []
+            for row in rows:
+                if time.monotonic() >= deadline:
+                    break
+                assertion_id = str(row.get("assertion_id") or "")
+                stated_span = str(row.get("stated_span") or "")
+                # An erase can start during an earlier send; its text must not go out after that.
+                if assertion_id not in await asyncio.to_thread(
+                    self.graph_adapter.readable_ids, [assertion_id], since=erasure_epochs
+                ):
+                    continue
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                vector = await embed_entity_name(
+                    client,
+                    stated_span,
+                    label=assertion_id,
+                    scrub=ensure_scrubbed,
+                    with_timeout=await_with_backoff_aware_timeout,
+                    timeout_s=remaining,
+                )
+                if vector is None:
+                    break
+                embedded.append({
+                    "assertion_id": assertion_id,
+                    "stated_span": stated_span,
+                    "vector": vector,
+                })
+            if not embedded:
+                return 0
+            return int(await asyncio.to_thread(
+                self.graph_adapter.store_candidate_assertion_vectors,
+                rows=embedded,
+                embed_version=version,
+            ))
+        except Exception as exc:
+            logger.warning("Candidate vector fill failed (%s)", type(exc).__name__)
+            return 0
 
     async def approve(
         self,
@@ -135,11 +206,17 @@ class CandidateService:
                 self.graph_adapter.read_candidate_approval, uuid=uuid, namespace=namespace
             )
             if state is not None and state.get("structured"):
-                return await approve_structured_candidate(
+                outcome = await approve_structured_candidate(
                     self.graph_adapter, uuid, state, namespace=namespace,
                     evidence_tier=evidence_tier, ingest_service=self.ingest_service,
                     resume_only=resume_only,
                 )
+                if (
+                    outcome.get("status") in ("approved", "already_approved")
+                    and not resume_only
+                ):
+                    await self.fill_missing_vectors(uuid=uuid)
+                return outcome
             if candidate is None or candidate.get("structured"):
                 # Missing, or gone between the two reads: never fall to the plain promote path.
                 return {"status": "not_found", "uuid": uuid}

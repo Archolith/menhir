@@ -19,8 +19,9 @@ the erasure fence lock, which must never be taken on the event-loop thread
 (``IngestIntakeMixin.queue_episode_for_enrichment`` runs ``_record_episode_for_enrichment`` through
 ``asyncio.to_thread``), so it is awaited directly.
 
-The projection step reaches ``rebuild_scalar_state`` through ``graph_adapter.scalar_state_service()``
-(the factory every fold path uses), so ``CandidateService`` needs no new collaborator.
+The projection step reaches ``rebuild_scalar_projections`` through the adapter's
+``scalar_state_service()`` (the factory every fold path uses), so ``CandidateService`` needs no new
+collaborator.
 """
 
 from __future__ import annotations
@@ -122,18 +123,26 @@ def _parse_instant(raw: object) -> datetime | None:
 async def _project(
     adapter: ApprovalAdapter, subject_uuid: str, ids: list[str], *, namespace: str | None
 ) -> None:
-    """Rebuild the subject's scalar state, then clear ``projection_pending`` on ``ids``.
+    """Rebuild the subject's scalar projections, clearing ``projection_pending`` only if complete.
 
-    Best-effort: the rows are already committed with ``projection_pending=true``, so a failure
-    here is logged and left for ``repair_pending_bindings`` or the next re-approve.
+    ``rebuild_scalar_projections`` rebuilds the state View and, when the adapter's history flag is
+    on, the history Views; only an explicitly ``complete`` result marks ``ids``. Best-effort: the
+    rows are already committed with ``projection_pending=true``, so a failure or an incomplete
+    rebuild is logged and left for ``repair_pending_bindings`` or the next re-approve.
     """
     if not ids:
         return
     try:
         service = await asyncio.to_thread(adapter.scalar_state_service)
-        await asyncio.to_thread(
-            service.rebuild_scalar_state, subject_uuid, namespace=namespace
+        result = await asyncio.to_thread(
+            service.rebuild_scalar_projections, subject_uuid, namespace=namespace,
+            history_enabled=bool(adapter.scalar_history_enabled),
         )
+        if not isinstance(result, dict) or result.get("complete") is not True:
+            logger.warning(
+                "Scalar projection incomplete after candidate approval subject=%s", subject_uuid,
+            )
+            return
         await asyncio.to_thread(adapter.mark_projection_complete, ids)
     except CopyFenced as exc:  # an erase is running: the rows stay marked pending
         logger.info(

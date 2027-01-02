@@ -21,6 +21,7 @@ written without a live database in reach and have not been run. All names are in
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import threading
 import uuid as uuidlib
@@ -562,3 +563,88 @@ def test_relation_only_candidate_is_not_found_with_surfaces_off(
     _make_ready(store, tag, episode, [entity], surfaces=False)
     result = _approve(_service(store, tag, tmp_path), cand)
     assert result == {"status": "failed", "uuid": cand, "reason": "subject_not_found"}
+
+
+# ------------------------------------------------------------- #1973: approved assertions embedded
+
+_DIM = 8
+_EMBED_VERSION = "candidate-mention-test-v1"
+
+
+def _fixed_vector(text: str) -> list[float]:
+    """The deterministic vector of one exact text: a fixed, unit-length ``_DIM``-float vector."""
+
+    digest = hashlib.sha256(text.encode("utf-8")).digest()
+    raw = [digest[index] / 255.0 for index in range(_DIM)]
+    norm = sum(value * value for value in raw) ** 0.5 or 1.0
+    return [round(value / norm, 6) for value in raw]
+
+
+class _FixedEmbedder:
+    """A deterministic embedder: each exact text maps to its one fixed vector."""
+
+    def __init__(self) -> None:
+        self.embedded: list[str] = []
+
+    async def embed_query(self, text: str) -> list[float]:
+        self.embedded.append(text)
+        return _fixed_vector(text)
+
+
+class _EmbeddingLifecycle:
+    """A ``LifecycleService`` stand-in carrying the fake client the vector fill embeds through."""
+
+    def __init__(self, client: object) -> None:
+        self.graphiti_client = client
+
+
+def _history_values(store: Any, subject_uuid: str) -> list[float]:
+    """The values the subject's current scalar_history Views hold, in entry order."""
+
+    rows = store.execute(
+        "MATCH (v:Entity {view_kind:'scalar_history', view_subject_uuid:$s})"
+        "-[e:HISTORY_ENTRY]->(a:TypedAssertion) "
+        "WHERE coalesce(v.view_current, true) "
+        "RETURN a.value AS value ORDER BY e.ordinal",
+        params={"s": subject_uuid},
+    )
+    return [float(str(row["value"])) for row in rows]
+
+
+def test_mention_approval_embeds_its_founded_assertions_and_builds_history(
+    store: Any, tag: str, tmp_path: Path
+) -> None:
+    """Fails if a mention-form approval leaves its founded row unembedded or unprojected."""
+
+    subject = _seed_entity(store, tag)
+    cand = _seed_candidate(store, tag)
+    adapter = MemoryGraphAdapter(store, scalar_history_enabled=True)
+    db = tmp_path / "mention-embed.sqlite"
+    embedder = _FixedEmbedder()
+    service = CandidateService(
+        graph_adapter=adapter,
+        lifecycle_service=_EmbeddingLifecycle(embedder),
+        ingest_service=_LiveIngest(store, tag),
+        erasure_coordinator=ErasureCoordinator(
+            graph_adapter=adapter,
+            journal=GraphOperationsJournal(db_path=db),
+            subjects=ErasureSubjectStore(db_path=db),
+        ),
+        assertion_embed_version=_EMBED_VERSION,
+    )
+
+    first = _approve(service, cand)
+    assert first["status"] == "approval_in_progress", first
+    _make_ready(store, tag, _state(store, cand)["episode"], [subject])
+    done = _approve(service, cand)
+
+    assert done["status"] == "approved", done
+    assert done["assertion_ids"], done
+    assert _QUOTE in embedder.embedded
+    hits = adapter.search_assertion_embeddings(
+        _fixed_vector(_QUOTE), limit=10, namespaces=[_NAMESPACE]
+    )
+    found = [hit for hit in hits if hit["assertion_id"] in done["assertion_ids"]]
+    assert found, hits
+    assert found[0]["stated_span"] == _QUOTE
+    assert _history_values(store, subject) == [6]

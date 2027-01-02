@@ -625,6 +625,18 @@ class GraphBackend(ABC):
         """The assertion ids a candidate's turn evidence founds that are still pending."""
         raise GraphOperationNotImplemented(self.name, "pending_candidate_assertion_ids")
 
+    def unembedded_candidate_assertions(
+        self, *, uuid: str | None, limit: int
+    ) -> list[dict[str, Any]]:
+        """Approval-founded scalar assertions still missing a name embedding."""
+        raise GraphOperationNotImplemented(self.name, "unembedded_candidate_assertions")
+
+    def store_candidate_assertion_vectors(
+        self, *, rows: list[dict[str, Any]], embed_version: str
+    ) -> int:
+        """Set missing name embeddings on rows that still match their read snapshot."""
+        raise GraphOperationNotImplemented(self.name, "store_candidate_assertion_vectors")
+
     def claim_candidate_approval(
         self,
         *,

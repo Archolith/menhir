@@ -114,9 +114,11 @@ class _RecordingAdapter:
 class _RecordingService:
     """Returns a status per uuid; a uuid mapped to an exception raises instead."""
 
-    def __init__(self, statuses: dict[str, Any]) -> None:
+    def __init__(self, statuses: dict[str, Any], *, embedded: int = 0) -> None:
         self.statuses = statuses
+        self.embedded = embedded
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.fill_calls: list[dict[str, Any]] = []
 
     async def approve(self, uuid: str, **kwargs: Any) -> dict[str, Any]:
         self.calls.append((uuid, kwargs))
@@ -124,6 +126,10 @@ class _RecordingService:
         if isinstance(outcome, Exception):
             raise outcome
         return outcome
+
+    async def fill_missing_vectors(self, **kwargs: Any) -> int:
+        self.fill_calls.append(kwargs)
+        return self.embedded
 
 
 def _rows(*uuids: str) -> list[dict[str, Any]]:
@@ -174,7 +180,10 @@ def test_a_raising_row_does_not_stop_the_others() -> None:
 
     result = asyncio.run(advance_candidate_approvals(service, adapter))
 
-    assert result == {"listed": 3, "advanced": 2, "in_progress": 0, "failed": 0, "skipped": 0, "errors": 1}
+    assert result == {
+        "listed": 3, "advanced": 2, "in_progress": 0, "failed": 0, "skipped": 0,
+        "errors": 1, "embedded": 0,
+    }
     assert [uuid for uuid, _ in service.calls] == ["c-1", "c-2", "c-3"]
 
 
@@ -191,7 +200,10 @@ def test_counts_separate_advanced_in_progress_and_failed() -> None:
 
     result = asyncio.run(advance_candidate_approvals(service, adapter))
 
-    assert result == {"listed": 6, "advanced": 2, "in_progress": 1, "failed": 3, "skipped": 0, "errors": 0}
+    assert result == {
+        "listed": 6, "advanced": 2, "in_progress": 1, "failed": 3, "skipped": 0,
+        "errors": 0, "embedded": 0,
+    }
 
 
 def test_approve_gets_the_namespace_and_never_an_evidence_tier() -> None:
@@ -250,6 +262,44 @@ def test_the_listing_runs_off_the_event_loop_thread() -> None:
 
 async def _listing_thread_id() -> int:
     return threading.get_ident()
+
+
+def test_embedded_count_is_reported_and_fill_runs_with_limit_20() -> None:
+    adapter = _RecordingAdapter(_rows("c-1"))
+    service = _RecordingService({}, embedded=3)
+
+    result = asyncio.run(advance_candidate_approvals(service, adapter))
+
+    assert result["embedded"] == 3
+    assert service.fill_calls == [{"limit": 20}]
+
+
+def test_fill_runs_even_when_no_candidate_is_listed() -> None:
+    adapter = _RecordingAdapter([])
+    service = _RecordingService({}, embedded=2)
+
+    result = asyncio.run(advance_candidate_approvals(service, adapter))
+
+    assert result["listed"] == 0
+    assert result["embedded"] == 2
+    assert service.fill_calls == [{"limit": 20}]
+
+
+def test_a_raising_fill_only_counts_as_an_error() -> None:
+    class _FailingFill(_RecordingService):
+        async def fill_missing_vectors(self, **kwargs: Any) -> int:
+            self.fill_calls.append(kwargs)
+            raise RuntimeError("embed down")
+
+    adapter = _RecordingAdapter(_rows("c-1"))
+    service = _FailingFill({})
+
+    result = asyncio.run(advance_candidate_approvals(service, adapter))
+
+    assert result == {
+        "listed": 1, "advanced": 1, "in_progress": 0, "failed": 0,
+        "skipped": 0, "errors": 1, "embedded": 0,
+    }
 
 
 # ---------------------------------------------------------------------------

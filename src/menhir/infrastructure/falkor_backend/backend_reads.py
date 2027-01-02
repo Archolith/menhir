@@ -257,6 +257,28 @@ class BackendReadsMixin:
 
         return pending_candidate_assertion_ids(self._store, uuid=uuid, namespace=namespace)
 
+    def unembedded_candidate_assertions(
+        self, *, uuid: str | None, limit: int
+    ) -> list[dict[str, Any]]:
+        """Approval-founded scalar assertions still missing a name embedding."""
+        from menhir.infrastructure.candidate_approval_repository import (
+            unembedded_candidate_assertions,
+        )
+
+        return unembedded_candidate_assertions(self._store, uuid=uuid, limit=limit)
+
+    def store_candidate_assertion_vectors(
+        self, *, rows: list[dict[str, Any]], embed_version: str
+    ) -> int:
+        """Set missing name embeddings on rows that still match their read snapshot."""
+        from menhir.infrastructure.candidate_approval_repository import (
+            store_candidate_assertion_vectors,
+        )
+
+        return store_candidate_assertion_vectors(
+            self._store, rows=rows, embed_version=embed_version
+        )
+
     def claim_candidate_approval(
         self,
         *,
