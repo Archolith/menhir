@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import faulthandler
 from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
@@ -119,6 +120,9 @@ def record_queries(request: pytest.FixtureRequest) -> bool:
 async def erasure_runtime(
     request, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record_queries: bool
 ):
+    # pytest.ini dumps every stack at 58 s, and dumping threads that are running can crash the
+    # interpreter. These tests normally take about that long and have their own limit.
+    faulthandler.cancel_dump_traceback_later()
     backend = request.param
     if backend == "falkor":
         pytest.importorskip("redislite.falkordb_client")
