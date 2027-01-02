@@ -97,7 +97,9 @@ Still in use:
   that asks for the value now and mentions the past only in a side remark ("What is my current count? I
   counted earlier") is current-state. Every clause must fit a
   short list of shapes (one question for the value now, plain remarks about the past); a comparison, a
-  second question and any other wording still count as about the past.
+  second question and any other wording still count as about the past. The same holds for a past period
+  named only in a remark ("Last year I had 10 coins, how many do I have?"): without a "now", the
+  question itself must also fit a short list of plain present-tense shapes.
 - `suppressible_provenance` and `replaced_value_match`. The retire judge uses them to nominate
   memories that state only a replaced value. It writes nothing.
 
