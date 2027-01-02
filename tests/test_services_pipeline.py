@@ -992,7 +992,8 @@ def test_build_memory_services_applies_graphiti_timeout_setting(monkeypatch: pyt
 
     class FakeMemoryGraphAdapter:
         def __init__(self, neo4j: object, counting_enabled: bool = False,
-                     counting_match_enabled: bool = False, embedding_dimensions: int | None = None) -> None:
+                     counting_match_enabled: bool = False, embedding_dimensions: int | None = None,
+                     scalar_history_enabled: bool = False) -> None:
             self.neo4j = neo4j
 
     class FakeLifecycleService:
