@@ -1,0 +1,249 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "28fdcda0a047a6c68db37aa3a7d6c3b5289fdf49",
+        "path": "src/menhir/infrastructure/git_binding.py"
+      },
+      {
+        "blob": "a2c7e6e88634cd2e48b906573eab0568c15fd876",
+        "path": "src/menhir/infrastructure/project_scanner.py"
+      },
+      {
+        "blob": "4516a1b7ca731551927ccd071fbaf221a638170a",
+        "path": "src/menhir/infrastructure/project_scanner_core.py"
+      },
+      {
+        "blob": "e62dbe669ea9c379ffdd3f6b2f4fe652367b48a0",
+        "path": "src/menhir/infrastructure/project_scanner_symbols.py"
+      },
+      {
+        "blob": "ac671b13d8c7342d41906b075f3a8bc6ce144b7f",
+        "path": "src/menhir/services/beacon_compat.py"
+      },
+      {
+        "blob": "bd364cbef27e1b5b7c213b080f2ef7fabf3f9d5b",
+        "path": "src/menhir/services/beacon_evidence.py"
+      },
+      {
+        "blob": "4d6fdefbf6c7ff4e9c04e3f07b8b08cd00c55c04",
+        "path": "src/menhir/services/beacon_generation.py"
+      },
+      {
+        "blob": "4cefbc1a36798d122eaf699af1d4bae62b591680",
+        "path": "src/menhir/services/beacon_publication.py"
+      },
+      {
+        "blob": "4f6b384e3ad667efaefa16666e25de94d5196be6",
+        "path": "tests/test_beacon_compat.py"
+      },
+      {
+        "blob": "20ba2799d106e9566639b6229dacb825257e2f09",
+        "path": "tests/test_beacon_publication.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/cli/beacon.py",
+      "src/menhir/services/beacon_generation.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -X utf8 -m pytest -q --tb=short tests/test_beacon_evidence.py tests/test_beacon_evidence_c19.py tests/test_beacon_provider.py tests/test_beacon_provider_lookup.py tests/test_beacon_compat.py tests/test_beacon_publication.py tests/test_beacon_cli.py tests/test_beacon_generation.py [196 passed, 20 skipped]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "8e455dc73f3f99691bc5971cc2a7de144a42f4d95a2de4742b2b7a90bf642f52"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A07",
+      "finding_id": "81eb0f30-78ad-4b16-9189-7d8cb68871e0/F10",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Part of a password containing @ can appear in the refusal message. The address redaction stops at the first @. Shown only in the operator's own terminal, and only if the @ was not encoded."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "81eb0f30-78ad-4b16-9189-7d8cb68871e0/F11",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Beacon's output is held in memory before its size is checked. The 1 MiB limit applies after the process ends, so a faulty interpreter can write for up to 120 seconds."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "81eb0f30-78ad-4b16-9189-7d8cb68871e0/F12",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A killed run leaves its lock behind with no way to recover. Later runs refuse and name the process id, but do not check whether it is alive or say what to delete. An interrupt just after the lock is taken has the same effect."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "81eb0f30-78ad-4b16-9189-7d8cb68871e0/F13",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A published manifest can be lost in a power cut. The file is flushed to disk but its folder is not, so the rename may not survive."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "81eb0f30-78ad-4b16-9189-7d8cb68871e0/F14",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The Beacon process inherits the terminal's input. An interpreter that reads input would wait until the timeout."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "81eb0f30-78ad-4b16-9189-7d8cb68871e0/F15",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A missing working folder is reported as a missing interpreter. Both raise the same Python error and _run gives one message for them."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "81eb0f30-78ad-4b16-9189-7d8cb68871e0/F16",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. First publication fails on drives without hard links. os.link is required for a new file; refresh uses os.replace and works."
+    },
+    {
+      "audit": "A12",
+      "finding_id": "81eb0f30-78ad-4b16-9189-7d8cb68871e0/F17",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Manifest file names are repeated in the scanner. beacon_publication.py and project_scanner_core.py each hold them, and no test ties them together."
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": "f2c3d851-9d8e-44c9-aee5-9162d177808d",
+  "repository": "Archolith/menhir",
+  "review_uuid": "2076dac8-df30-443b-ba71-46f40df402d3",
+  "reviewed_at": "2027-01-02T16:00:11Z",
+  "reviewed_commit": "0a50ea94d5fa00553e71abd9c95efd4f445461b0",
+  "reviewer": "Codex",
+  "schema": 1,
+  "scope_notes": "Diff recheck of 0a50ea94 (#2055) against the unit invariants and existing findings. No changes to ignored Beacon paths, subprocess invocation, publication or locking. The schema version alone changes in the watched scanner core. Prior verdicts, findings, exclusions and unknowns carried forward. Combined Beacon suite ran with environment-dependent skips.",
+  "supersedes_review_uuid": "f2c3d851-9d8e-44c9-aee5-9162d177808d",
+  "unit": "S3.5.7",
+  "unknowns": [
+    "A Beacon that lists only --memory-evidence would pass the probe and fail at build; no such version was found or tried.",
+    "Whether git started by Beacon can delay the timeout on Windows was not tested."
+  ],
+  "unwired_code": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F12, F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F14, F15, F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F17.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}
