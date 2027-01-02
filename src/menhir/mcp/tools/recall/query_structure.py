@@ -386,7 +386,7 @@ class QueryStructureTool(BaseTextTool):
         if query_type in {"overview", "blast_radius", "affected_tests"}:
             warning = ""
         if query_type == "blast_radius" and ".lean::" not in path:
-            text += await optional_impact(project, paths, _meta)
+            text += await optional_impact(project, paths, _meta, answer=text)
         return stale_banner + notes + text + warning
 
     async def _dispatch(

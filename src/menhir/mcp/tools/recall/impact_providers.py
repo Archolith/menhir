@@ -26,6 +26,7 @@ class ImpactRequest:
     paths: tuple[str, ...]
     revision: str
     clean_index: bool
+    mentioned_tests: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -86,10 +87,52 @@ def _link(unit: str, roles: list[str]) -> str:
     return f"{unit} ({', '.join(roles)})"
 
 
+def _positions(values: list[int]) -> set[int]:
+    if not isinstance(values, list) or len(values) > 5000:
+        raise ValueError("Invalid history")
+    if any(type(v) is not int or not 0 <= v < 5000 for v in values):
+        raise ValueError("Invalid commit position")
+    return set(values)
+
+
+def _terms(path: str) -> set[str]:
+    return set(Path(path).stem.lower().split("_")) - {"test", "tests", "py", "online", "the", "a"}
+
+
+def _suggestions(request: ImpactRequest, files: dict, history: dict) -> tuple[str, ...]:
+    """Rank owner-declared tests by recency-weighted co-changes, then filename similarity."""
+    owners = {
+        unit for path in request.paths for unit, roles in files[path].items() if "owns" in roles
+    }
+    touched = set().union(*(_positions(history.get(path, [])) for path in request.paths))
+    weights = {pos: 10 / (10 + rank) for rank, pos in enumerate(sorted(touched)[:80])}
+    terms = [_terms(path) for path in request.paths]
+    ranked = []
+    for path, positions in history.items():
+        if not re.fullmatch(r"tests/(?:[\w.-]+/)*test_[\w.-]+\.py", path, re.ASCII):
+            continue
+        if path in request.mentioned_tests or path in request.paths or ".." in path.split("/"):
+            continue
+        units = sorted(u for u in owners if "tests" in files[path].get(u, ()))
+        if not units:
+            continue
+        common = sorted(_positions(positions) & weights.keys())
+        if common:
+            tokens = _terms(path)
+            overlap = max(len(tokens & t) / max(1, len(tokens | t)) for t in terms)
+            score = sum(weights[p] for p in common)
+            ranked.append((-score, -overlap, path, units[0], len(common)))
+    return tuple(
+        f"Review suggestion: {path} (unit {unit}, shared commits: {count})"
+        for _, _, path, unit, count in sorted(ranked)[:3]
+    )
+
+
 class AuditProvider:
     capabilities = "declared ownership, watches, tests and citations (review freshness unchecked)"
 
     def __init__(self, directory: Path, options: dict) -> None:
+        self.suggest_tests = options.get("suggest_tests") is True
         name = options["snapshot"]
         if not re.fullmatch(r"[a-zA-Z0-9_-]+\.json", name):
             raise ValueError("Expected a snapshot basename")
@@ -103,7 +146,14 @@ class AuditProvider:
             raise ValueError("Unknown audit format")
         if data["revision"] != request.revision:
             return ImpactReport("stale snapshot")
-        return self._matches(request, data["files"])
+        report = self._matches(request, data["files"])
+        if not self.suggest_tests or report.status != "complete":
+            return report
+        try:
+            extra = _suggestions(request, data["files"], data["test_history"])
+        except (AttributeError, KeyError, TypeError, ValueError):
+            extra = ("Review suggestions unavailable. Check the test history export.",)
+        return ImpactReport(report.status, report.details + extra)
 
     @staticmethod
     def _matches(request: ImpactRequest, files: dict) -> ImpactReport:
@@ -159,7 +209,7 @@ async def _section(directory: Path, options: dict, request: ImpactRequest) -> st
         return f"\n{label}: unavailable (no conclusion)"
 
 
-async def optional_impact(project: str, paths: list[str], meta: dict) -> str:
+async def optional_impact(project: str, paths: list[str], meta: dict, *, answer: str = "") -> str:
     """Append independent evidence only for explicitly enabled projects."""
     try:
         directory = state_dir()
@@ -179,7 +229,10 @@ async def optional_impact(project: str, paths: list[str], meta: dict) -> str:
         and not meta.get("partial_index")
         and not meta.get("folders_pending")
     )
-    request = ImpactRequest(project, tuple(dict.fromkeys(paths)), str(meta.get("indexed_commit") or ""), clean)
+    mentioned = frozenset(re.findall(r"\btests/[\w./-]+\.py", answer))
+    request = ImpactRequest(
+        project, tuple(dict.fromkeys(paths)), str(meta.get("indexed_commit") or ""), clean, mentioned,
+    )
     sections = await asyncio.gather(*(_section(directory, item, request) for item in enabled[:_MAX_PROVIDERS]))
     suffix = "\nPartial impact (provider limit)" if len(enabled) > _MAX_PROVIDERS else ""
     return "".join(sections) + suffix

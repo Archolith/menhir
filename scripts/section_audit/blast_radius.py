@@ -9,7 +9,7 @@ from collections.abc import Iterable, Mapping
 from menhir.domain.impact import Reference, SnapshotAdapter, reverse_impact
 
 from .evidence import load_records
-from .inventory import Inventory, prefetch_tracked
+from .inventory import Inventory, _git_bytes, prefetch_tracked
 from .registry import load_registry, validate_registry
 
 
@@ -68,13 +68,36 @@ def _pinned_adapter(inventory: Inventory) -> SnapshotAdapter:
     )
 
 
-def export_impact(inventory: Inventory) -> dict:
+def _test_history(inventory: Inventory, revision: str, files: dict) -> dict[str, list[int]]:
+    """Record relative positions only. No commit metadata goes into the snapshot."""
+    paths = {
+        path for path, units in files.items()
+        if any("owns" in roles or "tests" in roles for roles in units.values())
+    }
+    raw = _git_bytes(inventory.root, [
+        "log", "--no-merges", "-5000", "--no-renames", "--format=%x00", "-z", "--name-only", revision, "--",
+    ])
+    history: dict[str, list[int]] = defaultdict(list)
+    # Git emits two NULs for the header and one LF before the first name.
+    # NUL separators keep embedded newlines and non-ASCII paths unambiguous.
+    for position, block in enumerate(raw.split(b"\0\0\n")[1:]):
+        for name in block.rstrip(b"\0").split(b"\0"):
+            path = name.decode("utf-8", errors="surrogateescape")
+            if path in paths:
+                history[path].append(position)
+    return dict(history)
+
+
+def export_impact(inventory: Inventory, *, test_history: bool = False) -> dict:
     """Include isolated files so an absent path never implies zero links."""
     adapter = _pinned_adapter(inventory)
     files: dict[str, dict[str, list[str]]] = {path: {} for path in inventory.tracked}
     for edge in adapter.incoming(list(files), sys.maxsize):
         files[edge.dependency][edge.caller.removeprefix("\0")] = edge.relation.split(", ")
-    return {"schema": 1, "revision": adapter.revision, "files": files}
+    result = {"schema": 1, "revision": adapter.revision, "files": files}
+    if test_history:
+        result["test_history"] = _test_history(inventory, adapter.revision, files)
+    return result
 
 
 def audit_impact(inventory: Inventory, path: str) -> dict:

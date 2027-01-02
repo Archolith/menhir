@@ -153,7 +153,8 @@ def build_parser() -> argparse.ArgumentParser:
     report.add_argument("--unit", action="append", default=[], metavar="Sx.y.z",
                         help="Limit to one unit; repeatable, combined with --section as a union")
 
-    sub.add_parser("export-impact", help="Export declared file links as JSON at --ref")
+    export = sub.add_parser("export-impact", help="Export declared file links as JSON at --ref")
+    export.add_argument("--test-history", action="store_true", help="Include commit positions for test suggestions")
     radius = sub.add_parser("blast-radius", help="Show declared audit links for one tracked path at --ref")
     radius.add_argument("path", help="Exact repository-relative file path")
 
@@ -228,6 +229,10 @@ def main(argv: list[str] | None = None) -> int:
         from .blast_radius import audit_impact, export_impact
 
         try:
+            if args.command == "export-impact" and args.test_history:
+                snapshot = export_impact(inventory, test_history=True)
+                _write(json.dumps(snapshot, sort_keys=True, separators=(",", ":")) + "\n")
+                return 0
             result = export_impact(inventory) if args.command == "export-impact" else audit_impact(inventory, args.path)
         except (GitEvidenceError, KeyError, TypeError, ValueError) as exc:
             sys.stderr.write(f"Cannot read audit links: {exc}\n")
