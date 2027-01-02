@@ -564,6 +564,34 @@ two-second response budget per provider, 16 MiB per audit export and 25 displaye
 links. A timeout stops waiting for the worker. It cannot interrupt a blocked
 filesystem read, so keep snapshots on local storage.
 
+#### Optional ranked test suggestions
+
+To add up to three review suggestions to file blast radius, generate a snapshot
+with history from the trusted checkout and publish it as described above.
+
+```sh
+python -m scripts.section_audit --ref HEAD export-impact --test-history > audit-links.tmp
+```
+
+Set `"suggest_tests": true` alongside `"enabled": true` in the
+`menhir_audit` entry and restart the MCP host. Omit the new option to keep
+the original audit response. Automatic test selection and `affected_tests`
+are unchanged. The server reads the snapshot without executing Git.
+
+The export includes relative commit positions for owned and test paths in
+the latest 5,000 non-merge commits reachable from the pinned revision. It
+uses locally available history without following renames. Keep the file
+private, since it can reveal which files changed together.
+
+For a complete audit match, the provider considers Python `tests/**/test_*.py`
+files declared by owning units. It excludes input files and tests already
+named in the graph answer. A candidate must have changed alongside an input
+in the latest 80 commits touching those inputs. Recent matches weigh more.
+Filename similarity and then path break ties. Each suggestion includes its
+unit and shared commit count. Missing history is reported separately. No
+suggestions appear for stale or partial audit results. An empty list cannot
+rule out other relevant tests.
+
 ## 6. Give agents the operating contract
 
 Use [`agent-usage.md`](agent-usage.md) as the explanation and copy
