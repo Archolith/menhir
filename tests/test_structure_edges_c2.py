@@ -226,6 +226,34 @@ def _blast_script(edges, roles, stamped):
     ]
 
 
+def test_grouped_importers_preserve_longer_test_only_walk_and_changed_tests() -> None:
+    from menhir.infrastructure.graph_structure_reads import GraphStructureReads
+
+    # The shorter path to test_x runs through production code. Its longer
+    # test-only path must survive pruning of the general traversal.
+    edges = [(f"helper{i}", "seed") for i in range(64)]
+    edges += [(f"other{i}", f"helper{i}") for i in range(64)]
+    edges += [("tests/test_x.py", "helper0"), ("tests/test_x.py", "other1"), ("seed", "other2")]
+    roles = dict.fromkeys(["helper1", "other1", "tests/test_x.py", "tests/test_y.py"], "test")
+    hop = _import_graph(edges, roles)
+
+    def grouped(params):
+        groups = {}
+        for row in hop(params):
+            path = row["importer_path"]
+            if path and path not in params["seen"]:
+                groups.setdefault((row["target"], row["importer_role"]), []).append(path)
+        return [{"target": k, "importer_role": r, "importers": v} for (k, r), v in groups.items()]
+
+    store = _ScriptedNeo4j([("AS importers", grouped), ("UNWIND $layer", hop)])
+    args = ("demo", ["seed", "tests/test_y.py"])
+    expected = GraphStructureReads(store).query_blast_radius(*args)
+    actual = GraphStructureReads(store, group_importers=True).query_blast_radius(*args)
+    assert expected == actual
+    assert {t["test"] for t in actual["affected_tests"]} == {"tests/test_x.py", "tests/test_y.py"}
+    assert sum("AS importers" in q for q, _ in store.calls) == 2
+
+
 def test_a_test_that_imports_changed_code_is_selected_whatever_its_name() -> None:
     """Live counterexample: tests/test_cli_up.py imports cli/up.py but is not named test_up.py."""
     neo = _ScriptedNeo4j(

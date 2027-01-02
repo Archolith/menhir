@@ -544,7 +544,11 @@ python -m scripts.section_audit --ref HEAD export-impact > audit-links.tmp
 ```
 
 Restart the MCP host after configuration changes. Refresh the snapshot after
-each new indexed commit. The host rereads it for enabled file queries. Use a
+each new indexed commit. Publish by atomic replacement. Each enabled file query
+reads the current bytes and rechecks the indexed revision. The host reuses up
+to two decoded snapshots of at most 1 MiB each when the bytes match exactly.
+Larger snapshots up to 16 MiB are decoded per request. A missing or malformed
+file makes the provider unavailable even if a previous copy was cached. Use a
 simple JSON filename with letters, digits, underscores or hyphens. Keep exports
 private because they list all tracked paths. The server reads data only.
 Additional systems can implement `ImpactProvider` and register their factory in
