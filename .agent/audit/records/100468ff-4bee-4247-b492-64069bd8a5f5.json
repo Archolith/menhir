@@ -1,0 +1,316 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "ed2913d88b6cfd117ed8729bfe4b1093a96f7499",
+        "path": "src/menhir/access_contract.py"
+      },
+      {
+        "blob": "c9915622f60cf58c21fd7f5c9034553e2567d645",
+        "path": "src/menhir/api/routes_handlers.py"
+      },
+      {
+        "blob": "ee3764648e851814b3e571dc79a55401f2e75574",
+        "path": "src/menhir/core/backend_client_ops_records.py"
+      },
+      {
+        "blob": "2d561fd35862ceff3ddb57e97f29ea6f79129fe1",
+        "path": "src/menhir/core/backend_runtime_data_ops_structure.py"
+      },
+      {
+        "blob": "a4ddc531eae107bff33e5d77df8725335ffcce3c",
+        "path": "src/menhir/domain/repository_identity.py"
+      },
+      {
+        "blob": "28fdcda0a047a6c68db37aa3a7d6c3b5289fdf49",
+        "path": "src/menhir/infrastructure/git_binding.py"
+      },
+      {
+        "blob": "3a99bcd23046c3ea8dcf384cd506bf3dd43fc09d",
+        "path": "src/menhir/infrastructure/graph_structure_reads.py"
+      },
+      {
+        "blob": "6591a070aeb666f3863795f5ca6e8ffe84664469",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_structure.py"
+      },
+      {
+        "blob": "9f222436ae464714524b42bcb6f95ddf9f612744",
+        "path": "src/menhir/infrastructure/neo4j_backend/backend_reads.py"
+      },
+      {
+        "blob": "a2c7e6e88634cd2e48b906573eab0568c15fd876",
+        "path": "src/menhir/infrastructure/project_scanner.py"
+      },
+      {
+        "blob": "2e485e23f4c95f2e68830a7196d0b9c5b5234e08",
+        "path": "src/menhir/infrastructure/project_scanner_core.py"
+      },
+      {
+        "blob": "dc384c79746606df7aae8592aed5c9aefda52bf3",
+        "path": "src/menhir/infrastructure/structure_queries_index.py"
+      },
+      {
+        "blob": "88e3861449f29558d6373ca3ac16f6162c3844b8",
+        "path": "src/menhir/mcp/contracts_tool.py"
+      },
+      {
+        "blob": "9b6abd12336e4085cb9c22bc0fa301ce73cfa7cb",
+        "path": "src/menhir/mcp/tools/ops/__init__.py"
+      },
+      {
+        "blob": "dc25a1e88c504853dcefa57a2ea12025da734447",
+        "path": "src/menhir/mcp/tools/ops/get_beacon_evidence.py"
+      },
+      {
+        "blob": "98c16d43f1f8d85091a62d7ec735e960456afdac",
+        "path": "src/menhir/mcp/tools/ops/get_todo.py"
+      },
+      {
+        "blob": "ac671b13d8c7342d41906b075f3a8bc6ce144b7f",
+        "path": "src/menhir/services/beacon_compat.py"
+      },
+      {
+        "blob": "bd364cbef27e1b5b7c213b080f2ef7fabf3f9d5b",
+        "path": "src/menhir/services/beacon_evidence.py"
+      },
+      {
+        "blob": "4d6fdefbf6c7ff4e9c04e3f07b8b08cd00c55c04",
+        "path": "src/menhir/services/beacon_generation.py"
+      },
+      {
+        "blob": "cba421b454608236141ff8e110926716e3252a5f",
+        "path": "tests/test_beacon_evidence.py"
+      },
+      {
+        "blob": "2c280e869f09e10e31d0420fa01118a1ffda0bab",
+        "path": "tests/test_beacon_evidence_c19.py"
+      },
+      {
+        "blob": "bd8fb7ab08e1d2a096fc6e7af7dc836b33e741c6",
+        "path": "tests/test_beacon_provider.py"
+      },
+      {
+        "blob": "f34e304ea3006ee8966a8d9ac8ba914083d09552",
+        "path": "tests/test_beacon_provider_lookup.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/core/backend_runtime_data_ops_structure.py",
+      "src/menhir/mcp/tools/ops/__init__.py",
+      "src/menhir/services/beacon_generation.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -X utf8 -m pytest -q --tb=short -rs tests/test_beacon_evidence.py tests/test_beacon_evidence_c19.py tests/test_beacon_provider.py tests/test_beacon_provider_lookup.py [121 passed, 3 skipped]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "966610e00aca8b3a4bb86c2a87b5f48ad15c80ac063d905aabfc1b5591e556cc"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A08",
+      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F03",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "GetBeaconEvidenceTool (ToolScope.GLOBAL) fails with HTTP 403 for namespace-pinned clients over BackendClient because query_structure is absent from PINNED_GLOBAL_OPERATIONS and lacks a namespace parameter (get_beacon_evidence.py:47-85, routes_handlers.py:280-321)."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "adc1f1fc-5562-493e-8b98-942ec3353ad8/F11",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A crashed writer's registration blocks evidence until someone clears it. The refusal names the writer and its age, but never expires it; that is deliberate."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "adc1f1fc-5562-493e-8b98-942ec3353ad8/F12",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Two rare repository address spellings are read wrongly. ssh://host//org/repo keeps a double slash, and github.com:org/repo without a user loses the host."
+    },
+    {
+      "audit": "A07",
+      "finding_id": "adc1f1fc-5562-493e-8b98-942ec3353ad8/F13",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Menhir's own git calls receive the whole process environment. run_git_strict removes only GIT_* variables, and git status can run a filter set in the repository's own config. That needs someone who already controls the checkout."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "adc1f1fc-5562-493e-8b98-942ec3353ad8/F14",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Evidence silently stops at 32 documents and 256 files. Nothing in the document says rows were left out; the entity totals still show the full number."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "adc1f1fc-5562-493e-8b98-942ec3353ad8/F15",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Documents with the same path have no fixed order. They are ordered by name only, so equal names can swap places between runs or databases."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "adc1f1fc-5562-493e-8b98-942ec3353ad8/F16",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The edge count includes nodes the evidence leaves out. Entity counts exclude ingested documents and removed files; edge counts do not."
+    },
+    {
+      "audit": "A12",
+      "finding_id": "adc1f1fc-5562-493e-8b98-942ec3353ad8/F17",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The git timeout shown in the error is a separate constant. _GIT_TIMEOUT_SECONDS is only printed; the real limit lives in git_binding.py."
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": "69fc2e8f-5f6e-4840-aa6c-147e9daf9bb9",
+  "repository": "Archolith/menhir",
+  "review_uuid": "100468ff-4bee-4247-b492-64069bd8a5f5",
+  "reviewed_at": "2027-01-02T00:04:22Z",
+  "reviewed_commit": "284108bcc352cdaef50f168ee6375996a799ea9c",
+  "reviewer": "Codex",
+  "schema": 1,
+  "scope_notes": "Recheck of the #2054 diff at 284108bc against S3.5.6 invariants I1 through I7 and the prior findings. The only changed prior evidence file is graph_structure_reads.py. The new Neo4j option changes wide reverse-import traversal in file blast radius only. Beacon uses evidence guard, file, overview and document reads, none of which traverse that path. Identity, content, write and tool contracts are unchanged. Prior verdicts, findings and unknowns carry forward. Three tests skipped because the dedicated Neo4j test fixture was unavailable.",
+  "supersedes_review_uuid": "69fc2e8f-5f6e-4840-aa6c-147e9daf9bb9",
+  "unit": "S3.5.6",
+  "unknowns": [
+    "Whether Beacon's reader accepts the background_errors key Menhir adds when warnings are waiting was not checked."
+  ],
+  "unwired_code": [
+    {
+      "disposition": "undecided",
+      "evidence": "Searched src and scripts: no caller. Deliberately left out of __all__ (see CHANGELOG.md).",
+      "reachability": "TEST_ONLY",
+      "reason": "Used by tests to print the document.",
+      "symbol": "src/menhir/services/beacon_evidence.py#dump_evidence"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Searched src and tests: registration uses the tool class's endpoint method.",
+      "reachability": "ORPHANED",
+      "reason": "Same pattern as the other tool modules; decide for all of them together.",
+      "symbol": "src/menhir/mcp/tools/ops/get_beacon_evidence.py#get_beacon_evidence"
+    }
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F15, F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F17.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}

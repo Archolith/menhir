@@ -10,6 +10,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 from typing import Protocol
 
 from menhir.infrastructure.paths import state_dir
@@ -41,17 +42,38 @@ class ImpactProvider(Protocol):
     def inspect(self, request: ImpactRequest) -> ImpactReport: ...
 
 
-def _read(path: Path, limit: int) -> dict:
+def _read_bytes(path: Path, limit: int) -> bytes:
     if path.is_symlink() or not path.is_file():
         raise FileNotFoundError("Expected a regular file")
     with path.open("rb") as stream:
         raw = stream.read(limit + 1)
     if len(raw) > limit:
         raise ValueError("Impact data exceeds size limit")
+    return raw
+
+
+def _decode(raw: bytes) -> dict:
     data = json.loads(raw.decode("utf-8-sig"))
     if not isinstance(data, dict):
         raise ValueError("Expected an object")
     return data
+
+
+# Cache only the decoded document. Callers treat it as read-only and still
+# check the indexed revision and coverage for each request. Exact bytes also
+# detect in-place rewrites with unchanged size and mtime.
+_cached_decode = lru_cache(maxsize=2)(_decode)
+_decode_lock = Lock()
+
+
+def _snapshot(path: Path) -> dict:
+    raw = _read_bytes(path, 16 * 1024 * 1024)
+    if len(raw) > 1024 * 1024:
+        return _decode(raw)
+    # lru_cache alone permits duplicate concurrent misses. Keep disk I/O and
+    # oversized decodes outside this critical section.
+    with _decode_lock:
+        return _cached_decode(raw)
 
 
 def _link(unit: str, roles: list[str]) -> str:
@@ -76,7 +98,7 @@ class AuditProvider:
     def inspect(self, request: ImpactRequest) -> ImpactReport:
         if not request.clean_index or not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", request.revision):
             return ImpactReport("unverified index")
-        data = _read(self.snapshot, 16 * 1024 * 1024)
+        data = _snapshot(self.snapshot)
         if data["schema"] != 1 or not isinstance(data["files"], dict):
             raise ValueError("Unknown audit format")
         if data["revision"] != request.revision:
@@ -107,7 +129,7 @@ PROVIDERS: Mapping[str, Callable[[Path, dict], ImpactProvider]] = {"menhir_audit
 @lru_cache(maxsize=8)
 def _configuration(directory: Path) -> dict:
     try:
-        projects = _read(directory / "impact-providers.json", 65536)["projects"]
+        projects = _decode(_read_bytes(directory / "impact-providers.json", 65536))["projects"]
         if isinstance(projects, dict):
             return projects
     except FileNotFoundError:

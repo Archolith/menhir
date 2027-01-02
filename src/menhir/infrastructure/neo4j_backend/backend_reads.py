@@ -34,7 +34,7 @@ class BackendReadsMixin:
     def structure_reads(self) -> GraphStructureReads:
         from menhir.infrastructure.graph_structure_reads import GraphStructureReads
 
-        return GraphStructureReads(self._store)
+        return GraphStructureReads(self._store, group_importers=True)
 
     # --- Source embedding backfill and re-embed listings (#1158) ------------------------------------
 
