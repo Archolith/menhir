@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 from menhir.domain.namespace import DEFAULT_NAMESPACE, normalize_namespace
+from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 from menhir.infrastructure.falkor_backend.clock import falkor_now
 from menhir.infrastructure.falkor_backend.todos_and_artifacts_core import (
     _TODO_LIFECYCLE_RELATIONS, _SEARCH_SCAN_CAP, _query_words, _SUPERSESSION_EDGE,
@@ -210,6 +211,7 @@ class FalkorTodoLifecycleMixin:
             MATCH (t:Todo {status: 'open'})
             WHERE toLower(t.content) CONTAINS q
                OR any(word IN words WHERE toLower(t.content) CONTAINS word)
+            """ + row_erasure_gate_cypher("t", "t") + """
             RETURN
                 t.uuid AS uuid,
                 t.content AS content,

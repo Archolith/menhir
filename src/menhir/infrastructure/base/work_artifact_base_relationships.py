@@ -28,6 +28,7 @@ from menhir.domain.work_artifact import (
     supersession_cypher,
     relation_is_legal,
 )
+from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 
 
 class RelationshipMixin(ABC):
@@ -220,6 +221,8 @@ class RelationshipMixin(ABC):
             MATCH (a:WorkArtifact {{artifact_uuid: $uuid}})-[r]->(t:WorkArtifact)
             WHERE type(r) IN $edge_types AND t.artifact_uuid IS NOT NULL
               AND {tenant_scope_cypher("a")} AND {tenant_scope_cypher("t")}
+            {row_erasure_gate_cypher("a", "a, r, t", id_prop="artifact_uuid")}
+            {row_erasure_gate_cypher("t", "r, t", id_prop="artifact_uuid")}
             RETURN type(r) AS relation, t.artifact_uuid AS target_uuid,
                    t.title AS target_title, t.artifact_type AS target_type
             """,
@@ -230,6 +233,8 @@ class RelationshipMixin(ABC):
             MATCH (s:WorkArtifact)-[r]->(a:WorkArtifact {{artifact_uuid: $uuid}})
             WHERE type(r) IN $edge_types AND s.artifact_uuid IS NOT NULL
               AND {tenant_scope_cypher("a")} AND {tenant_scope_cypher("s")}
+            {row_erasure_gate_cypher("a", "s, r, a", id_prop="artifact_uuid")}
+            {row_erasure_gate_cypher("s", "s, r", id_prop="artifact_uuid")}
             RETURN type(r) AS relation, s.artifact_uuid AS source_uuid,
                    s.title AS source_title, s.artifact_type AS source_type
             """,
@@ -240,6 +245,8 @@ class RelationshipMixin(ABC):
             MATCH (a:WorkArtifact {{artifact_uuid: $uuid}})-[:{ABOUT_EDGE}]->(e:Entity)
             WHERE e.uuid IS NOT NULL
               AND {tenant_scope_cypher("a")} AND {tenant_scope_cypher("e")}
+            {row_erasure_gate_cypher("a", "a, e", id_prop="artifact_uuid")}
+            {row_erasure_gate_cypher("e", "e")}
             RETURN e.uuid AS entity_uuid, e.name AS name
             """,
             {"uuid": artifact_uuid, **scope_params},

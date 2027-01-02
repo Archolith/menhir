@@ -178,6 +178,17 @@ class CorrelationService(CorrelationChecksMixin):
         if action == "none":
             return "none", None
 
+        # The caller read this pair earlier; an erase may have started since, and everything below
+        # sends the pair's text to a model or writes about it.
+        # Only ids are held here (the text is read below), so there is no earlier read to compare.
+        readable = await asyncio.to_thread(
+            self._repo.readable_ids, [source_uuid, target_uuid], since=None
+        )
+        if source_uuid not in readable:
+            return "none", {"reason": "erase_in_progress"}
+        if target_uuid not in readable:
+            return "none", None  # as if search had not returned it: the next hit still counts
+
         if action in ("conflict", "merge_proposed") and await self._below_similarity_floor(
             source_uuid, target_uuid, rrf_score, action,
         ):

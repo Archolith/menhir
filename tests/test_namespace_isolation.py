@@ -304,7 +304,8 @@ async def test_contradiction_search_is_namespace_scoped(
     )
 
     await svc._check_contradictions_batch(
-        [{"uuid": "n-1", "content": "Acme launched Zephyr", "namespace": "alpha"}]
+        [{"uuid": "n-1", "content": "Acme launched Zephyr", "namespace": "alpha"}],
+        since={},
     )
 
     assert stub_graphiti_client.search_scored_calls[0]["group_ids"] == ["alpha"]
@@ -322,7 +323,7 @@ async def test_contradiction_search_defaults_to_default_namespace(
         graphiti_client=stub_graphiti_client,
     )
 
-    await svc._check_contradictions_batch([{"uuid": "n-1", "content": "legacy node"}])
+    await svc._check_contradictions_batch([{"uuid": "n-1", "content": "legacy node"}], since={})
 
     assert stub_graphiti_client.search_scored_calls[0]["group_ids"] == [""]
 

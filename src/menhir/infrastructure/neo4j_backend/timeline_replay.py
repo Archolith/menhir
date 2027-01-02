@@ -28,7 +28,9 @@ from menhir.domain.namespace import (
     tenant_scope_params,
 )
 from menhir.infrastructure.departed_subjects import departures_for_rows, record_departures
-from menhir.infrastructure.erasure_fence_cypher import ERASED_RETRY_KEY_LABEL, fence_key_cypher
+from menhir.infrastructure.erasure_fence_cypher import (
+    ERASED_RETRY_KEY_LABEL, fence_key_cypher, row_erasure_gate_cypher,
+)
 from menhir.infrastructure.base.graph_writes import (
     REPLAY_SEED_INSTANTS,
     REPLAY_TURN_INSTANTS,
@@ -216,6 +218,11 @@ class TimelineReplayMixin:
 
         return fetch_erasure_fence_states(self._store)
 
+    def readable_ids(self, ids: list[str], *, since: Mapping[str, int] | None) -> set[str]:
+        from menhir.infrastructure.withheld_memory import fetch_readable_ids
+
+        return fetch_readable_ids(self._store, ids, since=since)
+
     def subject_export_relationships(self, namespace: str | None) -> list[dict[str, Any]]:
         start_namespace = _SUBJECT_EXPORT_NAMESPACE.format(var="n")
         end_namespace = _SUBJECT_EXPORT_NAMESPACE.format(var="m")
@@ -314,6 +321,7 @@ class TimelineReplayMixin:
             .where("n.scope = 'PERSISTENT'", "n.freshness <> 'GONE'", "n.conflict_group_id IS NULL")
             .where_if(cursor is not None, "n.uuid > $cursor")
             .where(tenant_scope_cypher("n"))
+            .raw(row_erasure_gate_cypher("n", "n"))
             .return_raw(
                 "n.uuid AS uuid, n.name AS name, coalesce(n.summary, n.content, '') AS content, "
                 f"{canonical_tenant_cypher('n')} AS namespace"

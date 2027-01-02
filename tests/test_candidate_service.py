@@ -10,10 +10,11 @@ import pytest
 
 from menhir.services.candidate_service import CandidateService
 from tests._erasure_fence_fakes import admit_copies
+from tests._erasure_fence_fakes import NoErase
 
 
 @dataclass
-class _FakeAdapter:
+class _FakeAdapter(NoErase):
     """Records candidate-transition calls; behaviour driven by attributes."""
 
     candidate: dict[str, Any] | None = None
@@ -55,7 +56,7 @@ class _FakeLifecycle:
     raise_error: bool = False
     batches: list[list[dict[str, Any]]] = field(default_factory=list)
 
-    async def _check_contradictions_batch(self, candidates: list[dict[str, Any]]) -> int:
+    async def _check_contradictions_batch(self, candidates: list[dict[str, Any]], **_kw: Any) -> int:
         self.batches.append(candidates)
         if self.raise_error:
             raise RuntimeError("search down")

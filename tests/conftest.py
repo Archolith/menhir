@@ -1600,6 +1600,22 @@ class StubMemoryGraphAdapter:
         })
         return {"edges_bridged": 1, "deleted": 1}
 
+    erase_covered: set[str] = field(default_factory=set)
+
+    erasure_epochs: dict[str, int] = field(default_factory=dict)
+
+    def namespace_erasure_epochs(self) -> list[tuple[str, int]]:
+        return list(self.erasure_epochs.items())
+
+    def readable_ids(self, ids: list[str], *, since: dict[str, int] | None) -> set[str]:
+        if since is not None and any(
+            since.get(namespace, 0) != epoch for namespace, epoch in self.erasure_epochs.items()
+        ):
+            return set()
+        # A computed row's id is in no graph, so a real store never returns it.
+        computed = {i for i in ids if i.startswith(("scalar-asof:", "scalar-expiry:"))}
+        return set(ids) - self.erase_covered - computed
+
     def correlation_exists(self, node_uuid_a: str, node_uuid_b: str) -> bool:
         for call in self.related_edge_calls:
             if (call["source_uuid"] == node_uuid_a and call["target_uuid"] == node_uuid_b) or \

@@ -121,18 +121,23 @@ async def test_compress_rehydrate_x_compress_rehydrate_y_keeps_x(
 ) -> None:
     """Fails on main: the second rehydrate rebuilds from the oldest archived body (here the
     node has no archive at all, so main merges into the summary and loses the body)."""
-    uid, _ = _seed(test_neo4j_repo, content="orig")
+    uid, ns = _seed(test_neo4j_repo, content="orig")
+    episodes = [_u(), _u()]  # a context episode that is gone is refused, so both must exist
+    test_neo4j_repo.execute(
+        "UNWIND $ids AS id CREATE (:Episodic {uuid:id, group_id:$ns, namespace:$ns})",
+        params={"ids": episodes, "ns": ns},
+    )
     llm = _FakeLLM(merge_return="orig + X")
     svc = _service(test_neo4j_repo, stub_graphiti_client, tmp_path, llm)
 
     assert _compress(test_neo4j_repo, uid, "gist 1", "orig") is True
-    assert await svc.rehydrate_node(uid, new_context="X", source_episode_uuid="ep-1") is True
+    assert await svc.rehydrate_node(uid, new_context="X", source_episode_uuid=episodes[0]) is True
     assert _props(test_neo4j_repo, uid)["content"] == "orig + X"
 
     _age(test_neo4j_repo, uid)
     assert _compress(test_neo4j_repo, uid, "gist 2", "orig + X") is True
     llm.merge_return = "orig + X + Y"
-    assert await svc.rehydrate_node(uid, new_context="Y", source_episode_uuid="ep-2") is True
+    assert await svc.rehydrate_node(uid, new_context="Y", source_episode_uuid=episodes[1]) is True
 
     assert llm.merge_calls == [("orig", "X"), ("orig + X", "Y")]
     p = _props(test_neo4j_repo, uid)

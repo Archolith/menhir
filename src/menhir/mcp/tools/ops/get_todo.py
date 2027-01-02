@@ -6,6 +6,7 @@ from menhir.core.tenancy import SHARED_READ_ONLY_MARK, read_only_for_scope
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseTextTool
 from menhir.mcp.contracts import ToolScope
+from menhir.mcp.withheld import withheld_fields
 
 
 async def get_todo(uuid: str, namespace: str = "") -> str:
@@ -56,6 +57,10 @@ class GetTodoTool(BaseTextTool):
         age_str = f" | age: {age}d" if age is not None else ""
         stale_marker = " | STALE" if row.get("stale") else ""
         lines.append(f"created: {created} | closed: {closed}{age_str}{stale_marker}")
+
+        if row.get("withheld"):
+            lines.append(withheld_fields(row["withheld"])["withheld_message"])
+            return "\n".join(lines)
 
         if row.get("due_date"):
             lines.append(f"due: {row['due_date']}")

@@ -24,6 +24,7 @@ from menhir.domain.retire_judge import (
 )
 from menhir.domain.secret_scrub import detect_secrets
 from menhir.services import retire_judge as svc
+from tests._erasure_fence_fakes import NoErase
 
 AWS_KEY = "AKIAIOSFODNN7EXAMPLE"
 HANDLES = {"E1", "E2", "E3"}
@@ -431,6 +432,7 @@ def _fake_cli_world(monkeypatch, *, candidates: list[dict[str, Any]], made_chats
                     chat: Any = None):
     import menhir.config.settings_model as settings_model
     import menhir.env_file as env_file
+    import menhir.infrastructure.graph_backend as graph_backend
     import menhir.infrastructure.memory_queries as memory_queries
     import menhir.infrastructure.neo4j as neo4j_mod
     import menhir.infrastructure.sync_llm as sync_llm
@@ -464,6 +466,7 @@ def _fake_cli_world(monkeypatch, *, candidates: list[dict[str, Any]], made_chats
     monkeypatch.setattr(settings_model, "MemorySettings", _Settings)
     monkeypatch.setattr(neo4j_mod, "Neo4jRepository", _Repo)
     monkeypatch.setattr(memory_queries, "MemoryQueryRepository", lambda *a, **k: object())
+    monkeypatch.setattr(graph_backend, "build_graph_backend", lambda _store: NoErase())
     monkeypatch.setattr(sync_llm, "make_sync_chat", _make_chat)
     monkeypatch.setattr(svc, "nominate", lambda *a, **k: candidates)
 

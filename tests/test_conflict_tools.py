@@ -7,6 +7,7 @@ import json
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from tests._erasure_fence_fakes import NoErase
 
 
 # ---------------------------------------------------------------------------
@@ -216,12 +217,12 @@ def test_single_member_group_not_counted_cleared_when_resolve_updates_zero() -> 
 
     class _Svc(LifecycleConflictMixin):
         def __init__(self, resolved_count: int) -> None:
-            self.graph_adapter = SimpleNamespace(
+            self.graph_adapter = NoErase.on(SimpleNamespace(
                 list_conflict_groups=lambda **_k: [
                     {"group_id": "g-solo", "members": [{"uuid": "u1", "name": "solo"}]}
                 ],
                 resolve_conflict_group=lambda *_a, **_k: {"resolved": resolved_count},
-            )
+            ))
             self.llm = object()
             self.graphiti_client = None
 

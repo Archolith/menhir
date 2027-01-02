@@ -26,6 +26,7 @@ from menhir.infrastructure.cypher import target_day_cypher
 from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.erase_refusal import refusing_erased_writes
 from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
+from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.infrastructure.publish_fence import (
     NEW_TEXT,
@@ -302,6 +303,7 @@ class TemporalRepository:
               AND n.target_date IS NOT NULL
 {scope}            WITH n, {target_day_cypher("n")} AS target_day
             WHERE {date_predicate}
+            {row_erasure_gate_cypher("n", "n, target_day")}
             RETURN
                 n.uuid        AS uuid,
                 n.name        AS name,

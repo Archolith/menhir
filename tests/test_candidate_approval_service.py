@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from menhir.services.candidate_service import CandidateService
+from tests._erasure_fence_fakes import NoErase
 
 CANDIDATE_UUID = "cand-1"
 SUBJECT_UUID = "ent-1"
@@ -90,7 +91,7 @@ class _FakeScalarState:
 
 
 @dataclass
-class _FakeAdapter:
+class _FakeAdapter(NoErase):
     """A stateful fake of the graph adapter's candidate-approval surface.
 
     ``candidate`` is what ``fetch_candidate`` returns (None for a structured candidate that is
@@ -233,7 +234,7 @@ class _FakeLifecycle:
     conflicts: int = 0
     batches: list[list[dict[str, Any]]] = field(default_factory=list)
 
-    async def _check_contradictions_batch(self, candidates: list[dict[str, Any]]) -> int:
+    async def _check_contradictions_batch(self, candidates: list[dict[str, Any]], **_kw: Any) -> int:
         self.batches.append(candidates)
         return self.conflicts
 

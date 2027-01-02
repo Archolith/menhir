@@ -9,6 +9,7 @@ judge-gated merge decision stay on the facade (SSOT-03).
 
 from __future__ import annotations
 
+import asyncio
 from functools import partial
 import logging
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
@@ -20,6 +21,7 @@ from menhir.services.correlation_service_types import CorrelationBatchResult, Co
 
 if TYPE_CHECKING:
     from menhir.infrastructure.graphiti_client import GraphitiClient
+    from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +29,18 @@ logger = logging.getLogger(__name__)
 PairClassifier = Callable[[str, str, float], Awaitable[tuple[str, "dict[str, Any] | None"]]]
 #: Called with each conflict result; returns True to end the node's scan there.
 ConflictHandler = Callable[[CorrelationResult], Awaitable[bool]]
+#: The graph adapter's ``readable_ids`` with ``since`` bound: which of the ids no erase covers.
+ReadableIds = Callable[[list[str]], set[str]]
+
+
+def _note_unchecked(errors: list[str] | None, node_uuid: str) -> None:
+    if errors is not None:
+        errors.append(node_uuid)
+
+
+async def _erase_covers(readable_ids: ReadableIds | None, node_uuid: str) -> bool:
+    return (readable_ids is not None
+            and node_uuid not in await asyncio.to_thread(readable_ids, [node_uuid]))
 
 
 async def _rank_without_removed(
@@ -46,6 +60,22 @@ async def _rank_without_removed(
         return None
 
 
+async def _search_live(
+    search_client: "GraphitiClient", node_uuid: str, query: str, search_kwargs: dict[str, Any],
+    readable_ids: ReadableIds | None,
+) -> list[tuple[str, str, float]] | None:
+    """The scan's hits, or None when an erase covers the node: each search sends its text."""
+    if await _erase_covers(readable_ids, node_uuid):
+        return None
+    similar = await search_client.search_scored(query, **search_kwargs)
+    if getattr(similar, "ranked_removed", False) is not True:
+        return similar
+    if await _erase_covers(readable_ids, node_uuid):
+        return None
+    return await _rank_without_removed(
+        search_client.search_scored_without_removed, query, search_kwargs) or similar
+
+
 async def scan_node(
     classify: PairClassifier,
     search_client: Any,
@@ -59,6 +89,7 @@ async def scan_node(
     on_conflict: ConflictHandler | None = None,
     errors: list[str] | None = None,
     contain_failures: bool = False,
+    readable_ids: ReadableIds | None = None,
 ) -> CorrelationBatchResult:
     """Search for ``node_uuid``'s neighbours and classify each hit in rank order (#871).
 
@@ -80,6 +111,10 @@ async def scan_node(
     next pass (#938, #1008); otherwise it raises. ``errors`` is only an output: when given, the
     uuid of a node whose search or ``classify_pair`` failed is appended. Usage-limit and saga-pause
     signals always raise.
+
+    Erases: ``query`` is the node's own text and the search sends it out, so with ``readable_ids``
+    a node an erase covers is skipped before each search and reported in ``errors``. So is one an
+    erase covers between the search and ``classify_pair``.
     """
     if not query.strip():
         return CorrelationBatchResult(checked=1, skipped=1)
@@ -88,15 +123,12 @@ async def scan_node(
     if group_ids is not None:
         search_kwargs["group_ids"] = group_ids
     try:
-        similar = await search_client.search_scored(query, **search_kwargs)
-        if getattr(similar, "ranked_removed", False) is True:
-            similar = await _rank_without_removed(
-                search_client.search_scored_without_removed, query, search_kwargs
-            ) or similar
+        similar = await _search_live(search_client, node_uuid, query, search_kwargs, readable_ids)
     except Exception:  # noqa: BLE001 -- the check is best-effort; the caller decides what a miss means
         logger.warning("Correlation search failed for node=%s", node_uuid, exc_info=True)
-        if errors is not None:
-            errors.append(node_uuid)
+        similar = None
+    if similar is None:
+        _note_unchecked(errors, node_uuid)
         return CorrelationBatchResult(checked=1, skipped=1)
     # #469 D0 (b): the whole result list, excluded hits and empty results included.
     report_read(
@@ -121,11 +153,13 @@ async def scan_node(
                 "classify_pair failed for %s <-> %s (%s); candidate left for the next pass",
                 node_uuid, other_uuid, type(exc).__name__, exc_info=True,
             )
-            if errors is not None:
-                errors.append(node_uuid)
+            _note_unchecked(errors, node_uuid)
             break
 
         if final_action == "none":
+            if details and details.get("reason") == "erase_in_progress":
+                _note_unchecked(errors, node_uuid)  # unchecked, not clean: the caller must not promote it
+                break
             if details is not None and stop_on_drop:
                 break
             continue
@@ -160,6 +194,7 @@ class CorrelationChecksMixin:
     """Namespace-scoped correlation searches; mixed into ``CorrelationService``."""
 
     _graphiti: "GraphitiClient"
+    _repo: "MemoryGraphAdapter"
     classify_pair: PairClassifier
 
     async def check_correlation(
@@ -198,4 +233,6 @@ class CorrelationChecksMixin:
             classify, self._graphiti, node_uuid, query,
             group_ids=group_ids, num_results=num_results, stop_on_drop=False,
             exclude_uuids=exclude_uuids,
+            # The caller's claim fence covers its own text; this covers the node.
+            readable_ids=partial(self._repo.readable_ids, since=None),
         )

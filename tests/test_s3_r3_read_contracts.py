@@ -211,6 +211,8 @@ def test_falkor_conflict_resolve_binds_owner_in_atomic_bridge_create(monkeypatch
 async def test_correlation_discovery_threads_only_independently_supplied_write_scope():
     class _NormalWriteRecorder(_Recorder):
         def execute(self, query, *, params):
+            if "ids" in params:
+                return [{"id": value, "key": "project"} for value in params["ids"]]
             super().execute(query, params=params)
             return [{"edge_type": "correlation"}]
 

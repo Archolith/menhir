@@ -35,6 +35,9 @@
   ],
   "tests": [
     "tests/infrastructure/test_falkor_erasure_fence.py",
+    "tests/test_erase_in_progress_finished_erase_online.py",
+    "tests/test_erase_in_progress_reads_online.py",
+    "tests/test_erase_in_progress_sent_text.py",
     "tests/test_erasure_fence_seal_online.py",
     "tests/test_erasure_suppression_contract.py",
     "tests/test_fence_lock_off_event_loop.py",

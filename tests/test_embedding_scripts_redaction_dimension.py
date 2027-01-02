@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from menhir.services.source_embedding_repair import repair_source_embeddings
+from tests._erasure_fence_fakes import NoErase
 
 pytestmark = pytest.mark.unit
 
@@ -26,7 +27,7 @@ def _load_script():
     return module
 
 
-class _Graph:
+class _Graph(NoErase):
     def __init__(self, contents: dict[str, str]) -> None:
         self.contents = dict(contents)
         self.written: dict[str, list[float]] = {}
@@ -64,7 +65,7 @@ def test_service_repair_embeds_redacted_text_and_cas_uses_stored_content() -> No
     assert graph.written == {"a": [1.0]} and result["written"] == 1
 
 
-class _Repo:
+class _Repo(NoErase):
     def __init__(self, contents: dict[str, str]) -> None:
         self.graph = _Graph(contents)
 

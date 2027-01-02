@@ -18,6 +18,7 @@ import pytest
 from menhir.infrastructure.episode_repository import EpisodeRepository
 from menhir.infrastructure.memory_queries import MemoryQueryRepository
 from menhir.services.embedding_identity import comparable_model, embedder_model_name
+from tests._erasure_fence_fakes import NoErase
 
 pytestmark = [pytest.mark.unit]
 
@@ -176,7 +177,7 @@ def _load_script():
     return module
 
 
-class _FakeRepo:
+class _FakeRepo(NoErase):
     """Cursor-honoring stand-in for EpisodeRepository: rows sorted by uuid."""
 
     def __init__(self, rows: list[dict[str, Any]], refuse: set[str]) -> None:

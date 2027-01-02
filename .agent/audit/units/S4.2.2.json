@@ -50,6 +50,9 @@
     "tests/test_scoped_fact_fetch_live.py",
     "tests/test_cf120b_conflict_created_at_live.py",
     "tests/test_cf120_stale_conflict_starvation.py",
+    "tests/test_erase_in_progress_interleaving.py",
+    "tests/test_erase_in_progress_reads_online.py",
+    "tests/test_erase_in_progress_sent_text.py",
     "tests/infrastructure/test_removed_memories_stay_removed_online.py"
   ],
   "invariants": [
@@ -88,6 +91,10 @@
     {
       "id": "I9",
       "text": "A memory resolve_conflict removed (freshness GONE, domain/recall_visibility.py memory_removed_cypher) stays removed: fetch_session_entities and promote_to_persistent exclude it, and it is never an active or counted conflict member, so set_conflict with one writes nothing and the status, removal, ageing and requeue operations leave it alone (consolidation_queries_session.py; _counted_conflict_member_cypher in consolidation_queries_conflict_status.py; _conflict_member_in_use_scalar in falkor_backend/_consolidation_cypher_helpers.py). auto_resolve_settled_conflict_group releases a member as false_positive, not auto-resolved, when a resolve removed every other one. Issues #1975 and #1976."
+      },
+      {
+        "id": "I10",
+      "text": "Consolidation reads the erase epochs before the SESSION rows and asks readable_ids again before using a row's text. A row an erase covers is not embedded, named in progress, promoted or deleted in that pass."
     }
   ],
   "audits": [

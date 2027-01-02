@@ -196,10 +196,10 @@ async def test_the_next_similar_memory_is_compared_with_a_live_one(case: _Case) 
     new = case.seed("new")
     row = {"uuid": new, "name": "new", "content": "", "namespace": case.ns}
 
-    alone = await case.service([removed])._check_contradictions_batch([row])
+    alone = await case.service([removed])._check_contradictions_batch([row], since={})
     assert alone == 0 and case.group_of(new) is None
 
-    found = await case.service([removed, kept])._check_contradictions_batch([row])
+    found = await case.service([removed, kept])._check_contradictions_batch([row], since={})
     assert found == 1
     assert case.group_of(new) is not None and case.group_of(new) == case.group_of(kept)
     assert case.group_of(removed) is None
@@ -223,7 +223,7 @@ async def test_a_removed_memory_does_not_outrank_the_live_contradiction(
     monkeypatch.setattr(client, "embed_query", AsyncMock(return_value=[0.1]))
 
     row = {"uuid": new, "name": "new", "content": "", "namespace": case.ns}
-    assert await service._check_contradictions_batch([row]) == 1
+    assert await service._check_contradictions_batch([row], since={}) == 1
 
     assert case.group_of(new) is not None and case.group_of(new) == case.group_of(kept)
     assert case.group_of(removed) is None

@@ -26,6 +26,7 @@ from menhir.infrastructure.cypher import (
     target_date_passed_cypher,
 )
 from menhir.infrastructure.cypher_dialect import FALKOR
+from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 from menhir.infrastructure.evidence_publication_intents_cypher import (
     BEGIN_INTENT_CYPHER,
     DISCOVER_EXACT_REMOTE_UUIDS_CYPHER,
@@ -792,6 +793,7 @@ def nominate_retire_candidates_falkor(
     WITH n,
          (NOT {memory_retired_cypher("n", native=True)} AND {_retire_guards_falkor("n")}) AS _n_ok
     WHERE _n_ok
+    {row_erasure_gate_cypher("n", "n")}
     {episode_pair_match}
     OPTIONAL MATCH (_em:ErasureMarker)
     WHERE _em.subject_uuid IN [x IN nodes | x.uuid]

@@ -195,6 +195,7 @@ class LifecycleDecayMixin:
         of silently flipping the node. With a ``namespace``, a node outside it is left
         entirely alone, its pending actions included.
         """
+        erasure_epochs = dict(await asyncio.to_thread(self.graph_adapter.namespace_erasure_epochs))
         metadata = await asyncio.to_thread(self.graph_adapter.fetch_candidate_metadata, [node_uuid])
         if not metadata:
             return False
@@ -283,6 +284,19 @@ class LifecycleDecayMixin:
             )
             return False
 
+        sent = {node_uuid, *([source_uuid] if source_uuid else [])}
+        if not sent <= await asyncio.to_thread(
+            self.graph_adapter.readable_ids, sorted(sent), since=erasure_epochs
+        ):
+            await asyncio.to_thread(
+                self.pending_actions.upsert,
+                node_uuid,
+                "rehydrate",
+                source_uuid=source_uuid,
+                failure_reason="erase_in_progress",
+            )
+            return False
+
         try:
             merged = await await_with_backoff_aware_timeout(
                 self.llm.merge_content(existing_content, context_text),
@@ -341,6 +355,13 @@ class LifecycleDecayMixin:
             )
         return updated
 
+    async def _covered_by_erase(self, uuid: str, candidate: dict[str, Any]) -> bool:
+        """Whether an erase has covered the candidate since the listing read its text."""
+        since = {str(candidate.get("fence_key") or ""): int(candidate.get("fence_epoch") or 0)}
+        return uuid not in await asyncio.to_thread(
+            self.graph_adapter.readable_ids, [uuid], since=since
+        )
+
     async def _compress_candidate(
         self, candidate: dict[str, Any], uuid: str, consecutive_llm_failures: int
     ) -> tuple[bool, int]:
@@ -358,6 +379,8 @@ class LifecycleDecayMixin:
             return False, consecutive_llm_failures
         if consecutive_llm_failures >= _MAX_CONSECUTIVE_LLM_FAILURES:
             await asyncio.to_thread(self.pending_actions.upsert, uuid, "compress", failure_reason="llm_breaker_open")
+            return False, consecutive_llm_failures
+        if await self._covered_by_erase(uuid, candidate):
             return False, consecutive_llm_failures
         summary = await self.llm.compress_content(raw)
         if not summary or not summary.strip():
@@ -428,6 +451,8 @@ class LifecycleDecayMixin:
         for candidate in active_candidates:
             uuid = str(candidate.get("uuid") or "")
             query = str(candidate.get("content") or candidate.get("summary") or candidate.get("name") or "")
+            if await self._covered_by_erase(uuid, candidate):
+                continue  # its text must not reach the search embedder; a later run lists it again
             similar_count = await self._count_similar_nodes(
                 query, exclude_uuid=uuid, namespace=str(candidate.get("namespace") or "default")
             )

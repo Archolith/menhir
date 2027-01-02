@@ -33,6 +33,7 @@ from menhir.infrastructure.memory_queries import MemoryQueryRepository
 from menhir.services.lifecycle_service import LifecycleService
 from menhir.services.recall_support import RecallSupportMixin
 from tests.test_scalar_history_recall import _build_svc, _setup_search_and_metadata
+from tests._erasure_fence_fakes import NoErase
 
 SCOPE = "scope-a"
 OTHER = "scope-b"
@@ -118,7 +119,7 @@ async def test_a_scheduled_rehydration_carries_the_recalls_namespace(namespace) 
     assert seen == [{"node_uuid": "a", "source_node_uuid": None, **scope}]
 
 
-class _RehydrationGraph:
+class _RehydrationGraph(NoErase):
     """A node whose namespace-filtered state read answers ``found``."""
 
     def __init__(self, freshness: str, *, found: bool, original: str | None = None) -> None:

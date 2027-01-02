@@ -11,6 +11,7 @@ from menhir.domain.namespace import (
     tenant_scope_cypher,
     tenant_scope_params,
 )
+from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 
 
 def search_context_todos(
@@ -33,6 +34,7 @@ def search_context_todos(
         WHERE {tenant_scope_cypher("t", scheme=TenancyScheme.NAMESPACE_PROPERTY)}
           AND (toLower(t.content) CONTAINS q
                OR any(word IN words WHERE toLower(t.content) CONTAINS word))
+        {row_erasure_gate_cypher("t", "t")}
         RETURN t.uuid AS uuid, t.content AS content, t.code_ref AS code_ref,
                t.priority AS priority, t.namespace AS ns
         ORDER BY CASE t.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END

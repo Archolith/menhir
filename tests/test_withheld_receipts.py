@@ -30,6 +30,7 @@ from menhir.mcp.tools.conflict.resolve_conflict import ResolveConflictTool
 from menhir.mcp.tools.ops.get_provenance import GetProvenanceTool
 from menhir.mcp.withheld import withheld_fields
 from menhir.services.lifecycle_service import LifecycleService
+from tests._erasure_fence_fakes import NoErase
 
 pytestmark = [pytest.mark.unit]
 
@@ -352,7 +353,7 @@ def _review_listing(listed: list[str], stored: list[str]) -> tuple[dict[str, Any
         members = [{"uuid": uuid, "status": "pending_llm_review"} for uuid in uuids]
         return [{"group_id": _GROUP_ID, "members": members}] if members else []
 
-    adapter = Mock()
+    adapter = NoErase.on(Mock())
     adapter.list_conflict_groups = Mock(side_effect=list_conflict_groups)
     adapter.resolve_conflict_group = Mock(return_value={"resolved": len(stored)})
     llm = Mock()

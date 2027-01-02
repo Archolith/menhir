@@ -12,6 +12,7 @@ import pytest
 
 from menhir.config import MemorySettings
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
+from tests._erasure_fence_fakes import NoErase
 
 
 # ---------------------------------------------------------------------------
@@ -109,7 +110,7 @@ class TestScanSuppression:
         """Build a minimal LifecycleService with mocks."""
         from menhir.services.lifecycle_service import LifecycleService
 
-        adapter = MagicMock()
+        adapter = MagicMock(readable_ids=lambda ids, since: set(ids))
         adapter.set_conflict.return_value = ("group-1", 2)
         graphiti = MagicMock()
         graphiti.search_scored = AsyncMock(return_value=[
@@ -134,7 +135,7 @@ class TestScanSuppression:
         with patch("menhir.services.lifecycle_consolidation.telemetry_store", store):
             count = await lifecycle._check_contradictions_batch([
                 {"uuid": "uuid-candidate", "name": "test", "content": "some content"},
-            ])
+            ], since={})
         assert count == 0
         lifecycle.graph_adapter.set_conflict.assert_not_called()
 
@@ -144,7 +145,7 @@ class TestScanSuppression:
         with patch("menhir.services.lifecycle_consolidation.telemetry_store", store):
             count = await lifecycle._check_contradictions_batch([
                 {"uuid": "uuid-candidate", "name": "test", "content": "some content"},
-            ])
+            ], since={})
         assert count == 1
         lifecycle.graph_adapter.set_conflict.assert_called_once()
 
@@ -159,7 +160,7 @@ class TestConfirmSuppression:
     def lifecycle_with_llm(self, store: McpTelemetryStore):
         from menhir.services.lifecycle_service import LifecycleService
 
-        adapter = MagicMock()
+        adapter = NoErase.on(MagicMock())
         adapter.list_conflict_groups.return_value = [
             {
                 "group_id": "grp-1",

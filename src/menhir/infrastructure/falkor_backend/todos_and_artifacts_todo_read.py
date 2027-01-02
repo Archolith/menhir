@@ -10,15 +10,18 @@ from typing import Any
 from menhir.domain.namespace import (
     DEFAULT_NAMESPACE, graphiti_search_scope_params, namespace_spellings, normalize_namespace,
 )
-from menhir.infrastructure.todo_repository_core import TODO_INBOUND_LINKS_CYPHER
+from menhir.infrastructure.todo_repository_core import TODO_INBOUND_LINKS_CYPHER, TODO_WITHHELD_KEEP
 from menhir.infrastructure.departed_subjects import (
     KIND_NODE,
     departures_for_todo_rows,
     record_departures,
 )
-from menhir.infrastructure.erasure_fence_cypher import fence_key_cypher
+from menhir.infrastructure.erasure_fence_cypher import (
+    WITHHELD_REASON, episode_erasure_lookup_cypher, fence_key_cypher, row_erasure_gate_cypher,
+)
 from menhir.infrastructure.falkor import encode_instant
 from menhir.infrastructure.falkor_backend.clock import falkor_now
+from menhir.infrastructure.withheld_memory import withhold_row
 from menhir.infrastructure.falkor_backend.todos_and_artifacts_core import (
     _TODO_NAMESPACE, _TODO_LINK_RELATIONS, _ALL_TODO_INBOUND_EDGES, _TODO_STALE_DAYS, _SUPERSESSION_EDGE, _age_days,
 )
@@ -44,6 +47,7 @@ class FalkorTodoReadMixin:
             MATCH (n:Todo)
             WHERE n.status = $status
               AND {_TODO_NAMESPACE}
+            {row_erasure_gate_cypher("n", "n")}
             OPTIONAL MATCH (pred:Todo)-[:{_SUPERSESSION_EDGE}]->(n)
             WITH n, collect(pred.namespace) AS pred_namespaces
             RETURN
@@ -99,15 +103,17 @@ class FalkorTodoReadMixin:
             f"""
             MATCH (n:Todo {{uuid: $uuid}})
             WHERE {_TODO_NAMESPACE}
+            {episode_erasure_lookup_cypher("n")}
+            WITH n, {WITHHELD_REASON} AS withheld
             OPTIONAL MATCH (n)-[:REFERENCES_FILE]->(f:Entity)
-            WITH n, collect(DISTINCT CASE WHEN f IS NULL THEN null ELSE {{
+            WITH n, withheld, collect(DISTINCT CASE WHEN f IS NULL THEN null ELSE {{
                 uuid: f.uuid, structure_path: f.structure_path, structure_project: f.structure_project
             }} END) AS linked_files
             OPTIONAL MATCH (n)-[:CREATED_FROM]->(ep:Episodic)
-            WITH n, linked_files, head(collect(DISTINCT ep.uuid)) AS episode_uuid
+            WITH n, withheld, linked_files, head(collect(DISTINCT ep.uuid)) AS episode_uuid
             OPTIONAL MATCH (n)-[:HAS_LOCATION]->(loc:TodoLocation)
-            WITH n, linked_files, episode_uuid, loc ORDER BY loc.ordinal ASC
-            WITH n, linked_files, episode_uuid,
+            WITH n, withheld, linked_files, episode_uuid, loc ORDER BY loc.ordinal ASC
+            WITH n, withheld, linked_files, episode_uuid,
                  collect(CASE WHEN loc IS NULL THEN null ELSE {{
                      project: loc.project, path: loc.path, kind: loc.kind,
                      line_start: loc.line_start, line_end: loc.line_end,
@@ -116,6 +122,7 @@ class FalkorTodoReadMixin:
                      unresolved_reason: loc.unresolved_reason
                  }} END) AS locations
             RETURN
+                withheld     AS withheld,
                 n.uuid       AS uuid,
                 n.content    AS content,
                 n.code_ref   AS code_ref,
@@ -139,7 +146,7 @@ class FalkorTodoReadMixin:
         )
         if not rows:
             return None
-        row = dict(rows[0])
+        row = withhold_row(rows[0], TODO_WITHHELD_KEEP)
         linked_files = sorted(
             [item for item in (row.get("linked_files") or []) if isinstance(item, dict) and item.get("uuid")],
             key=lambda item: (

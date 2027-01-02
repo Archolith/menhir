@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from typing import Any
 from menhir.domain.namespace import DEFAULT_NAMESPACE, normalize_namespace
 from menhir.domain.todo_location import DEFAULT_TODO_NAMESPACE
+from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 from menhir.infrastructure.todo_context_search import search_context_todos
 from menhir.infrastructure.todo_repository_core import (
     TODO_AGE_DAYS_CYPHER, _SEARCH_SCAN_CAP, _query_words,
@@ -70,6 +71,7 @@ class TodoSearchMixin:
             MATCH (t:Todo {status: 'open'})
             WHERE toLower(t.content) CONTAINS q
                OR any(word IN words WHERE toLower(t.content) CONTAINS word)
+            """ + row_erasure_gate_cypher("t", "t") + """
             RETURN
                 t.uuid      AS uuid,
                 t.content   AS content,

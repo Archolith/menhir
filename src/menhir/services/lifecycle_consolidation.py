@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from functools import partial
 from time import perf_counter
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -201,7 +203,9 @@ class LifecycleConsolidationMixin:
         max_age_hours: float,
         on_progress: ProgressCallback | None = None,
     ) -> ConsolidationResult:
-        # Phase 1: Gather SESSION entities
+        # Phase 1: Gather SESSION entities. The epochs are read first: every later use of a row's
+        # text checks that its namespace has erased nothing since.
+        erasure_epochs = dict(await asyncio.to_thread(self.graph_adapter.namespace_erasure_epochs))
         candidates = await asyncio.to_thread(
             self.graph_adapter.fetch_session_entities,
             session_id=session_id,
@@ -228,10 +232,20 @@ class LifecycleConsolidationMixin:
         promote_uuids: list[str] = []
         demote_uuids: list[str] = []
         promote_candidates_for_conflict_check: list[dict[str, Any]] = []
-        undecided: list[str] = []  # similar count unknown: neither promoted nor demoted
+        undecided: list[str] = []  # similar count unknown or erase running: not promoted or demoted
 
         for idx, node in enumerate(candidates):
             uuid = str(node["uuid"])
+            # The rows were read at the start of the pass. One an erase covers now is left for the
+            # next pass: its text is neither embedded nor reported as progress, and `undecided`
+            # keeps the TTL sweep below from deleting it before it could be promoted.
+            if uuid not in await asyncio.to_thread(
+                self.graph_adapter.readable_ids, [uuid], since=erasure_epochs
+            ):
+                undecided.append(uuid)
+                if on_progress:
+                    await on_progress(idx + 1, total, uuid)
+                continue
             node_name = str(node.get("name") or uuid)
             flagged = bool(node.get("user_flagged", False))
 
@@ -283,7 +297,7 @@ class LifecycleConsolidationMixin:
         for i in range(0, len(promote_candidates_for_conflict_check), CONSOLIDATION_BATCH_SIZE):
             batch = promote_candidates_for_conflict_check[i:i + CONSOLIDATION_BATCH_SIZE]
             batch_conflicts = await self._check_contradictions_batch(
-                batch, merge_error_log, absorbed_into=absorbed_into,
+                batch, merge_error_log, since=erasure_epochs, absorbed_into=absorbed_into,
             )
             conflicts_detected += batch_conflicts
             # A candidate whose check raised is not promoted unchecked; the next pass retries it.
@@ -463,12 +477,18 @@ class LifecycleConsolidationMixin:
         candidates: list[dict[str, Any]],
         errors: list[str] | None = None,
         *,
+        since: Mapping[str, int],
         absorbed_into: dict[str, str] | None = None,
+        contain_failures: bool = True,
     ) -> int:
         """Check a batch of promotion candidates for contradictions with existing PERSISTENT nodes.
 
+        ``since`` is ``dict(namespace_erasure_epochs())`` from before ``candidates`` were read; a
+        node whose namespace has erased anything since is not searched.
+
         Returns count of conflicts detected. When ``absorbed_into`` is given, each candidate a
         merge absorbed is mapped to the survivor uuid the merge result reports.
+        With ``contain_failures=False`` a classify_pair failure raises even when ``errors`` is given.
 
         Pair classification (routing, vetoes, judge-gated merge) is delegated to
         CorrelationService.classify_pair (SSOT-03), and the per-node loop to the shared
@@ -525,7 +545,8 @@ class LifecycleConsolidationMixin:
                 correlation_service.classify_pair, self.graphiti_client, uuid, query,
                 group_ids=group_ids, num_results=5, stop_on_drop=True,
                 on_conflict=_queue_conflict, errors=errors,
-                contain_failures=errors is not None,
+                contain_failures=contain_failures and errors is not None,
+                readable_ids=partial(self.graph_adapter.readable_ids, since=since),
             )
             if absorbed_into is not None:
                 for cr in scan.results or []:

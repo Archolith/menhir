@@ -5,6 +5,7 @@ Part of MemoryGraphAdapter; composed by menhir.infrastructure.memory_graph_adapt
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 
@@ -128,6 +129,15 @@ class ConsolidationMixin:
     def unflag_structural_nodes(self) -> int:
         """One-time cleanup: remove user_flagged from structural graph nodes."""
         return self._memory_queries.unflag_structural_nodes()
+
+    def readable_ids(self, ids: list[str], *, since: Mapping[str, int] | None) -> set[str]:
+        """The ids whose text may still be served or sent on: present and under no erase.
+
+        For a flow that reads text in one step and uses it in a later one. Takes entity, View,
+        episode and typed-assertion ids. ``since`` is ``dict(namespace_erasure_epochs())`` from
+        before the first read, or ``None`` when the caller holds no earlier text.
+        """
+        return self._backend.readable_ids(ids, since=since)
 
     def fetch_memory_by_uuid(
         self, node_uuid: str, *, namespace: str | None = None

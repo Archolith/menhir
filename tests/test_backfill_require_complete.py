@@ -54,6 +54,12 @@ class _Repo:
         self.embedded[uuid] = model
         return True
 
+    def namespace_erasure_epochs(self):
+        return []
+
+    def readable_ids(self, ids, *, since):
+        return set(ids)
+
 
 def _run(monkeypatch, repo: _Repo, **args: Any) -> int:
     script = _load_script()

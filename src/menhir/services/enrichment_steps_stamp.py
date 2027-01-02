@@ -335,6 +335,8 @@ async def stamp_and_finalize(
                 continue
             node_query = node_name or node_content
             try:
+                # The name came from this episode; an erase of it since the last node ends the claim.
+                await asyncio.to_thread(_fence_check, ctx)
                 corr_result = await correlation_service.check_correlation(
                     node.uuid, node_query, namespace=namespace,
                     write_namespace=stored_write_scope if isinstance(stored_write_scope, str) else None,

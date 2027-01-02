@@ -266,14 +266,20 @@ def _quota_exhausted() -> bool:
     return quota is not None and quota.kind == "chat"
 
 
+def _still_readable(uuid: str, readable: Callable[[list[str]], set[str]] | None) -> bool:
+    return readable is None or uuid in readable([uuid])
+
+
 def judge(
     candidates: list[dict[str, Any]], chat: Chat | None, *, k: int = 3, call_budget: int = 30,
+    readable: Callable[[list[str]], set[str]] | None = None,
 ) -> dict[str, Any]:
     """Judge each candidate; returns {"verdicts": {uuid: Verdict}, "llm_calls", "stop_reason"}.
 
     A memory is judged only when all k calls fit the budget (never a partial k). A call that
     raises is an abstaining sample; if the provider then reports chat quota exhaustion the run
-    stops and the rest are left `keep`.
+    stops and the rest are left `keep`. `readable` returns the ids no erase has covered since
+    nomination; any other candidate is left `keep` and its text is not sent.
     """
     verdicts: dict[str, Verdict] = {}
     calls_used = 0
@@ -290,8 +296,9 @@ def judge(
         if chat is None:
             verdicts[uuid] = _verdict_keep("no_llm")
             continue
-        if calls_used + k > call_budget:
-            verdicts[uuid] = _verdict_keep("budget")
+        over_budget = calls_used + k > call_budget
+        if over_budget or not _still_readable(uuid, readable):
+            verdicts[uuid] = _verdict_keep("budget" if over_budget else "erase_in_progress")
             continue
         redacted = {
             **cand,

@@ -28,6 +28,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
+from menhir.domain.erased_write import ErasedWriteRefusedError
 from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
@@ -116,10 +117,15 @@ class CandidateService:
         Returns a status dict. The contradiction check is best-effort - if semantic
         search is unavailable the promotion still stands and conflicts are caught by
         the next scheduled conflict scan. ``namespace`` (opt-in) confines the fetch and the
-        promotion to that silo; a candidate in another silo reads as not_found.
+        promotion to that silo; a candidate in another silo reads as not_found. One that an erase
+        covers is not promoted and answers ``erase_in_progress`` or ``erased``.
         """
         scope = _namespace_scope(namespace)
+        erasure_epochs = dict(await asyncio.to_thread(self.graph_adapter.namespace_erasure_epochs))
         candidate = await asyncio.to_thread(self.graph_adapter.fetch_candidate, uuid, **scope)
+        if candidate is not None and candidate.get("withheld"):
+            # An erase covers it: its name must not reach the embedder, nor its facts the graph.
+            return {"status": candidate["withheld"], "uuid": uuid}
         if candidate is None or candidate.get("structured"):
             # ``fetch_candidate`` filters scope='CANDIDATE', and an approved structured candidate
             # stays CANDIDATE with approval_state='done', so it is still returned here; the
@@ -138,19 +144,40 @@ class CandidateService:
                 # Missing, or gone between the two reads: never fall to the plain promote path.
                 return {"status": "not_found", "uuid": uuid}
 
+        node_uuid = str(candidate.get("uuid") or uuid)
+        if node_uuid not in await asyncio.to_thread(
+            self.graph_adapter.readable_ids, [node_uuid], since=erasure_epochs
+        ):
+            return {"status": "erase_in_progress", "uuid": uuid}
         embedding = await self._name_embedding(str(candidate.get("name") or ""), uuid=uuid)
         promote_kwargs = dict(scope)
         if embedding is not None:
             promote_kwargs["name_embedding"] = embedding
-        promoted = await asyncio.to_thread(
-            self.graph_adapter.promote_candidate, uuid, **promote_kwargs
-        )
+        try:
+            promoted = await asyncio.to_thread(
+                self.graph_adapter.promote_candidate, uuid, **promote_kwargs
+            )
+        except ErasedWriteRefusedError as refused:  # the erase began after the fetch above
+            return {"status": refused.code, "uuid": uuid}
         if not promoted:
             # Lost a race (already promoted/rejected) - treat as not found.
             return {"status": "not_found", "uuid": uuid}
 
         uuid = uuid.partition("@")[0]
-        conflicts_detected = 0
+        conflicts_detected = await self._check_approved(uuid, candidate, erasure_epochs)
+        return {
+            "status": "approved",
+            "uuid": uuid,
+            "scope": "PERSISTENT",
+            "cluster_id": candidate.get("cluster_id"),
+            "conflicts_detected": conflicts_detected,
+            "name_embedded": embedding is not None,
+        }
+
+    async def _check_approved(
+        self, uuid: str, candidate: dict[str, Any], erasure_epochs: dict[str, int]
+    ) -> int:
+        """Run the contradiction check on a just-approved candidate; returns the conflicts found."""
         try:
             # The contradiction check scopes semantic search by namespace. The key is set
             # only when the fetch projection carried one, so batch shape stays stable for
@@ -162,20 +189,12 @@ class CandidateService:
             }
             if candidate.get("namespace"):
                 batch_entry["namespace"] = candidate.get("namespace")
-            conflicts_detected = await self.lifecycle_service._check_contradictions_batch(
-                [batch_entry]
+            return await self.lifecycle_service._check_contradictions_batch(
+                [batch_entry], since=erasure_epochs
             )
         except Exception:  # best-effort: never fail an approval on a check error
             logger.warning("Contradiction check failed for approved candidate=%s", uuid, exc_info=True)
-
-        return {
-            "status": "approved",
-            "uuid": uuid,
-            "scope": "PERSISTENT",
-            "cluster_id": candidate.get("cluster_id"),
-            "conflicts_detected": conflicts_detected,
-            "name_embedded": embedding is not None,
-        }
+            return 0
 
     async def reject(self, uuid: str, *, namespace: str | None = None) -> dict[str, Any]:
         """Reject a candidate: delete the CANDIDATE node. Returns a status dict.

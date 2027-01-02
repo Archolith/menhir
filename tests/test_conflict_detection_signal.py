@@ -55,7 +55,7 @@ BELOW_FLOOR = _vectors(0.10)
 
 def _repo(*, co_mention: bool = False, names=("Roboto", "Inter"), scopes=("PERSISTENT", "PERSISTENT"),
           vectors=((1.0, 0.0), (1.0, 0.0)), spec=CorrelationRepository) -> MagicMock:
-    repo = MagicMock(spec=spec)
+    repo = MagicMock(spec=spec, readable_ids=lambda ids, since: set(ids))
     repo.check_co_mention_veto.return_value = co_mention
     repo.check_ineligible_node_veto.return_value = False
     repo.check_anchor_project_veto.return_value = False
@@ -313,7 +313,7 @@ def _scan(adapter, hits) -> int:
     host = _Host(adapter, hits)
     with patch("menhir.services.lifecycle_consolidation.telemetry_store") as store:
         store.is_pair_resolved.return_value = False
-        return _run(host._check_contradictions_batch([{"uuid": "src", "name": "source"}]))
+        return _run(host._check_contradictions_batch([{"uuid": "src", "name": "source"}], since={}))
 
 
 HITS = [("x", "X", MERGE_ROUTE), ("y", "Y", MERGE_ROUTE), ("z", "Z", RELATED_ROUTE)]

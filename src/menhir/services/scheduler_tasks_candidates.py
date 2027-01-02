@@ -51,7 +51,7 @@ async def advance_candidate_approvals(
             advanced += 1
         elif status == "approval_in_progress":
             in_progress += 1
-        elif status == "skipped":
+        elif status in ("skipped", "erase_in_progress", "erased"):
             skipped += 1
         else:
             failed += 1

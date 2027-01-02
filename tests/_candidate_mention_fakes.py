@@ -98,6 +98,9 @@ class MentionAdapter:
     threads: list[tuple[str, int]] = field(default_factory=list)
     kw: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
 
+    def namespace_erasure_epochs(self) -> list[tuple[str, int]]:
+        return []
+
     def _rec(self, name: str, **kwargs: Any) -> None:
         self.calls.append(name)
         self.threads.append((name, threading.get_ident()))

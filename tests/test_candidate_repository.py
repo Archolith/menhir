@@ -24,6 +24,7 @@ from menhir.infrastructure.falkor_backend.lifecycle_and_repairs import (
 )
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from tests._erasure_fence_fakes import admit_copies
+from tests._erasure_fence_fakes import FenceAnswering
 
 
 @dataclass
@@ -68,6 +69,9 @@ class _CountNeo4j:
             return [{"fence_key": "default"}]
         self.calls.append({"query": query, "params": params or {}})
         return [{self.count_key: self.count}]
+
+    def execute_write(self, work: Any, **_kwargs: Any) -> Any:
+        return work(FenceAnswering(self.execute))
 
 
 @pytest.mark.unit

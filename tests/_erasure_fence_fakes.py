@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
@@ -65,3 +65,20 @@ class OpenGate:
 def row_namespace(row: dict[str, Any]) -> str:
     """A fake assertion row's silo, normalized as the repository returns it."""
     return normalize_namespace(row.get("namespace"))
+
+
+class NoErase:
+    """The erase check of a graph on which no erase has run: every id stays readable."""
+
+    def namespace_erasure_epochs(self) -> list[tuple[str, int]]:
+        return []
+
+    def readable_ids(self, ids: Iterable[str], *, since: Mapping[str, int] | None) -> set[str]:
+        return set(ids)
+
+    @classmethod
+    def on(cls, graph: Any) -> Any:
+        """Put the same answers on a mock or a namespace."""
+        graph.namespace_erasure_epochs = cls().namespace_erasure_epochs
+        graph.readable_ids = cls().readable_ids
+        return graph

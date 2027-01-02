@@ -70,7 +70,8 @@ async def test_callers_without_error_list_are_unchanged(
     svc = _svc(stub_memory_graph_adapter, stub_graphiti_client, monkeypatch, {"a"})
 
     conflicts = await svc._check_contradictions_batch(
-        [{"uuid": "a", "name": "entity-a", "content": "content a"}]
+        [{"uuid": "a", "name": "entity-a", "content": "content a"}],
+        since={},
     )
 
     assert conflicts == 0

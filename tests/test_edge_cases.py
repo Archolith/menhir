@@ -340,7 +340,7 @@ class TestSelfConflictGuard:
         )
 
         candidates = [{"uuid": "self-node", "content": "some content", "name": "self"}]
-        conflicts = await svc._check_contradictions_batch(candidates)
+        conflicts = await svc._check_contradictions_batch(candidates, since={})
 
         assert conflicts == 0, "Node must not conflict with itself"
         assert len(stub_memory_graph_adapter.conflict_calls) == 0
@@ -803,7 +803,7 @@ class TestTransitiveConflicts:
             {"uuid": "node-A", "content": "A content", "name": "A"},
             {"uuid": "node-C", "content": "C content", "name": "C"},
         ]
-        conflicts = await svc._check_contradictions_batch(candidates)
+        conflicts = await svc._check_contradictions_batch(candidates, since={})
 
         # Each node creates its own conflict with B — no transitive link A↔C
         assert conflicts >= 1

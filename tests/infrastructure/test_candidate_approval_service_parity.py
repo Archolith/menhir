@@ -213,7 +213,7 @@ class _UnusedLifecycle:
 
     graphiti_client = None
 
-    async def _check_contradictions_batch(self, entries: list[dict[str, Any]]) -> int:
+    async def _check_contradictions_batch(self, entries: list[dict[str, Any]], **_kw: Any) -> int:
         raise AssertionError("the structured approve path must not run the contradiction check")
 
 

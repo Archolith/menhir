@@ -38,6 +38,12 @@ class _Repo:
         self.written.add(uuid)
         return True
 
+    def namespace_erasure_epochs(self):
+        return []
+
+    def readable_ids(self, ids, *, since):
+        return set(ids)
+
 
 def _backfill(monkeypatch, vector: list[float], **args) -> tuple[int, _Repo]:
     script = _load("backfill_episode_embeddings")

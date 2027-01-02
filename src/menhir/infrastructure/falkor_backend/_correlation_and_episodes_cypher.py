@@ -17,6 +17,7 @@ from menhir.domain.retention import same_tenant_cypher
 from menhir.domain.secret_scrub import SOURCE_EMBEDDING_INPUT_VERSION
 from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.erasure_fence import fence_key_cypher
+from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 from menhir.infrastructure.falkor_atomic import FalkorCommandPlan
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_future, falkor_now
 from menhir.infrastructure.publish_fence import LINK_COMPLETION_OUTCOMES
@@ -231,6 +232,7 @@ def list_episodes_missing_content_embedding_falkor(
         repo.execute(
             f"""
             {source_embedding_match_falkor(" AND ".join(where))}
+            {row_erasure_gate_cypher("n", "n")}
             RETURN n.uuid AS uuid, n.content AS content
             ORDER BY n.uuid
             LIMIT $limit

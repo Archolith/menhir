@@ -38,7 +38,10 @@
   "tests": [
     "tests/test_conflict_tools.py",
     "tests/test_conflict_namespace_scope.py",
-    "tests/test_cf120_stale_conflict_starvation.py"
+    "tests/test_cf120_stale_conflict_starvation.py",
+    "tests/test_erase_in_progress_interleaving.py",
+    "tests/test_erase_in_progress_reads_online.py",
+    "tests/test_erase_in_progress_sent_text.py"
   ],
   "invariants": [
     {
@@ -68,6 +71,10 @@
     {
       "id": "I7",
       "text": "Possible-issue #1293: src/menhir/services/lifecycle_conflicts.py imports names that occur only on their import line in this file: dataclass and field (:7), perf_counter (:9), uuid4 (:11), get_policy (:13), FreshnessState and NodeScope (:14), namespace_to_group_ids (:15), days_ago (:17), MemorySettings (:18), GraphitiClient (:19), LLMAdapter (:20), UnavailableGraphitiClient and UnavailableLLMAdapter (:23), CorrelationService (:24; its only other occurrence is the docstring at :61), MemoryGraphAdapter (:25), PendingActionStore (:27), record_lifecycle_action, record_memory_revision and record_mcp_event (:28), and the lifecycle_models names CONSOLIDATION_BATCH_SIZE, DECAY_BATCH_SIZE, DEMOTE_TTL_DAYS, ORPHAN_MAX_AGE_HOURS, PERSISTENT_EDGE_PROMOTE_THRESHOLD, SHARPNESS_COSINE_FLOOR, SHARPNESS_PROMOTE_THRESHOLD, ConsolidationResult, DecayResult, ProgressCallback, _DEFAULT_COMPRESS_DAYS, _DEFAULT_COMPRESS_EDGE_COUNT, _DEFAULT_GONE_DAYS, _DEFAULT_GONE_EDGE_COUNT and _DEFAULT_GONE_SHARPNESS (:34-48)."
+    },
+    {
+      "id": "I8",
+      "text": "No text an erase covers is sent to the embedder or the LLM: the scan and the review read the erase epochs before the rows and ask readable_ids again before each send. scan_for_conflicts counts nodes it could not check in 'skipped', not in 'scanned', and raises when the pair check fails. A review pair covered by an erase stays as it was with reason 'erase_in_progress', and names and snippets in its details are blanked."
     }
   ],
   "audits": [

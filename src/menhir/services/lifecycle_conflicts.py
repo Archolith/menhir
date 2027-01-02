@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from time import perf_counter
@@ -79,18 +80,24 @@ class LifecycleConflictMixin:
                 was already namespace-scoped per candidate (see the ``group_ids`` argument
                 below), so this bounds WHICH nodes are scanned, not which may be paired.
 
-        Returns dict with scanned, new_conflicts, next_cursor, done.
+        Returns dict with scanned, skipped, new_conflicts, next_cursor, done.
         """
         ns = str(namespace).strip() if namespace is not None else ""
         page_size = max(1, min(limit, 2000))
+        erasure_epochs = dict(await asyncio.to_thread(self.graph_adapter.namespace_erasure_epochs))
         candidates = await asyncio.to_thread(
             self.graph_adapter.backend.find_conflict_scan_candidates,
             limit=page_size, cursor=cursor, namespace=ns,
         )
-        new_conflicts = await self._check_contradictions_batch(candidates)
+        unchecked: list[str] = []
+        new_conflicts = await self._check_contradictions_batch(
+            candidates, unchecked, since=erasure_epochs, contain_failures=False,
+        )
         next_cursor = str(candidates[-1]["uuid"]) if candidates else None
         return {
-            "scanned": len(candidates),
+            "scanned": len(candidates) - len(set(unchecked)),
+            # Under an erase, or their search failed: this pass says nothing about them.
+            "skipped": len(set(unchecked)),
             "new_conflicts": new_conflicts,
             "next_cursor": next_cursor,
             # The clamped page size, not the caller's limit: comparing with a limit above the cap
@@ -114,6 +121,19 @@ class LifecycleConflictMixin:
         )
         return any(len(group.get("members") or []) >= 2 for group in groups)
 
+    async def _without_erased_text(
+        self, details: list[dict[str, Any]], *, since: Mapping[str, int]
+    ) -> list[dict[str, Any]]:
+        """Blank the names and snippets of entries whose ``_quotes`` an erase has covered."""
+        wanted = sorted({uuid for entry in details for uuid in entry["_quotes"]})
+        readable: set[str] = set()
+        if wanted:
+            readable = await asyncio.to_thread(self.graph_adapter.readable_ids, wanted, since=since)
+        for entry in details:
+            if not set(entry.pop("_quotes")) <= readable:
+                entry.update({k: None for k in ("node_a", "node_b", "snippet_a", "snippet_b") if k in entry})
+        return details
+
     async def confirm_pending_conflicts(
         self, *, limit: int = 20, verbose: bool = False, status: str = "pending_llm_review",
         namespace: str | None = None,
@@ -128,7 +148,8 @@ class LifecycleConflictMixin:
           stay put);
         - when every pair is rejected the member leaves the group as ``false_positive`` and
           each rejected pair is suppressed. A group left with one member is dissolved;
-        - an LLM failure leaves the member in ``status`` for the next run.
+        - an LLM failure leaves the member in ``status`` for the next run, and so does an erase
+          that covers either member: their text is then not sent.
 
         Pair verdicts are cached within a run, so a two-member group costs one LLM call and
         ``limit`` also caps the number of LLM calls. Members are written with
@@ -142,6 +163,7 @@ class LifecycleConflictMixin:
         if self.llm is None:
             return {"confirmed": 0, "cleared": 0, "skipped_no_llm": 1, "errors": 0}
 
+        erasure_epochs = dict(await asyncio.to_thread(self.graph_adapter.namespace_erasure_epochs))
         # The namespace filter is applied at group SELECTION and again on every per-member
         # write, so this loop never reads or mutates another silo's members.
         groups = await asyncio.to_thread(
@@ -157,6 +179,7 @@ class LifecycleConflictMixin:
         confirmed = cleared = errors = 0
         details: list[dict] = []
         verdicts: dict[frozenset[str], bool | None] = {}
+        covered: set[frozenset[str]] = set()  # pairs an erase covered after the listing
         calls_left = max(1, int(limit))
         stop = False
 
@@ -166,6 +189,12 @@ class LifecycleConflictMixin:
             key = frozenset((str(a.get("uuid") or ""), str(b.get("uuid") or "")))
             if key in verdicts:
                 return verdicts[key], False
+            if not key <= await asyncio.to_thread(
+                self.graph_adapter.readable_ids, sorted(key), since=erasure_epochs
+            ):
+                covered.add(key)
+                verdicts[key] = None
+                return None, False
             calls_left -= 1
             try:
                 result = await self.llm.confirm_contradiction(
@@ -229,6 +258,7 @@ class LifecycleConflictMixin:
                             "group_id": group_id,
                             "result": "cleared",
                             "reason": "single_member",
+                            "_quotes": [str(m["uuid"]) for m in members],
                             "node_a": members[0].get("name") if members else None,
                             "node_b": None,
                         })
@@ -250,7 +280,7 @@ class LifecycleConflictMixin:
                     break
                 rejected: list[dict] = []
                 partner: dict | None = None
-                unanswered = False
+                unanswered = erasing = False
                 for other in members:
                     other_uuid = str(other["uuid"])
                     if other_uuid == uuid or other_uuid in removed:
@@ -258,6 +288,7 @@ class LifecycleConflictMixin:
                     verdict, called = await _verdict(member, other, group_id)
                     if verdict is None:
                         unanswered = True
+                        erasing |= frozenset((uuid, other_uuid)) in covered
                         # CF-262 F5: under a standing chat quota every remaining pair fails the
                         # same way; stop and leave them pending. A later successful chat call
                         # clears the record.
@@ -294,6 +325,7 @@ class LifecycleConflictMixin:
                         details.append({
                             "group_id": group_id,
                             "result": "confirmed",
+                            "_quotes": [uuid, str(partner["uuid"])],
                             "node_a": member.get("name"),
                             "node_b": partner.get("name"),
                             "snippet_a": (member.get("content") or "")[:120],
@@ -307,7 +339,8 @@ class LifecycleConflictMixin:
                         details.append({
                             "group_id": group_id,
                             "result": "error",
-                            "reason": "llm_no_response",
+                            "_quotes": [uuid],
+                            "reason": "erase_in_progress" if erasing else "llm_no_response",
                             "node_a": member.get("name"),
                             "node_b": None,
                         })
@@ -341,6 +374,7 @@ class LifecycleConflictMixin:
                         details.append({
                             "group_id": group_id,
                             "result": "cleared",
+                            "_quotes": [uuid],
                             "node_a": member.get("name"),
                             "node_b": None,
                         })
@@ -355,7 +389,7 @@ class LifecycleConflictMixin:
 
         result: dict = {"confirmed": confirmed, "cleared": cleared, "skipped_no_llm": 0, "errors": errors}
         if verbose:
-            result["details"] = details
+            result["details"] = await self._without_erased_text(details, since=erasure_epochs)
         return result
 
     def auto_resolve_stale_conflicts(

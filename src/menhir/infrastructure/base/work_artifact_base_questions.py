@@ -22,6 +22,10 @@ from menhir.domain.work_artifact import (
     question_statuses_allowing,
 )
 from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
+from menhir.infrastructure.erasure_fence_cypher import (
+    row_erasure_gate_cypher,
+    row_marker_gate_cypher,
+)
 
 
 class QuestionMixin(ABC):
@@ -163,6 +167,8 @@ class QuestionMixin(ABC):
             WHERE ($artifact_uuid IS NULL OR a.artifact_uuid = $artifact_uuid)
               AND ($status IS NULL OR q.status = $status)
               AND ($namespaces IS NULL OR a.namespace IN $namespaces)
+            """ + row_erasure_gate_cypher("a", "a, q", id_prop="artifact_uuid")
+            + row_marker_gate_cypher("q", "a, q", id_prop="question_uuid") + """
             OPTIONAL MATCH (answering:WorkArtifact)-[:ANSWERS_QUESTION]->(q)
             RETURN q.question_uuid AS question_uuid,
                    q.ordinal       AS ordinal,

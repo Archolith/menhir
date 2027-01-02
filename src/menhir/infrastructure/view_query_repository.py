@@ -23,6 +23,7 @@ from menhir.infrastructure.publish_fence import (
 )
 from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
+from menhir.infrastructure.scalar_read_guards import scalar_view_erasure_gate
 
 try:  # neo4j is a hard runtime dep; guard the import so unit imports without the driver still load.
     from neo4j.exceptions import ConstraintError as _Neo4jConstraintError
@@ -162,7 +163,7 @@ class ViewQueryRepositoryMixin:
         # cannot take a slot on the page.
         rows = self.neo4j.execute(
             f"MATCH (n:Entity {{view_kind:'counter'}}) WHERE coalesce(n.view_current, true) {ns_filter}"
-            f"{row_erasure_gate_cypher('n', 'n')}"
+            f"{scalar_view_erasure_gate('n', 'n')}"
             "RETURN n.view_subject AS subject, n.qs_counter AS counter, n.view_value AS value, "
             "toString(n.valid_at) AS valid_at ORDER BY n.view_value DESC LIMIT $limit",
             {"ns": (namespace or ""), "limit": int(limit)},
@@ -175,7 +176,7 @@ class ViewQueryRepositoryMixin:
         # The erase gate precedes the read so a covered row of the history is never returned.
         rows = self.neo4j.execute(
             "MATCH (n:Entity {view_key:$k}) "
-            f"{row_erasure_gate_cypher('n', 'n')}"
+            f"{scalar_view_erasure_gate('n', 'n')}"
             "RETURN n.view_value AS value, coalesce(n.view_current, true) AS current, "
             "toString(n.valid_at) AS valid_at, toString(n.expired_at) AS expired_at "
             "ORDER BY n.valid_at DESC",
@@ -323,7 +324,7 @@ class ViewQueryRepositoryMixin:
             filters.append("n.source = $source")
         where = ("WHERE " + " AND ".join(filters)) if filters else ""
         rows = self.neo4j.execute(
-            f"MATCH (n:Metric {{view_kind:'counter'}}) {where} "
+            f"MATCH (n:Metric {{view_kind:'counter'}}) {where} {row_erasure_gate_cypher('n', 'n')}"
             "RETURN n.uuid AS uuid, n.view_subject AS subject, n.qs_counter AS counter, "
             "n.view_value AS value, n.source AS source, toString(n.valid_at) AS valid_at, "
             "n.metric_last_receipt_op_id AS receipt_op_id "
@@ -366,7 +367,7 @@ class ViewQueryRepositoryMixin:
         )
         rows = self.neo4j.execute(
             f"{head}"
-            f"{kind_filter} {ns_filter} "
+            f"{kind_filter} {ns_filter} {scalar_view_erasure_gate('n', 'n')}"
             "RETURN n.uuid AS uuid, n.view_kind AS kind, n.view_subject AS subject, "
             "n.view_value AS value, coalesce(n['view_name'], n.name) AS name, "
             "n.group_id AS namespace, "

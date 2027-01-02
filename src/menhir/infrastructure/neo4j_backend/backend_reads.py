@@ -55,6 +55,7 @@ class BackendReadsMixin:
             SOURCE_EMBEDDING_FAILURE_COOLDOWN,
             source_embedding_population_cypher,
         )
+        from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 
         where = [
             *source_embedding_population_cypher(),
@@ -81,6 +82,7 @@ class BackendReadsMixin:
             f"""
             MATCH (n)
             WHERE {" AND ".join(where)}
+            {row_erasure_gate_cypher("n", "n")}
             RETURN n.uuid AS uuid, n.content AS content
             ORDER BY n.uuid
             LIMIT $limit
