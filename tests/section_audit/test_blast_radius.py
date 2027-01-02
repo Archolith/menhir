@@ -4,7 +4,7 @@ from menhir.domain.impact import reverse_impact
 from scripts.section_audit.__main__ import main
 from scripts.section_audit.blast_radius import audit_adapter
 
-from ._factory import OWNED, build_repo, head_sha
+from ._factory import OWNED, build_repo, commit_all, head_sha
 
 
 def test_pinned_cli_reads_tree_and_refuses_unknown_path(tmp_path, capsys) -> None:
@@ -34,6 +34,27 @@ def test_export_round_trip(tmp_path, capsys) -> None:
     report = provider.inspect(request)
     assert report.status.startswith("partial")
     assert any("S1.3.5" in row and "owns" in row for row in report.details)
+
+
+def test_optional_history_is_pinned_and_round_trips(tmp_path, capsys) -> None:
+    from menhir.mcp.tools.recall.impact_providers import AuditProvider, ImpactRequest
+
+    root = build_repo(tmp_path)
+    revision = head_sha(root)
+    with (root / OWNED).open("a") as stream:
+        stream.write("# later change\n")
+    commit_all(root, "later change")
+    args = ["--root", str(root), "--ref", revision, "export-impact"]
+    assert main(args) == 0
+    assert "test_history" not in json.loads(capsys.readouterr().out)
+    assert main([*args, "--test-history"]) == 0
+    output = capsys.readouterr().out
+    # The synthetic baseline follows the commit that created the source.
+    assert json.loads(output)["test_history"][OWNED] == [1]
+    (tmp_path / "links.json").write_text(output, encoding="utf8")
+    provider = AuditProvider(tmp_path, {"snapshot": "links.json", "suggest_tests": True})
+    report = provider.inspect(ImpactRequest("sample", (OWNED,), revision, True))
+    assert any("Review suggestion: tests/test_owned.py" in line for line in report.details)
 
 
 def test_distinct_roles_evidence_only_and_replaced_review() -> None:

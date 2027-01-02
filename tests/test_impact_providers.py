@@ -15,14 +15,14 @@ SHA = "a" * 40
 ENTRY = {"type": "menhir_audit", "enabled": True, "snapshot": "links.json"}
 
 
-def query(**overrides) -> str:
+def query(*, affected=(), **overrides) -> str:
     meta = {"name": "sample", "files_indexed": 2, "indexed_commit": SHA, "indexed_dirty": False, **overrides}
     backend = MagicMock()
     radius = {
         "changed": ["a.py"],
         "directly_affected": [],
         "transitively_affected": [],
-        "affected_tests": [],
+        "affected_tests": [{"test": path, "via": "imports", "covers": "a.py"} for path in affected],
         "cross_project_refs": [],
     }
     backend.query_structure = AsyncMock(side_effect=[[meta], radius, [meta]])
@@ -54,6 +54,58 @@ def test_explicit_opt_in_only(tmp_path, monkeypatch) -> None:
         directory.mkdir()
         configure(directory, monkeypatch, entries, project)
         assert query() == baseline
+
+
+def test_ranked_suggestions_are_opt_in_and_exclude_reported_tests(tmp_path, monkeypatch) -> None:
+    paths = [f"tests/test_{i}.py" for i in range(7)]
+    files = {p: {"S1.2.3": ["tests"]} for p in paths}
+    files["a.py"] = {"S1.2.3": ["owns"], "S1.2.4": ["watches"]}
+    files[paths[5]] = {"S1.2.4": ["tests"]}
+    history = dict(zip(paths, [[0], [1], [2], [3], [0, 1], [0, 1, 2], [80]], strict=True))
+    history["a.py"] = list(range(81))
+    data = {"schema": 1, "revision": SHA, "files": files, "test_history": history}
+    for index, flag in enumerate((None, "true", True)):
+        folder = tmp_path / str(index)
+        folder.mkdir()
+        configure(folder, monkeypatch, [dict(ENTRY, suggest_tests=flag)])
+        (folder / "links.json").write_text(json.dumps(data))
+        result = query(affected=[paths[0]])
+        assert paths[0] in result
+        suggestions = [line for line in result.splitlines() if "Review suggestion:" in line]
+        if flag is True:
+            assert [line.split()[2] for line in suggestions] == [paths[4], paths[1], paths[2]]
+            assert "shared commits: 2" in suggestions[0]
+            assert "Review suggestion:" not in query(indexed_dirty=True)
+        else:
+            assert not suggestions
+
+
+def test_missing_or_invalid_history_preserves_declared_links(tmp_path, monkeypatch) -> None:
+    configure(tmp_path, monkeypatch, [dict(ENTRY, suggest_tests=True)])
+    files = {"a.py": {"S1.2.3": ["owns"]}}
+    for payload in ({}, {"test_history": {"a.py": [-1]}}):
+        data = {"schema": 1, "revision": SHA, "files": files, **payload}
+        (tmp_path / "links.json").write_text(json.dumps(data))
+        answer = query()
+        assert "S1.2.3 (owns)" in answer and "Review suggestions unavailable" in answer
+
+
+def test_ranking_requires_shared_history_and_complete_audit_coverage(tmp_path) -> None:
+    files = {name: {"S1.2.3": ["owns"]} for name in ("a.py", "b.py")}
+    history = {"a.py": [0, 2], "b.py": [0, 4]}
+    for name, positions in {"z": [0], "b": [0], "c": [2], "a": [1]}.items():
+        path = f"tests/test_{name}.py"
+        files[path] = {"S1.2.3": ["tests"]}
+        history[path] = positions
+    data = {"schema": 1, "revision": SHA, "files": files, "test_history": history}
+    (tmp_path / "links.json").write_text(json.dumps(data))
+    provider = providers.AuditProvider(tmp_path, dict(ENTRY, suggest_tests=True))
+    request = providers.ImpactRequest("sample", ("a.py", "b.py"), SHA, True)
+    rows = provider.inspect(request).details[2:]
+    assert [line.split()[2] for line in rows] == ["tests/test_b.py", "tests/test_z.py", "tests/test_c.py"]
+    assert all("shared commits: 1" in row for row in rows)
+    partial = providers.ImpactRequest("sample", ("a.py", "absent.py"), SHA, True)
+    assert len(provider.inspect(partial).details) == 1
 
 
 def test_empty_absent_and_stale_are_distinct(tmp_path, monkeypatch) -> None:
