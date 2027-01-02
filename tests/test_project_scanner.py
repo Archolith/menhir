@@ -1025,6 +1025,44 @@ class TestRootOnlyArtifactDirs:
         assert "src/myproject/results/model.py" in indexed
 
 
+@pytest.mark.parametrize("size", [200, 207, 256])
+def test_python_threshold_keeps_all_definitions_and_callers(tmp_path: Path, size: int) -> None:
+    functions = "".join(f"def f{i}(): pass\n" for i in range(size))
+    (tmp_path / "api.py").write_text(functions + "constant = 1\n")
+    (tmp_path / "client.py").write_text(f"from api import f{size-1}\ndef use(): f{size-1}()\n")
+    scan = ProjectScanner().scan(tmp_path)
+    assert not scan.truncated_symbol_files
+    assert len(scan.symbols) == size + 1
+    assert any(e.callee_path == f"api.py::f{size-1}" for e in scan.call_edges)
+
+
+def test_python_class_crossing_threshold_marks_only_omissions(tmp_path: Path, caplog) -> None:
+    path = tmp_path / "protocol.py"
+    body = "class Protocol:\n" + "".join(f"    def m{i}(self): pass\n" for i in range(260))
+    path.write_text(body + "default = 0\n")
+    scanner = ProjectScanner()
+    complete = scanner.scan(tmp_path)
+    assert len(complete.symbols) == 261
+    assert not complete.truncated_symbol_files
+    path.write_text(body + textwrap.dedent("""\
+        def tail(): pass
+        async def other(): pass
+        class More:
+            value = 1
+            def method(self): pass
+            async def async_method(self): pass
+            class Nested: pass
+    """))
+    limited = scanner.scan(tmp_path)
+    assert len(limited.symbols) == 261
+    assert limited.truncated_symbol_files == ["protocol.py"]
+    assert "indexed 261 of 266 definitions, omitted 5" in caplog.text
+    path.write_text(body)
+    refreshed = scanner.scan(tmp_path)
+    assert not refreshed.truncated_symbol_files
+    assert len(refreshed.symbols) == 261
+
+
 def test_the_symbol_cap_keeps_every_test_link(tmp_path: Path, monkeypatch) -> None:
     """#1487: tests lose their functions first, never their node, imports or test links."""
     for name in ("alpha", "beta", "gamma"):

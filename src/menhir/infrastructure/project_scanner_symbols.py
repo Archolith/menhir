@@ -219,7 +219,8 @@ def _extract_within_budget(
     return [symbol for f in files for symbol in found.get(f.rel_path, [])], left_out
 
 
-_SYMBOL_PER_FILE_CAP = 200
+# Stop between top-level declarations so a class keeps all its methods.
+_SYMBOL_PER_FILE_CAP = 256
 
 
 def _sym_path(sym: SymbolEntry) -> str:
@@ -263,10 +264,27 @@ def _extract_module_docstring(abs_path: str) -> str:
     return ""
 
 
+def _report_omissions(nodes: list[ast.stmt], rel_path: str, indexed: int) -> bool:
+    """Count eligible definitions without building signatures for omitted rows."""
+    functions = (ast.FunctionDef, ast.AsyncFunctionDef)
+    count = 0
+    for node in nodes:
+        if isinstance(node, functions):
+            count += 1
+        elif isinstance(node, ast.ClassDef):
+            count += 1 + sum(isinstance(item, functions) for item in node.body)
+    if count:
+        logger.warning(
+            "Python symbol limit for %s: indexed %d of %d definitions, omitted %d",
+            rel_path, indexed, indexed + count, count,
+        )
+    return bool(count)
+
+
 def _extract_symbols(abs_path: str, rel_path: str) -> tuple[list[SymbolEntry], bool]:
     """Extract function/class/method symbols from a Python file via stdlib ast.
 
-    Returns (symbols, truncated) where truncated is True if the per-file cap was hit.
+    Returns (symbols, truncated) where truncated means the cap omitted definitions.
     Skips files >2 MB or >10k lines (generated code, data files) and files with syntax errors.
     Raises OSError for a file that cannot be read.
     """
@@ -287,7 +305,7 @@ def _extract_symbols(abs_path: str, rel_path: str) -> tuple[list[SymbolEntry], b
 
     symbols: list[SymbolEntry] = []
 
-    for node in tree.body:
+    for index, node in enumerate(tree.body):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             symbols.append(_make_symbol(node, rel_path, parent=""))
         elif isinstance(node, ast.ClassDef):
@@ -305,10 +323,8 @@ def _extract_symbols(abs_path: str, rel_path: str) -> tuple[list[SymbolEntry], b
                 if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     symbols.append(_make_symbol(item, rel_path, parent=node.name))
         if len(symbols) >= _SYMBOL_PER_FILE_CAP:
-            break
-
-    truncated = len(symbols) >= _SYMBOL_PER_FILE_CAP
-    return symbols, truncated
+            return symbols, _report_omissions(tree.body[index + 1:], rel_path, len(symbols))
+    return symbols, False
 
 
 def _make_symbol(

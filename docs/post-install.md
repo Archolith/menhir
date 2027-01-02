@@ -635,8 +635,11 @@ A query for functions that are not indexed yet says so, instead of answering tha
 later. `query_structure` also names the folders that still miss functions, because it cannot list a call
 from there. The fill goes on after a restart, makes way for
 other scans of the project, and pauses while the computer is short of memory; `query_structure` says so.
-It reads and stores the whole repository in the end, so it needs time, memory and disk space. A file holds
-at most 200 functions.
+It reads and stores the whole repository in the end, so it needs time, memory and disk space.
+Python extraction stops after the top-level declaration that reaches 256 symbols.
+A class keeps all its direct methods, so the total may exceed 256. When the limit
+leaves definitions out, the scanner logs the indexed, total and omitted counts.
+The Tree-sitter limit remains 200 functions per file.
 
 To keep only the functions of the folders you name, set `MENHIR_STRUCTURE_FILL_ENABLED=false` for the server
 and run `ingest_project` with them. Each such call replaces the earlier choice. `["."]` keeps every folder at
