@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import re
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import AsyncMock, MagicMock
 
@@ -15,7 +16,7 @@ SHA = "a" * 40
 ENTRY = {"type": "menhir_audit", "enabled": True, "snapshot": "links.json"}
 
 
-def query(*, affected=(), **overrides) -> str:
+def query(*, affected=(), path="./a.py", cursor="", **overrides) -> str:
     meta = {"name": "sample", "files_indexed": 2, "indexed_commit": SHA, "indexed_dirty": False, **overrides}
     backend = MagicMock()
     radius = {
@@ -26,7 +27,7 @@ def query(*, affected=(), **overrides) -> str:
         "cross_project_refs": [],
     }
     backend.query_structure = AsyncMock(side_effect=[[meta], radius, [meta]])
-    result = asyncio.run(_make_tool(backend).endpoint(query_type="blast_radius", project="sample", path="./a.py"))
+    result = asyncio.run(_make_tool(backend).endpoint(query_type="blast_radius", project="sample", path=path, audit_cursor=cursor))
     assert backend.query_structure.await_count == 3
     assert "Blast radius for sample" in result
     return result
@@ -202,3 +203,38 @@ def test_cached_snapshot_cannot_bypass_symlink_rejection(tmp_path, monkeypatch) 
         original = type(path).is_symlink
         monkeypatch.setattr(type(path), "is_symlink", lambda p: p == path or original(p))
     assert "menhir_audit: unavailable" in query()
+
+
+@pytest.mark.parametrize("count", [0, 25, 26, 37])
+def test_link_pages(tmp_path, monkeypatch, count) -> None:
+    configure(tmp_path, monkeypatch, [ENTRY])
+    units = {f"S1.1.{i}": ["owns"] for i in reversed(range(count))}
+    snapshot(tmp_path, {"a.py": units})
+    page = query()
+    assert f"displayed {min(count, 25)}/{count} links, paths present 1/1" in page
+    assert ("audit_cursor=" in page) == (count > 25)
+    if count > 25:
+        token = page.split("audit_cursor=")[1].split()[0]
+        last = query(cursor=token)
+        assert "audit_cursor=" not in last
+        assert f"displayed {count - 25}/{count}" in last
+        page += last
+    assert re.findall(r"S1\.1\.\d+", page) == sorted(units)
+
+
+def test_cursor_scope_and_missing_paths(tmp_path, monkeypatch) -> None:
+    configure(tmp_path, monkeypatch, [ENTRY])
+    units = {f"S1.1.{i}": ["owns"] for i in range(25)}
+    snapshot(tmp_path, {"a.py": units, "b.py": {"S2.1.1": ["owns"]}})
+    paths = "a.py,b.py,missing.py,a.py"
+    page = query(path=paths)
+    assert "paths present 2/3" in page
+    token = page.split("audit_cursor=")[1].split()[0]
+    assert "S2.1.1" in query(path=paths, cursor=token)
+    assert "invalid or stale" in query(path="b.py,a.py,missing.py", cursor=token)
+    assert "invalid or stale" in query(path=paths, cursor="9" * 5000)
+    provider = providers.AuditProvider(tmp_path, ENTRY)
+    request = providers.ImpactRequest("other", ("a.py", "b.py", "missing.py"), SHA, True, audit_cursor=token)
+    assert "invalid or stale" in provider.inspect(request).status
+    snapshot(tmp_path, {"a.py": units, "b.py": {"S2.1.2": ["tests"]}})
+    assert "invalid or stale" in query(path=paths, cursor=token)
