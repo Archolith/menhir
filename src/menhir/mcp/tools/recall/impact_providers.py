@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from functools import lru_cache
+from itertools import islice
 from pathlib import Path
 from threading import Lock
 from typing import Protocol
@@ -27,12 +29,14 @@ class ImpactRequest:
     revision: str
     clean_index: bool
     mentioned_tests: frozenset[str] = frozenset()
+    audit_cursor: str = ""
 
 
 @dataclass(frozen=True)
 class ImpactReport:
     status: str
     details: tuple[str, ...] = ()
+    coverage: str = ""
 
 
 class ImpactProvider(Protocol):
@@ -67,14 +71,15 @@ _cached_decode = lru_cache(maxsize=2)(_decode)
 _decode_lock = Lock()
 
 
-def _snapshot(path: Path) -> dict:
+def _snapshot(path: Path) -> tuple[dict, str]:
     raw = _read_bytes(path, 16 * 1024 * 1024)
+    digest = hashlib.sha256(raw).hexdigest()
     if len(raw) > 1024 * 1024:
-        return _decode(raw)
+        return _decode(raw), digest
     # lru_cache alone permits duplicate concurrent misses. Keep disk I/O and
     # oversized decodes outside this critical section.
     with _decode_lock:
-        return _cached_decode(raw)
+        return _cached_decode(raw), digest
 
 
 def _link(unit: str, roles: list[str]) -> str:
@@ -141,35 +146,63 @@ class AuditProvider:
     def inspect(self, request: ImpactRequest) -> ImpactReport:
         if not request.clean_index or not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", request.revision):
             return ImpactReport("unverified index")
-        data = _snapshot(self.snapshot)
+        data, digest = _snapshot(self.snapshot)
         if data["schema"] != 1 or not isinstance(data["files"], dict):
             raise ValueError("Unknown audit format")
         if data["revision"] != request.revision:
             return ImpactReport("stale snapshot")
-        report = self._matches(request, data["files"])
+        report = self._matches(request, data["files"], digest)
         if not self.suggest_tests or report.status != "complete":
             return report
         try:
             extra = _suggestions(request, data["files"], data["test_history"])
         except (AttributeError, KeyError, TypeError, ValueError):
             extra = ("Review suggestions unavailable. Check the test history export.",)
-        return ImpactReport(report.status, report.details + extra)
+        return ImpactReport(report.status, report.details + extra, report.coverage)
 
     @staticmethod
-    def _matches(request: ImpactRequest, files: dict) -> ImpactReport:
-        rows: list[str] = []
-        missing = 0
-        for path in request.paths:
-            if path not in files:
-                missing += 1
-                continue
-            for unit, roles in files[path].items():
-                if len(rows) == _MAX_LINKS:
-                    return ImpactReport("partial (link limit)", tuple(rows))
-                rows.append(f"{ascii(path)[:200]}: {_link(unit, roles)}")
+    def _matches(request: ImpactRequest, files: dict, digest: str) -> ImpactReport:
+        present = [path for path in request.paths if path in files]
+        missing = len(request.paths) - len(present)
+        total = sum(len(files[path]) for path in present)
+        start = _offset(request, digest, total)
+        if start is None:
+            return ImpactReport("invalid or stale audit_cursor (restart without cursor)")
+        stop = min(start + _MAX_LINKS, total)
+        rows = tuple(islice(_links(present, files), start, stop))
+        coverage = f"displayed {len(rows)}/{total} links, paths present {len(present)}/{len(request.paths)}"
+        if stop < total:
+            coverage += f"\n  audit_cursor={_cursor(request, digest, stop)}"
         if missing:
-            return ImpactReport(f"partial ({missing} paths absent)", tuple(rows))
-        return ImpactReport("complete" if rows else "complete (no declared links)", tuple(rows))
+            status = f"partial ({missing} paths absent)"
+        elif total > _MAX_LINKS:
+            status = "partial (link limit)"
+        else:
+            status = "complete" if rows else "complete (no declared links)"
+        return ImpactReport(status, rows, coverage)
+
+
+def _links(paths: list[str], files: dict) -> Iterator[str]:
+    for path in paths:
+        for unit, roles in sorted(files[path].items()):
+            yield f"{ascii(path)[:200]}: {_link(unit, roles)}"
+
+
+def _cursor(request: ImpactRequest, digest: str, offset: int) -> str:
+    scope = [request.project, request.paths, request.revision, digest, offset]
+    return f"{offset}." + hashlib.sha256(json.dumps(scope).encode()).hexdigest()
+
+
+def _offset(request: ImpactRequest, digest: str, total: int) -> int | None:
+    token = request.audit_cursor
+    if not token:
+        return 0
+    if not re.fullmatch(r"[1-9][0-9]{0,7}\.[0-9a-f]{64}", token):
+        return None
+    offset = int(token.partition(".")[0])
+    if offset >= total or offset % _MAX_LINKS or token != _cursor(request, digest, offset):
+        return None
+    return offset
 
 
 # Registration is host code. Configuration cannot supply an import path.
@@ -196,6 +229,8 @@ def _render(directory: Path, options: dict, request: ImpactRequest) -> str:
     result = provider.inspect(request)
     revision = request.revision[:12] if re.fullmatch(r"[0-9a-f]{12}", request.revision[:12]) else "unknown"
     heading = f"\n{name} [{provider.capabilities}] at index {revision}: {result.status}"
+    if result.coverage:
+        heading += f" - {result.coverage}"
     return heading + "".join(f"\n  {line}" for line in result.details)
 
 
@@ -209,7 +244,9 @@ async def _section(directory: Path, options: dict, request: ImpactRequest) -> st
         return f"\n{label}: unavailable (no conclusion)"
 
 
-async def optional_impact(project: str, paths: list[str], meta: dict, *, answer: str = "") -> str:
+async def optional_impact(
+    project: str, paths: list[str], meta: dict, *, answer: str = "", audit_cursor: str = "",
+) -> str:
     """Append independent evidence only for explicitly enabled projects."""
     try:
         directory = state_dir()
@@ -231,7 +268,7 @@ async def optional_impact(project: str, paths: list[str], meta: dict, *, answer:
     )
     mentioned = frozenset(re.findall(r"\btests/[\w./-]+\.py", answer))
     request = ImpactRequest(
-        project, tuple(dict.fromkeys(paths)), str(meta.get("indexed_commit") or ""), clean, mentioned,
+        project, tuple(dict.fromkeys(paths)), str(meta.get("indexed_commit") or ""), clean, mentioned, audit_cursor,
     )
     sections = await asyncio.gather(*(_section(directory, item, request) for item in enabled[:_MAX_PROVIDERS]))
     suffix = "\nPartial impact (provider limit)" if len(enabled) > _MAX_PROVIDERS else ""

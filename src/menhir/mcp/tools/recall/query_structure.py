@@ -136,6 +136,7 @@ async def query_structure(
     project: str = "",
     path: str = "",
     namespace: str = "",
+    audit_cursor: str = "",
 ) -> str:
     """Query the structural code graph for project layout, files, imports, tests, and endpoints.
 
@@ -166,11 +167,13 @@ async def query_structure(
             20000 edges, 10 examples). Missing proof evidence is inconclusive.
             "symbols" (exact file, dir prefix with trailing /, or empty), "context" (exact file).
 
+        audit_cursor: Continue optional audit links for the same file blast_radius request.
+
     Returns:
         Structured text result with the requested information.
     """
     return await QueryStructureTool().execute(
-        query_type=query_type, project=project, path=path, namespace=namespace
+        query_type=query_type, project=project, path=path, namespace=namespace, audit_cursor=audit_cursor
     )
 
 
@@ -195,6 +198,7 @@ class QueryStructureTool(BaseTextTool):
         project: str = "",
         path: str = "",
         namespace: str = "",
+        audit_cursor: str = "",
     ) -> str:
         """query_type: projects, overview, files, imports, tests, endpoints,
         dependencies, cross_refs, blast_radius, affected_tests, symbols, context,
@@ -208,10 +212,13 @@ class QueryStructureTool(BaseTextTool):
         edges, 10 examples). Use an exact file,
         directory prefix ending in /, or empty for symbols.
 
+        Repeat file blast_radius with audit_cursor from the previous page for more audit links.
         Results reflect the index, not necessarily the current checkout. Verify
         stale anchors and missing/partial indexes against current files. An empty
         result does not establish no dependencies, tests or impact.
         """
+        if audit_cursor and (query_type != "blast_radius" or ".lean::" in path):
+            raise McpToolRefusal("audit_cursor requires file blast_radius.")
         backend = self.get_backend()
 
         if query_type == "projects":
@@ -321,7 +328,9 @@ class QueryStructureTool(BaseTextTool):
                 raise McpToolRefusal(_format_unknown_project(project, projects), code="not_found")
             miss = None
             try:
-                answer = await self._project_answer(query_type, project, path, backend, namespace, projects, meta)
+                answer = await self._project_answer(
+                    query_type, project, path, backend, namespace, projects, meta, audit_cursor,
+                )
             except McpToolRefusal as exc:
                 if exc.code != "not_indexed":
                     raise
@@ -339,6 +348,7 @@ class QueryStructureTool(BaseTextTool):
 
     async def _project_answer(
         self, query_type: str, project: str, path: str, backend, namespace: str, projects: list, _meta: dict,
+        audit_cursor: str = "",
     ) -> str:
 
         # #679: answer for the stored spelling and say so, rather than letting `src\a.py` or
@@ -386,7 +396,7 @@ class QueryStructureTool(BaseTextTool):
         if query_type in {"overview", "blast_radius", "affected_tests"}:
             warning = ""
         if query_type == "blast_radius" and ".lean::" not in path:
-            text += await optional_impact(project, paths, _meta, answer=text)
+            text += await optional_impact(project, paths, _meta, answer=text, audit_cursor=audit_cursor)
         return stale_banner + notes + text + warning
 
     async def _dispatch(

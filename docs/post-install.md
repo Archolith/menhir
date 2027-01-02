@@ -561,7 +561,14 @@ Dirty, incomplete or unknown indexes, revision mismatches and missing paths
 cannot establish absence. Provider failures leave the graph answer intact.
 Limits are 64 KiB of configuration, eight enabled providers per project, a
 two-second response budget per provider, 16 MiB per audit export and 25 displayed
-links. A timeout stops waiting for the worker. It cannot interrupt a blocked
+links per page. Each page shows displayed and total links plus the number of
+requested paths present in the export. Repeat the same file blast radius query
+with the returned `audit_cursor` until no cursor is returned. The graph answer
+repeats. Links follow request path order and then unit ID. Restart without the
+cursor after a project, path order, revision or snapshot change. Paginated
+results remain partial and omit ranked suggestions on every page.
+
+A timeout stops waiting for the worker. It cannot interrupt a blocked
 filesystem read, so keep snapshots on local storage.
 
 #### Optional ranked test suggestions
