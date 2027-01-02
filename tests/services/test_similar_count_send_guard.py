@@ -16,6 +16,7 @@ import httpx
 import openai
 import pytest
 
+from menhir.infrastructure import graphiti_client_search
 from menhir.infrastructure.graphiti_client_search import SearchMixin
 from menhir.infrastructure.openai_rate_limit import acall_with_rate_limit_backoff
 from menhir.infrastructure.send_guard import (
@@ -155,3 +156,35 @@ async def test_the_cosine_search_lane_does_not_swallow_a_send_refusal() -> None:
                 "secret query", methods=["cosine_similarity"], num_results=5,
                 group_ids=["group-1"],
             )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("call", "extra"),
+    [
+        ("search_scored", {}),
+        ("count_similar_by_cosine", {"exclude_uuid": "n-1", "min_cosine": 0.8}),
+    ],
+)
+async def test_a_refused_search_is_neither_retried_nor_reported_as_a_failed_one(
+    monkeypatch: pytest.MonkeyPatch, call: str, extra: dict[str, Any],
+) -> None:
+    searches: list[str] = []
+
+    async def refused(_client: Any, query: str, *_args: Any, **_kwargs: Any) -> Any:
+        searches.append(query)
+        raise SendRefused("erase_in_progress")
+
+    class _Wrapper(SearchMixin):
+        def __init__(self) -> None:
+            self.client = SimpleNamespace(driver=object())
+
+        def _note_embedder_bypass(self) -> None:
+            return None
+
+    monkeypatch.setattr(graphiti_client_search, "_search_nodes", refused)
+
+    with pytest.raises(SendRefused):
+        await getattr(_Wrapper(), call)("secret query", group_ids=["group-1"], **extra)
+
+    assert searches == ["secret query"], "no keyword-only or per-lane second search"
