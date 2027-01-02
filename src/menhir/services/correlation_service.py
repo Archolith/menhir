@@ -25,11 +25,18 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Mapping
 from typing import Any, TYPE_CHECKING
 
 from menhir.infrastructure.correlation_queries import CorrelationRepository
 from menhir.infrastructure.graphiti_candidate_capture import report_read
 from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
+from menhir.infrastructure.send_guard import (
+    ERASE_IN_PROGRESS,
+    SendRefused,
+    bind_send_guard,
+    ids_readable_guard,
+)
 from menhir.infrastructure.telemetry import record_mcp_event
 
 from menhir.services import auto_mutation_policy as amp
@@ -65,6 +72,13 @@ if TYPE_CHECKING:
     from menhir.services.merge_coordinator import MergeCoordinator
 
 logger = logging.getLogger(__name__)
+
+#: Refused merge -> classify_pair details. An erased target is simply gone, so the scan goes on to the
+#: next hit; anything else leaves the source unchecked.
+_REFUSED_MERGE: dict[str, dict[str, Any] | None] = {
+    "erase_in_progress": {"reason": "erase_in_progress"},
+    "target_erased": None,
+}
 
 #: A hung identity judge must not stall correlation; a timed-out vote is None, which blocks the merge.
 _LLM_CALL_TIMEOUT_S = 60.0
@@ -180,9 +194,9 @@ class CorrelationService(CorrelationChecksMixin):
 
         # The caller read this pair earlier; an erase may have started since, and everything below
         # sends the pair's text to a model or writes about it.
-        # Only ids are held here (the text is read below), so there is no earlier read to compare.
+        since = dict(await asyncio.to_thread(self._repo.namespace_erasure_epochs))
         readable = await asyncio.to_thread(
-            self._repo.readable_ids, [source_uuid, target_uuid], since=None
+            self._repo.readable_ids, [source_uuid, target_uuid], since=since
         )
         if source_uuid not in readable:
             return "none", {"reason": "erase_in_progress"}
@@ -213,7 +227,10 @@ class CorrelationService(CorrelationChecksMixin):
                 survivor_uuid=target_uuid,
                 absorbed_uuid=source_uuid,
                 similarity=similarity,
+                since=since,
             )
+            if judged_action in _REFUSED_MERGE:
+                return "none", _REFUSED_MERGE[judged_action]
             if judged_action == "merged":
                 # Journaled saga (plan Phase 4), NOT the raw repository primitive: the recovery
                 # snapshot is committed as PREPARED before the absorbed node is deleted, and the
@@ -407,11 +424,26 @@ class CorrelationService(CorrelationChecksMixin):
         )
         return reads
 
+    async def _refused_merge_action(
+        self, refused: SendRefused, *, source_uuid: str, target_uuid: str,
+        since: Mapping[str, int] | None,
+    ) -> str:
+        """A ``_REFUSED_MERGE`` key: whose erase refused the judge, the target's or the source's."""
+        if refused.reason != ERASE_IN_PROGRESS:
+            return "erase_in_progress"  # the check itself failed: nothing is known about either
+        readable = await asyncio.to_thread(
+            self._repo.readable_ids, [source_uuid, target_uuid], since=since
+        )
+        target_only = source_uuid in readable and target_uuid not in readable
+        return "target_erased" if target_only else "erase_in_progress"
+
     async def _handle_merge_proposal(
         self,
         survivor_uuid: str,
         absorbed_uuid: str,
         similarity: float,
+        *,
+        since: Mapping[str, int] | None = None,
     ) -> str:
         """Handle a merge proposal: run vetoes, judge, and decide final action.
 
@@ -563,16 +595,27 @@ class CorrelationService(CorrelationChecksMixin):
 
         # metadata/meta_a/meta_b already fetched above for the promoted-node veto.
         judge_votes = []
+        guard = ids_readable_guard(
+            self._repo.readable_ids, [survivor_uuid, absorbed_uuid], since=since
+        )
         for judge_id in range(3):  # k=3
             try:
-                vote = await await_with_backoff_aware_timeout(
-                    self._llm.confirm_same_entity(
-                        name_a=str(meta_a.get("name") or ""),
-                        content_a=str(meta_a.get("summary") or meta_a.get("content") or ""),
-                        name_b=str(meta_b.get("name") or ""),
-                        content_b=str(meta_b.get("summary") or meta_b.get("content") or ""),
-                    ),
-                    timeout_s=_LLM_CALL_TIMEOUT_S,
+                with bind_send_guard(guard):
+                    vote = await await_with_backoff_aware_timeout(
+                        self._llm.confirm_same_entity(
+                            name_a=str(meta_a.get("name") or ""),
+                            content_a=str(meta_a.get("summary") or meta_a.get("content") or ""),
+                            name_b=str(meta_b.get("name") or ""),
+                            content_b=str(meta_b.get("summary") or meta_b.get("content") or ""),
+                        ),
+                        timeout_s=_LLM_CALL_TIMEOUT_S,
+                    )
+            except SendRefused as refused:
+                logger.info(
+                    "Merge proposal %s <-> %s deferred: %s", survivor_uuid, absorbed_uuid, refused.reason
+                )
+                return await self._refused_merge_action(
+                    refused, source_uuid=absorbed_uuid, target_uuid=survivor_uuid, since=since
                 )
             except TimeoutError:
                 logger.warning(

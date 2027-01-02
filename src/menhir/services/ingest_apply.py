@@ -26,6 +26,11 @@ from menhir.domain.secret_scrub import SOURCE_EMBEDDING_INPUT_VERSION
 from menhir.infrastructure.graph_backend import build_graph_backend
 from menhir.infrastructure.ingest_apply_runs import IngestApplyRunStore, LeaseLost
 from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
+from menhir.infrastructure.send_guard import (
+    SendRefused,
+    bind_send_guard,
+    ids_readable_guard,
+)
 from menhir.services.source_embedding_write import (
     EmbedFailed,
     embed_and_write,
@@ -315,6 +320,15 @@ async def apply(
         consecutive = 0
         count(outcome)
 
+    async def embed_singly(chunk: list[dict[str, Any]]) -> None:
+        for row in chunk:
+            if report.stopped:
+                return
+            if report.embed_calls >= max_embed_calls:
+                report.stopped = "call_budget"
+                return
+            await embed_one(row)
+
     async def embed_chunk(chunk: list[dict[str, Any]]) -> None:
         nonlocal consecutive
         assert embed_batch is not None
@@ -329,23 +343,27 @@ async def apply(
         texts = [prepared_input(row) for row in chunk]
         store.record_calls(approval_sha256, owner_token, len(chunk))
         report.embed_calls += len(chunk)
+        guard = ids_readable_guard(
+            repo.readable_ids, [str(row["uuid"]) for row in chunk], since=erasure_epochs
+        )
         try:
-            vectors = await await_with_backoff_aware_timeout(
-                embed_batch(texts), timeout_s=BATCH_TIMEOUT_S
-            )
+            with bind_send_guard(guard):
+                vectors = await await_with_backoff_aware_timeout(
+                    embed_batch(texts), timeout_s=BATCH_TIMEOUT_S
+                )
             if len(vectors) != len(chunk):
                 raise RuntimeError(f"{len(vectors)} vectors for {len(chunk)} inputs")
+        except SendRefused:
+            # The provider answered none of it: refund the charge, and check each row alone.
+            store.refund_calls(approval_sha256, owner_token, len(chunk))
+            report.embed_calls -= len(chunk)
+            await embed_singly(chunk)
+            return
         except Exception as failure:  # noqa: BLE001 - retried one at a time below
             # One bad input must not sink the page: retry each, under the same budget.
             logger.warning("ingest-apply batch of %d failed, retrying singly: %s",
                            len(chunk), failure)
-            for row in chunk:
-                if report.stopped:
-                    return
-                if report.embed_calls >= max_embed_calls:
-                    report.stopped = "call_budget"
-                    return
-                await embed_one(row)
+            await embed_singly(chunk)
             return
         consecutive = 0
         for row, vector in zip(chunk, vectors):

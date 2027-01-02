@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -33,6 +34,12 @@ from menhir.domain.erased_write import ErasedWriteRefusedError
 from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
+from menhir.infrastructure.send_guard import (
+    ERASE_IN_PROGRESS,
+    SendRefused,
+    bind_send_guard,
+    ids_readable_guard,
+)
 from menhir.services.candidate_approval import (
     approve_structured_candidate,
     reject_structured_candidate,
@@ -87,12 +94,22 @@ class CandidateService:
         """The Graphiti client used for embedding, or None when unavailable."""
         return getattr(self.lifecycle_service, "graphiti_client", None)
 
-    async def _name_embedding(self, name: str, *, uuid: str = "") -> list[float] | None:
+    async def _require_readable(self, uuid: str, since: Mapping[str, int]) -> None:
+        """``SendRefused`` when an erase has covered ``uuid`` since ``since`` was read."""
+        if uuid not in await asyncio.to_thread(
+            self.graph_adapter.readable_ids, [uuid], since=since
+        ):
+            raise SendRefused(ERASE_IN_PROGRESS)
+
+    async def _name_embedding(
+        self, name: str, *, uuid: str, since: Mapping[str, int]
+    ) -> list[float] | None:
         """Embed the candidate's name the way Graphiti embeds an entity name, or None.
 
         Candidates are written by raw Cypher with no ``name_embedding``, the property vector
         recall reads (#431). Best-effort and bounded: no embedder, a failed call or a hung one
-        still approves, and the result reports ``name_embedded: false``.
+        still approves, and the result reports ``name_embedded: false``. ``uuid`` is the node's
+        own uuid, without a revision; ``SendRefused`` once an erase covers it.
         """
         try:
             client = self._embed_client()
@@ -101,14 +118,38 @@ class CandidateService:
                 "Name embedding failed for approved candidate=%s", uuid, exc_info=True
             )
             return None
-        return await embed_entity_name(
-            client,
-            name,
-            label=uuid,
-            scrub=ensure_scrubbed,
-            with_timeout=await_with_backoff_aware_timeout,
-            timeout_s=_EMBED_TIMEOUT_S,
-        )
+        with bind_send_guard(
+            ids_readable_guard(self.graph_adapter.readable_ids, [uuid], since=since)
+        ):
+            return await embed_entity_name(
+                client,
+                name,
+                label=uuid,
+                scrub=ensure_scrubbed,
+                with_timeout=await_with_backoff_aware_timeout,
+                timeout_s=_EMBED_TIMEOUT_S,
+            )
+
+    async def _assertion_vector(
+        self, client: object, assertion_id: str, stated_span: str,
+        *, since: Mapping[str, int], timeout_s: float,
+    ) -> list[float] | None:
+        """Embed one assertion's span, or None on a failed call; ``SendRefused`` once erased.
+
+        An erase can start during an earlier send; this text must not go out after that.
+        """
+        await self._require_readable(assertion_id, since)
+        with bind_send_guard(
+            ids_readable_guard(self.graph_adapter.readable_ids, [assertion_id], since=since)
+        ):
+            return await embed_entity_name(
+                client,
+                stated_span,
+                label=assertion_id,
+                scrub=ensure_scrubbed,
+                with_timeout=await_with_backoff_aware_timeout,
+                timeout_s=timeout_s,
+            )
 
     async def fill_missing_vectors(
         self,
@@ -134,26 +175,18 @@ class CandidateService:
             )
             embedded: list[dict[str, Any]] = []
             for row in rows:
-                if time.monotonic() >= deadline:
-                    break
-                assertion_id = str(row.get("assertion_id") or "")
-                stated_span = str(row.get("stated_span") or "")
-                # An erase can start during an earlier send; its text must not go out after that.
-                if assertion_id not in await asyncio.to_thread(
-                    self.graph_adapter.readable_ids, [assertion_id], since=erasure_epochs
-                ):
-                    continue
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     break
-                vector = await embed_entity_name(
-                    client,
-                    stated_span,
-                    label=assertion_id,
-                    scrub=ensure_scrubbed,
-                    with_timeout=await_with_backoff_aware_timeout,
-                    timeout_s=remaining,
-                )
+                assertion_id = str(row.get("assertion_id") or "")
+                stated_span = str(row.get("stated_span") or "")
+                try:
+                    vector = await self._assertion_vector(
+                        client, assertion_id, stated_span,
+                        since=erasure_epochs, timeout_s=remaining,
+                    )
+                except SendRefused:
+                    continue
                 if vector is None:
                     break
                 embedded.append({
@@ -222,11 +255,13 @@ class CandidateService:
                 return {"status": "not_found", "uuid": uuid}
 
         node_uuid = str(candidate.get("uuid") or uuid)
-        if node_uuid not in await asyncio.to_thread(
-            self.graph_adapter.readable_ids, [node_uuid], since=erasure_epochs
-        ):
+        try:
+            await self._require_readable(node_uuid, erasure_epochs)
+            embedding = await self._name_embedding(
+                str(candidate.get("name") or ""), uuid=node_uuid, since=erasure_epochs
+            )
+        except SendRefused:
             return {"status": "erase_in_progress", "uuid": uuid}
-        embedding = await self._name_embedding(str(candidate.get("name") or ""), uuid=uuid)
         promote_kwargs = dict(scope)
         if embedding is not None:
             promote_kwargs["name_embedding"] = embedding

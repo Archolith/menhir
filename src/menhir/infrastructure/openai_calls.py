@@ -33,6 +33,7 @@ from menhir.infrastructure.openai_rate_limit import (
     call_with_rate_limit_backoff,
 )
 from menhir.infrastructure.openai_request_policy import apply_openai_request_policy
+from menhir.infrastructure.send_guard import acheck_send, check_send
 
 __all__ = [
     "ResilientChatClient",
@@ -74,6 +75,7 @@ async def acreate_chat_completion(
         return served
     try:
         if on_send is not None:
+            await acheck_send()  # a refused call is not announced
             await on_send()
         response = await acall_with_rate_limit_backoff(
             lambda: create(**kwargs), label=label, sleep=sleep
@@ -108,6 +110,7 @@ def create_chat_completion(
         return served
     try:
         if on_send is not None:
+            check_send()  # a refused call is not announced
             on_send()
         response = call_with_rate_limit_backoff(lambda: create(**kwargs), label=label)
     except BaseException as exc:

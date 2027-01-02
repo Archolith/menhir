@@ -1,4 +1,5 @@
-"""Merge, merge undo and split journal rows are refused once an erase may have purged their text (ADR 0028).
+"""Merge, merge undo, split and delete journal rows are refused once an erase may have purged
+their text (ADR 0028).
 
 A writer reads an :class:`ErasureWatermark` BEFORE it loads the text it will journal. PREPARE then
 refuses the row when an erase of any item the row mentions is unfinished, or finished its purge
@@ -15,10 +16,19 @@ from dataclasses import dataclass
 from menhir.infrastructure.graph_operations_model import GraphOperationError
 from menhir.infrastructure.telemetry.erasure_purge import NODE_SUBJECT_TYPES
 
-#: Operation kinds whose PREPARE stores text about a memory: read from the graph or the merge
-#: audit, or the new entity's name in a split. A split undo stores only uuids.
+#: Operation kinds whose PREPARE stores text about a memory: read from the graph, the merge audit
+#: or a delete's before-snapshot, or the new entity's name in a split. A split undo stores only
+#: uuids. The three delete kinds snapshot the nodes they are about to destroy.
 ERASURE_CHECKED_KINDS = frozenset(
-    {"ENTITY_MERGE", "ENTITY_UNMERGE", "LEGACY_ENTITY_UNMERGE", "ENTITY_SPLIT"}
+    {
+        "ENTITY_MERGE",
+        "ENTITY_UNMERGE",
+        "LEGACY_ENTITY_UNMERGE",
+        "ENTITY_SPLIT",
+        "ENTITY_DELETE",
+        "SESSION_TTL_DELETE",
+        "DECAY_DELETE",
+    }
 )
 
 _LOOKUP_CHUNK = 500

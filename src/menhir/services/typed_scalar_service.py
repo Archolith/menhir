@@ -11,6 +11,8 @@ from menhir.domain.namespace import normalize_namespace
 from menhir.domain.typed_assertion import TypedAssertion
 from menhir.infrastructure import consolidation_audit as _audit
 from menhir.infrastructure.publish_fence import CopyFenced, refuse_if_gate_moved
+from menhir.infrastructure.send_guard import guarded_by
+from menhir.infrastructure.turn_evidence_repository import CountingFenceLost
 from menhir.services.typed_scalar_persistence import (
     bind_and_persist_typed_scalars,
     repair_pending_bindings,
@@ -159,16 +161,18 @@ class TypedScalarPerceptionService:
         return _check
 
     def _checked_embed(
-        self, before_send: Callable[[], None],
+        self, before_send: Callable[[], None] | None,
     ) -> Callable[[str], list[float] | None] | None:
-        """The embedder with `before_send` run ahead of each call, or None without one."""
+        """The embedder with `before_send` run ahead of each call and of every attempt."""
         embed = self._embed
         if embed is None:
             return None
 
         def _embed_checked(text: str) -> list[float] | None:
-            before_send()
-            return embed(text)
+            if before_send is not None:
+                before_send()
+            with guarded_by(before_send, CopyFenced, CountingFenceLost):
+                return embed(text)
         return _embed_checked
 
     def perceive_and_persist(
@@ -195,8 +199,8 @@ class TypedScalarPerceptionService:
         `read_epoch` is the namespace's erase epoch, read before the caller loaded `episodes`; every
         write is admitted against it (ADR 0028). A write refused because its source is marked erased
         is counted in `refused`; any other refusal raises ``CopyFenced``. The same epoch and
-        `write_guard` are checked before every model and embedding call, so text erased during one
-        call is not sent in the next. A rate-limit retry inside one call is not checked again.
+        `write_guard` are checked before every model and embedding call, and the bound send guard
+        re-checks them on every attempt, so a rate-limit retry is refused too.
 
         `report_clean_turns` adds `clean_turns`: the episode uuids every sample read in full, the
         only turns where an empty result is evidence of no output (ADR 0011 evaluation receipt).
@@ -263,11 +267,12 @@ class TypedScalarPerceptionService:
                 marks: set[int | None] = set()
                 unclean.append(marks)
                 extra["on_unclean"] = marks.add
-            return extract_typed_scalars_once(
-                episodes, llm_complete, on_drop=_note_drop,
-                system_prompt=system_prompt, allowed_operations=allowed_operations,
-                claim_ordinal=claim_ordinal, context=context, **v2_kwargs,
-                **approximate_kwargs, **extra)
+            with guarded_by(before_send, CopyFenced, CountingFenceLost):
+                return extract_typed_scalars_once(
+                    episodes, llm_complete, on_drop=_note_drop,
+                    system_prompt=system_prompt, allowed_operations=allowed_operations,
+                    claim_ordinal=claim_ordinal, context=context, **v2_kwargs,
+                    **approximate_kwargs, **extra)
 
         samples = [_extract_once() for _ in range(k)]
         kept = sum(len(s) for s in samples)

@@ -12,6 +12,7 @@ from typing import Any
 
 from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
+from menhir.infrastructure.send_guard import SendRefused
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +54,8 @@ async def embed_entity_name(
             return None
         vector = await timeout_fn(embed(text), timeout_s=limit_s, max_extension=0.0)
         result = [float(value) for value in vector] if vector is not None else []
+    except SendRefused:
+        raise
     except Exception as exc:  # noqa: BLE001 - best-effort: embed errors never fail a caller
         # The exception text can echo the embedded name; log only the uuid and error type.
         logger.warning("Name embedding failed for %s (%s)", label, type(exc).__name__)

@@ -17,6 +17,7 @@ from menhir.infrastructure.graphiti_replay_serving import (
 )
 from menhir.infrastructure.openai_calls import acreate_chat_completion
 from menhir.infrastructure.providers import ProviderRuntimeDependencies, build_chat_backend
+from menhir.infrastructure.send_guard import SendRefused, bind_send_guard
 from menhir.infrastructure.telemetry import McpTelemetryStore, record_llm_usage_event
 from menhir.infrastructure.telemetry.async_writer import TELEMETRY_WRITER
 from menhir.services.ingest_worker import IngestWorkerMixin, LlmBudgetExceeded
@@ -104,6 +105,21 @@ async def test_the_loop_runs_while_the_callback_writes(bind, seam: str, phase: s
         await task
     assert callback.phases == ["started", "failed" if phase == "failed" else "completed"]
     assert get_ident() not in callback.threads
+
+
+@seams
+async def test_a_refused_send_is_not_announced(bind, seam: str) -> None:
+    """An announced call counts against the budget, so a send an erase refuses must not be one."""
+    callback = _Callback()
+    bind(callback)
+    provider = _Provider()
+
+    def refuse() -> None:
+        raise SendRefused("erase_in_progress")
+
+    with bind_send_guard(refuse), pytest.raises(SendRefused):
+        await _call(seam, provider)
+    assert provider.calls == 0 and callback.phases == []
 
 
 @seams

@@ -26,6 +26,12 @@ if TYPE_CHECKING:
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
 from menhir.infrastructure.pending_actions import PendingActionStore
+from menhir.infrastructure.send_guard import (
+    ERASE_IN_PROGRESS,
+    SendRefused,
+    bind_send_guard,
+    ids_readable_guard,
+)
 from menhir.infrastructure.telemetry import (
     record_lifecycle_action,
     record_mcp_event,
@@ -180,6 +186,18 @@ class LifecycleDecayMixin:
             return stored, "legacy"
         return None, None
 
+    async def _merge_context(
+        self, existing: str, context: str, *, sent: set[str], since: dict[str, int],
+    ) -> str | None:
+        """The model's merge of the two texts; ``SendRefused`` once an erase covers ``sent``."""
+        readable_ids = self.graph_adapter.readable_ids
+        if not sent <= await asyncio.to_thread(readable_ids, sorted(sent), since=since):
+            raise SendRefused(ERASE_IN_PROGRESS)
+        with bind_send_guard(ids_readable_guard(readable_ids, sent, since=since)):
+            return await await_with_backoff_aware_timeout(
+                self.llm.merge_content(existing, context), timeout_s=_LLM_CALL_TIMEOUT_S
+            )
+
     async def rehydrate_node(
         self,
         node_uuid: str,
@@ -284,10 +302,12 @@ class LifecycleDecayMixin:
             )
             return False
 
-        sent = {node_uuid, *([source_uuid] if source_uuid else [])}
-        if not sent <= await asyncio.to_thread(
-            self.graph_adapter.readable_ids, sorted(sent), since=erasure_epochs
-        ):
+        try:
+            merged = await self._merge_context(
+                existing_content, context_text,
+                sent={node_uuid, *([source_uuid] if source_uuid else [])}, since=erasure_epochs,
+            )
+        except SendRefused:
             await asyncio.to_thread(
                 self.pending_actions.upsert,
                 node_uuid,
@@ -296,12 +316,6 @@ class LifecycleDecayMixin:
                 failure_reason="erase_in_progress",
             )
             return False
-
-        try:
-            merged = await await_with_backoff_aware_timeout(
-                self.llm.merge_content(existing_content, context_text),
-                timeout_s=_LLM_CALL_TIMEOUT_S,
-            )
         except TimeoutError:
             logger.warning("Rehydrate LLM merge timed out for node=%s; queueing llm_failed", node_uuid)
             merged = None
@@ -382,7 +396,16 @@ class LifecycleDecayMixin:
             return False, consecutive_llm_failures
         if await self._covered_by_erase(uuid, candidate):
             return False, consecutive_llm_failures
-        summary = await self.llm.compress_content(raw)
+        guard = ids_readable_guard(
+            self.graph_adapter.readable_ids,
+            [uuid],
+            since={str(candidate.get("fence_key") or ""): int(candidate.get("fence_epoch") or 0)},
+        )
+        try:
+            with bind_send_guard(guard):
+                summary = await self.llm.compress_content(raw)
+        except SendRefused:
+            return False, consecutive_llm_failures
         if not summary or not summary.strip():
             await asyncio.to_thread(self.pending_actions.upsert, uuid, "compress", failure_reason="llm_failed")
             return False, consecutive_llm_failures + 1
@@ -453,9 +476,19 @@ class LifecycleDecayMixin:
             query = str(candidate.get("content") or candidate.get("summary") or candidate.get("name") or "")
             if await self._covered_by_erase(uuid, candidate):
                 continue  # its text must not reach the search embedder; a later run lists it again
-            similar_count = await self._count_similar_nodes(
-                query, exclude_uuid=uuid, namespace=str(candidate.get("namespace") or "default")
+            guard = ids_readable_guard(
+                self.graph_adapter.readable_ids,
+                [uuid],
+                since={str(candidate.get("fence_key") or ""): int(candidate.get("fence_epoch") or 0)},
             )
+            try:
+                with bind_send_guard(guard):
+                    similar_count = await self._count_similar_nodes(
+                        query, exclude_uuid=uuid,
+                        namespace=str(candidate.get("namespace") or "default"),
+                    )
+            except SendRefused:
+                continue  # covered by an erase that began mid-count; a later run lists it again
             if similar_count < 0:
                 logger.warning("Skipping decay sharpness update for %s - similar count unavailable", uuid)
                 continue

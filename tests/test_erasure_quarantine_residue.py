@@ -210,6 +210,7 @@ def test_needs_review_entity_delete_row_still_counts(tmp_path):
     node = _id()
     op_id = uuid.uuid4().hex
     journal = GraphOperationsJournal(db_path=db)
+    erasure_watermark = journal.read_erasure_watermark()
     with connect_telemetry_db(db) as conn:
         journal.prepare(
             operation_kind="ENTITY_DELETE",
@@ -218,6 +219,7 @@ def test_needs_review_entity_delete_row_still_counts(tmp_path):
             before_snapshot_json=json.dumps({"nodes": {node: {"name": "secret"}}}),
             op_id=op_id,
             conn=conn,
+            erasure_watermark=erasure_watermark,
         )
         ErasureSubjectStore(db_path=db).record_subjects(
             op_id, [("NODE_UUID", node)], conn=conn

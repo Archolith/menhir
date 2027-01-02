@@ -139,6 +139,9 @@ def test_ingest_step_reembeds_a_vector_from_another_model() -> None:
             seen["has_model"] = model
             return False  # stored vector is from another model -> not "has"
 
+        def readable_ids(self, ids: list[str], *, since: object = None) -> set[str]:
+            return set(ids)
+
         def set_episode_content_embedding(
             self, uuid: str, embedding: list[float], model: str, *,
             expected_content: str | None = None, embedding_input_sha256: str | None = None,

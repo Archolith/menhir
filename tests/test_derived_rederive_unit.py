@@ -20,6 +20,9 @@ class FakeAdapter:
         self.cas_ok = cas_ok
         self.applied = []
 
+    def namespace_erasure_epochs(self):
+        return []
+
     def list_pending_derived_rederive(self, limit):
         return [r for r in self.repairs.values() if r["status"] == "pending"][:limit]
 

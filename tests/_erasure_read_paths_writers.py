@@ -191,6 +191,10 @@ async def write_all(harness: RuntimeHarness) -> WriteIds:
         adapter.scalar_state_service().rebuild_scalar_projections,
         subject_uuid, namespace=harness.namespace,
     )
+    counter_view = await asyncio.to_thread(
+        _write_a_counter, adapter, harness.namespace, turn_a
+    )
+    assert counter_view.get("uuid"), counter_view
 
     return WriteIds(
         episode_a=episode_a,
@@ -205,6 +209,21 @@ async def write_all(harness: RuntimeHarness) -> WriteIds:
         assertion_b=assertion_b["id"],
         view_uuids=tuple(str(view["view"]) for view in scalar_state_views(ctx, subject_uuid)),
         subject_uuid=subject_uuid,
+    )
+
+
+def _write_a_counter(
+    adapter: MemoryGraphAdapter, namespace: str, evidence: str
+) -> dict[str, Any]:
+    """A counter View on A's evidence, so erasing A blanks it."""
+    return adapter.record_counter(
+        subject="user",
+        counter=f"counter {CANARY_A_TYPED}",
+        value=1,
+        namespace=namespace,
+        episode_uuids=[evidence],
+        read_epoch=int(adapter.read_gate_fence(namespace).epoch),
+        valid_at="2025-07-02T00:00:00+00:00",
     )
 
 

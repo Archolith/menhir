@@ -29,6 +29,11 @@ from menhir.infrastructure.openai_rate_limit import (
     rate_limit_category,
 )
 from menhir.infrastructure.publish_fence import CopyFenced
+from menhir.infrastructure.send_guard import (
+    SendRefused,
+    bind_send_guard,
+    epochs_unchanged_guard,
+)
 from menhir.infrastructure.telemetry import record_failure_event
 from menhir.services.scheduler_protocols import JOB_FAILED_KEY
 
@@ -124,6 +129,8 @@ async def _embed_or_none(embedder: Any, text: str) -> list[float] | None:
     try:
         vector = await embedder.embed_query(text)
         return [float(x) for x in vector]
+    except SendRefused:
+        raise
     except Exception as exc:
         logger.warning("derived_rederive embedding failed: %s", type(exc).__name__)
         return None
@@ -242,7 +249,12 @@ async def _reembed_one(
         if not text.strip():
             await _call(graph_adapter.mark_derived_rederive_status, repair_key, "done")
             return None
-        vector = await _embed_or_none(embedder, text)
+        guard = epochs_unchanged_guard(
+            graph_adapter.namespace_erasure_epochs,
+            {item.get("fence_key"): int(item.get("epoch") or 0)},
+        )
+        with bind_send_guard(guard):
+            vector = await _embed_or_none(embedder, text)
         if vector is None:
             return "embedding_failed"
         applied = await _call(
@@ -253,6 +265,11 @@ async def _reembed_one(
             read_epoch=item.get("epoch"),
         )
         counts["reembedded" if applied else "cas_failed"] += 1
+        return None
+    except SendRefused as refused:
+        await _defer(graph_adapter, repair_key)
+        counts["fenced"] += 1
+        logger.info("derived_rederive repair=%s re-embed refused (%s)", repair_key, refused.reason)
         return None
     except CopyFenced as fenced:
         await _defer(graph_adapter, repair_key)
@@ -375,6 +392,10 @@ async def run_derived_rederive(
                 counts["fenced"] += 1
                 continue
 
+            guard = epochs_unchanged_guard(
+                graph_adapter.namespace_erasure_epochs,
+                {item.get("fence_key"): int(item.get("epoch") or 0)},
+            )
             sources = list(item.get("sources") or [])
             gap = evidence_gap(
                 list(item.get("episodes") or []), sources, bool(item.get("sources_truncated"))
@@ -413,14 +434,17 @@ async def run_derived_rederive(
                     outcome = "rewritten"
             else:
                 try:
-                    verdict = await llm.rederive_from_sources(
-                        kind=kind,
-                        name=str(item.get("name") or ""),
-                        current_text=str(item.get("text") or ""),
-                        sources=sources,
-                        source_times=item.get("source_times"),
-                    )
+                    with bind_send_guard(guard):
+                        verdict = await llm.rederive_from_sources(
+                            kind=kind,
+                            name=str(item.get("name") or ""),
+                            current_text=str(item.get("text") or ""),
+                            sources=sources,
+                            source_times=item.get("source_times"),
+                        )
                     error_class = "no_verdict" if verdict is None else None
+                except SendRefused:
+                    raise
                 except LlmUsageControlSignal:
                     # A budget refusal is a decision, not a fault: stop, leave pending, no attempt.
                     counts["stopped"] = "llm_usage_control"
@@ -469,9 +493,10 @@ async def run_derived_rederive(
                 else:
                     extra: dict[str, Any] = {}
                     if kind == "fact":
-                        vector = None if embedder_down else await _embed_or_none(
-                            embedder, text or ""
-                        )
+                        vector = None
+                        if not embedder_down:
+                            with bind_send_guard(guard):
+                                vector = await _embed_or_none(embedder, text or "")
                         if vector is not None:
                             extra["embedding"] = vector
                         elif (text or "").strip():
@@ -495,6 +520,11 @@ async def run_derived_rederive(
             else:
                 # Re-flagged or stripped meanwhile (or gone): stays pending; next run re-reads it.
                 counts["cas_failed"] += 1
+        except SendRefused as refused:
+            # A refusal is a control decision: defer the item, spend no attempt, keep the batch.
+            await _defer(graph_adapter, repair_key)
+            counts["fenced"] += 1
+            logger.info("derived_rederive repair=%s refused (%s)", repair_key, refused.reason)
         except LlmUsageControlSignal:
             counts["stopped"] = "llm_usage_control"
             break

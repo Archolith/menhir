@@ -187,9 +187,10 @@ the memory, or an unfinished erase in the namespace):
 - **Candidates.** The review inbox leaves covered ones out. Approving one is refused as `erased` or
   `erase_in_progress`, and it stays a candidate.
 - **Background work.** Conflict scans and reviews, consolidation, compression of old memories,
-  embedding repair and the `retire` judge check for an erase before they send a memory's text to the
-  model or the embedder. They skip covered memories and can pick them up later. Text sent before the
-  erase began can't be called back.
+  embedding repair, the `retire` judge, fact extraction, merge checks and rewriting facts after an
+  erase check for an erase before every request they send to the model or the embedder, including
+  retries. They skip covered memories and can pick them up later. Text sent before the erase began
+  can't be called back.
 
 The operator's namespace listing (`list_namespace_memories`) stays visible.
 

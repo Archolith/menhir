@@ -73,12 +73,13 @@ _CONFLICTED: dict[str, set[str]] = {
     "mcp:recall_memories_invalidated": _EPISODE,
     "mcp:recall_timeline": _BOTH | {CANARY_A_TYPED},
     "mcp:review_inbox": {CANARY_A_FACT},
+    "mcp:view_entropy": {CANARY_A_TYPED},
     "resource:memory://node/{node_uuid}": _EPISODE | {CANARY_A_MERGED, CANARY_A_COMPRESSED},
     "resource:memory://recent": _BOTH,
     "resource:memory://scope/{scope}": _BOTH,
     # Returns entities without their source episodes, and recall hides a conflicted one.
     "resource:memory://search/{term}": set(),
-    "resource:memory://type/{memory_type}": _FACTS,
+    "resource:memory://type/{memory_type}": _FACTS | {CANARY_A_TYPED},
     "rest:bootstrap_context": _BOTH | {CANARY_A_TYPED},
     "rest:bootstrap_flagged": {CANARY_A_MERGED, CANARY_A_COMPRESSED},
     "rest:context": _EPISODE,
@@ -89,6 +90,7 @@ _CONFLICTED: dict[str, set[str]] = {
     "rest:recall_timeline": _BOTH | {CANARY_A_TYPED},
     "rest:scalar_authority_contributors": {CANARY_A_TYPED},
     "rest:scalar_view_items": {CANARY_A_TYPED},
+    "rest:views": {CANARY_A_TYPED},
 }
 EXPECTED: dict[bool, dict[str, set[str]]] = {
     True: _CONFLICTED,

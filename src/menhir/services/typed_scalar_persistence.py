@@ -9,6 +9,7 @@ from menhir.domain.assertion_operations import is_counting_occurrence
 from menhir.domain.typed_assertion import TypedAssertion
 from menhir.infrastructure import consolidation_audit as _audit
 from menhir.infrastructure.publish_fence import CopyFenced
+from menhir.infrastructure.send_guard import SendRefused
 from menhir.infrastructure.turn_evidence_repository import CountingFenceLost
 from menhir.services.typed_scalar_rules import (
     PERCEPTION_EVIDENCE_TIER,
@@ -89,7 +90,7 @@ def _observation_embedding(
         return None
     try:
         return embed(stated_span)
-    except (CopyFenced, CountingFenceLost):
+    except (CopyFenced, CountingFenceLost, SendRefused):
         raise
     except Exception:
         logger.warning("write-time observation embed failed; leaving for backfill", exc_info=True)

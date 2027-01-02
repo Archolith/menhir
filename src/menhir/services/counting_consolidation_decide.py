@@ -15,6 +15,7 @@ from menhir.domain.count_match import (
     RELATED_PER_CANDIDATE, RELATED_POOL_LIMIT, related_sets, relation_needles, relation_tokens,
 )
 from menhir.infrastructure.publish_fence import CopyFenced, refuse_if_gate_moved
+from menhir.infrastructure.send_guard import SendRefused, guarded_by
 from menhir.services.counting_consolidation_core import logger
 from menhir.services.counting_consolidation_rebuild import _rebuild_incomplete, _rebuild_subject
 
@@ -64,6 +65,8 @@ class _DecideContext:
 def _key_vectors(ctx: _DecideContext, rows: list[dict[str, Any]]) -> dict[str, list[float]]:
     """count_key_embedding per candidate ("object action item"); none without an embedder/version.
     A failed embed only drops the cosine signal for that row."""
+    from menhir.infrastructure.turn_evidence_repository import CountingFenceLost
+
     if ctx.embed is None or not ctx.embed_version:
         return {}
     out: dict[str, list[float]] = {}
@@ -73,7 +76,10 @@ def _key_vectors(ctx: _DecideContext, rows: list[dict[str, Any]]) -> dict[str, l
             continue
         ctx.before_send()
         try:
-            vec = ctx.embed(text)
+            with guarded_by(ctx.before_send, CopyFenced, CountingFenceLost):
+                vec = ctx.embed(text)
+        except (CopyFenced, CountingFenceLost, SendRefused):
+            raise
         except Exception:
             logger.warning("counting: key embedding failed; relating by tokens only")
             vec = None
@@ -154,8 +160,9 @@ def _decide_and_rebuild(
             samples = []
             for _ in range(DECIDE_K):
                 ctx.before_send()
-                samples.append(parse_decide_response(
-                    ctx.llm(DECIDE_SYSTEM_PROMPT, prompt.user), prompt))
+                with guarded_by(ctx.before_send, CopyFenced, CountingFenceLost):
+                    samples.append(parse_decide_response(
+                        ctx.llm(DECIDE_SYSTEM_PROMPT, prompt.user), prompt))
             voted = vote(samples, [str(rs.candidate["assertion_id"]) for rs in need], k=DECIDE_K)
     outcome = apply_decide_rules(sets, voted, decided=decided,
                                  current_version=ctx.perceiver_version)

@@ -288,6 +288,8 @@ def test_load_content_query_keeps_the_marker_predicate_on_neo4j():
         [_item_row()],
         [{"epoch": EPOCH, "erasing_ops": 0}],
         [{"uuid": "ep-1", "blocked": False, "content": "surviving source"}],
+        [],  # no blocked source
+        [_item_row()],  # the item itself is unchanged
     ])
 
     item = _load(store)
@@ -315,6 +317,8 @@ def test_load_content_query_keeps_the_marker_predicate_on_falkor():
         [_item_row()],
         [{"epoch": EPOCH, "erasing_ops": 0}],
         [{"uuid": "ep-1", "blocked": False, "content": "surviving source"}],
+        [],  # no blocked source
+        [_item_row()],  # the item itself is unchanged
     ])
 
     item = _load(store, native=True)
@@ -360,12 +364,33 @@ def test_an_erase_in_flight_on_the_fence_skips_the_content_query():
     assert len(store.calls) == 2  # item + fence only: the content statement never ran
 
 
+@pytest.mark.parametrize("second_read", [[], [_item_row(text="redacted")]], ids=["gone", "changed"])
+@pytest.mark.parametrize("store_type", [_ScriptedNeo4j, _ScriptedFalkor])
+def test_an_item_changed_since_the_epoch_read_is_fenced(store_type, second_read):
+    """An erase that ran between the item read and the epoch read left older text in the first row."""
+    store = store_type([
+        [_item_row()],
+        [{"epoch": EPOCH, "erasing_ops": 0}],
+        [{"uuid": "ep-1", "blocked": False, "content": "surviving source"}],
+        [],
+        second_read,
+    ])
+
+    item = _load(store, native=store_type is _ScriptedFalkor)
+
+    assert item is not None
+    assert item["fenced"] is True
+    assert item["sources"] == [] and item["source_times"] == []
+
+
 def test_an_unscoped_load_passes_tenant_namespaces_none():
     """Without a namespace the item match stays unscoped: the parameter is None, not a list."""
     store = _ScriptedNeo4j([
         [_item_row()],
         [{"epoch": EPOCH, "erasing_ops": 0}],
         [{"uuid": "ep-1", "blocked": False, "content": "surviving source"}],
+        [],  # no blocked source
+        [_item_row()],  # the item itself is unchanged
     ])
 
     item = _load(store, namespace=None)

@@ -451,6 +451,7 @@ def test_a_replay_whose_row_was_completed_under_its_claim_is_stale_not_replayed(
         request_json=json.dumps({"targets": ["n1"]}),
         target_uuid="n1",
         owner_token=other,
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     stale_snapshot = journal.get(op_id)
     journal.mark_committed(op_id, owner_token=other, after_graph_work=False)

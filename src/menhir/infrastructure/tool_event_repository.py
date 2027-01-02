@@ -37,6 +37,7 @@ from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.erase_refusal import refusing_erased_writes
 from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
+from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.infrastructure.publish_fence import NEW_TEXT, execute_copy_fenced
 from menhir.infrastructure.structure_queries_retire import REMOVED_FILE_ROLE
@@ -58,7 +59,8 @@ WHERE f.structure_role IN {_STALE_ROLES}
   AND NOT {memory_retired_cypher("sem", native=False)}
   AND ($project IS NULL OR f.structure_project = $project)
   AND {tenant_scope_cypher("sem")}
-"""
+  AND ($memory_uuids IS NULL OR sem.uuid IN $memory_uuids)
+{row_erasure_gate_cypher("sem", "sem, a, f")}"""
 _STALE_ANCHORS_MATCH_NATIVE = f"""
 MATCH (sem:Entity)-[a:ANCHORED_TO]->(f:Entity)
 WHERE f.structure_role IN {_STALE_ROLES}
@@ -66,7 +68,8 @@ WHERE f.structure_role IN {_STALE_ROLES}
   AND a.created_at IS NOT NULL AND f.dirty_at > a.created_at
   AND ($project IS NULL OR f.structure_project = $project)
   AND {tenant_scope_cypher("sem")}
-WITH sem, a, f, NOT {memory_retired_cypher("sem", native=True)} AS _sem_active
+  AND ($memory_uuids IS NULL OR sem.uuid IN $memory_uuids)
+{row_erasure_gate_cypher("sem", "sem, a, f")}WITH sem, a, f, NOT {memory_retired_cypher("sem", native=True)} AS _sem_active
 WHERE _sem_active
 """
 
@@ -251,7 +254,6 @@ class ToolEventRepository:
         rows = self._neo4j.execute(
             f"""
             {stale_match}
-              AND ($memory_uuids IS NULL OR sem.uuid IN $memory_uuids)
             RETURN sem.uuid AS memory_uuid, sem.name AS name,
                    f.structure_project AS project, f.structure_path AS path,
                    toString(f.dirty_at) AS dirty_at, toString(a.created_at) AS anchored_at,
@@ -450,6 +452,7 @@ class ToolEventRepository:
             f"""
             MATCH (v:StaleAnchorVerification)
             WHERE {where_clause}
+            {row_erasure_gate_cypher("v", "v", id_expr="v[$memory_uuid_key]")}
             RETURN v[$uuid_key] AS uuid, v[$memory_uuid_key] AS memory_uuid,
                    v[$project_key] AS project, v[$path_key] AS path,
                    v[$outcome_key] AS outcome, v[$verified_by_key] AS verified_by,
@@ -495,9 +498,10 @@ class ToolEventRepository:
         if not memory_uuids:
             return {}
         rows = self._neo4j.execute(
-            """
+            f"""
             MATCH (v:StaleAnchorVerification)
             WHERE v[$memory_uuid_key] IN $memory_uuids
+            {row_erasure_gate_cypher("v", "v", id_expr="v[$memory_uuid_key]")}
             RETURN v[$memory_uuid_key] AS memory_uuid, v[$path_key] AS path,
                    v[$outcome_key] AS outcome, v[$verified_by_key] AS verified_by,
                    v[$basis_key] AS basis, v[$verified_at_key] AS verified_at,
@@ -579,6 +583,8 @@ class ToolEventRepository:
             """,
             params={
                 "project": project,
+                # The stale-anchor match carries the optional uuid filter; the counts never use it.
+                "memory_uuids": None,
                 **tenant_scope_params(namespace),
             },
         )

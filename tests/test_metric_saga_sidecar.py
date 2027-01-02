@@ -215,6 +215,7 @@ def test_delete_fenced_while_merge_unresolved(journal):
             operation_kind="ENTITY_DELETE",
             request_json=json.dumps({"targets": ["B"]}),
             target_key=None,
+            erasure_watermark=journal.read_erasure_watermark(),
         )
 
 
@@ -231,6 +232,7 @@ def test_needs_review_keeps_participant_fence(journal):
             operation_kind="ENTITY_DELETE",
             request_json=json.dumps({"targets": ["B"]}),
             target_key=None,
+            erasure_watermark=journal.read_erasure_watermark(),
         )
 
 
@@ -247,6 +249,7 @@ def test_failed_releases_participant_fence(journal):
         operation_kind="ENTITY_DELETE",
         request_json=json.dumps({"targets": ["B"]}),
         target_key=None,
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     assert journal.get(op2)["state"] == "PREPARED"
 
@@ -295,6 +298,7 @@ def test_backfill_activates_fence_for_preexisting_unresolved_row(tmp_path):
             operation_kind="ENTITY_DELETE",
             request_json=json.dumps({"targets": ["B"]}),
             target_key=None,
+            erasure_watermark=fresh.read_erasure_watermark(),
         )
 
 

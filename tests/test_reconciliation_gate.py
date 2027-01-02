@@ -61,6 +61,7 @@ def _prepare(journal, op_id="op-1", **kw):
         request_json=json.dumps({"op_id": op_id, "targets": [f"n-{op_id}"]}),
         target_key=f"key-{op_id}",
         op_id=op_id,
+        erasure_watermark=journal.read_erasure_watermark(),
         **kw,
     )
 

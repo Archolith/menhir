@@ -17,6 +17,11 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable
 from menhir.infrastructure.graph_operations_model import SagaWritesPausedError
 from menhir.infrastructure.graphiti_candidate_capture import report_read
 from menhir.infrastructure.observability import LlmUsageControlSignal
+from menhir.infrastructure.send_guard import (
+    SendRefused,
+    bind_send_guard,
+    ids_readable_guard,
+)
 from menhir.services.correlation_service_types import CorrelationBatchResult, CorrelationResult
 
 if TYPE_CHECKING:
@@ -55,9 +60,21 @@ async def _rank_without_removed(
     """
     try:
         return await search(query, **search_kwargs)
+    except SendRefused:
+        raise
     except Exception:  # noqa: BLE001 -- the first search already answered
         logger.warning("Correlation search could not leave out removed memories", exc_info=True)
         return None
+
+
+def _node_send_guard(
+    readable_ids: ReadableIds | None, node_uuid: str
+) -> Callable[[], None] | None:
+    if readable_ids is None:
+        return None
+    return ids_readable_guard(
+        lambda ids, *, since: readable_ids(ids), [node_uuid], since=None
+    )
 
 
 async def _search_live(
@@ -67,13 +84,23 @@ async def _search_live(
     """The scan's hits, or None when an erase covers the node: each search sends its text."""
     if await _erase_covers(readable_ids, node_uuid):
         return None
-    similar = await search_client.search_scored(query, **search_kwargs)
+    guard = _node_send_guard(readable_ids, node_uuid)
+    try:
+        with bind_send_guard(guard):
+            similar = await search_client.search_scored(query, **search_kwargs)
+    except SendRefused:
+        return None
     if getattr(similar, "ranked_removed", False) is not True:
         return similar
     if await _erase_covers(readable_ids, node_uuid):
         return None
-    return await _rank_without_removed(
-        search_client.search_scored_without_removed, query, search_kwargs) or similar
+    try:
+        with bind_send_guard(guard):
+            ranked = await _rank_without_removed(
+                search_client.search_scored_without_removed, query, search_kwargs)
+    except SendRefused:
+        return None
+    return ranked or similar
 
 
 async def scan_node(

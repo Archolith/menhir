@@ -195,10 +195,9 @@ REST_READERS: dict[str, Reader] = {
 }
 
 NOT_APPLICABLE: dict[str, str] = {
-    "views": "ViewQueryRepository.list_counters returns counter rows, never memory text.",
     "tool_events_dirty": "Lists memories anchored to changed files; this setup anchors none.",
     "tool_events_stale": "Lists memories anchored to changed files; this setup anchors none.",
     "stale_verifications": "Lists checks of anchored memories; this setup anchors none.",
     "phase3_status": "Reports a flag and a count, never memory text.",
-    "stats": "Reports counts and settings, never memory text.",
+    "stats": "Reports counts, settings and scheduler results; their error text is content-free.",
 }

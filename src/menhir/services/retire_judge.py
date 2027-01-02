@@ -27,6 +27,11 @@ from menhir.domain.self_identity import inferred_self_uuid_for_namespace, self_u
 from menhir.domain.temporal import parse_iso8601
 from menhir.infrastructure.graph_backend import GraphBackend, build_graph_backend
 from menhir.infrastructure.observability import last_provider_quota_exhaustion
+from menhir.infrastructure.send_guard import (
+    SendRefused,
+    bind_send_guard,
+    ids_readable_guard,
+)
 from menhir.services.replaced_value_match import is_current_value, mark_replaced_value_rows
 
 logger = logging.getLogger(__name__)
@@ -270,6 +275,34 @@ def _still_readable(uuid: str, readable: Callable[[list[str]], set[str]] | None)
     return readable is None or uuid in readable([uuid])
 
 
+def _take_samples(
+    uuid: str, prompt: str, valid: set[str], chat: Chat, *, k: int,
+    readable: Callable[[list[str]], set[str]] | None,
+) -> tuple[list[dict[str, Any] | None], int, str]:
+    """(samples, calls made, why it stopped early or "") for one memory's ``k`` judge calls."""
+    guard = (
+        ids_readable_guard(lambda ids, *, since: readable(ids), [uuid], since=None)
+        if readable is not None
+        else None
+    )
+    samples: list[dict[str, Any] | None] = []
+    for made in range(k):
+        if not _still_readable(uuid, readable):
+            return samples, made, "erase_in_progress"
+        try:
+            with bind_send_guard(guard):
+                raw = chat(JUDGE_SYSTEM_PROMPT, prompt)
+            samples.append(parse_judge_response(raw, valid))
+        except SendRefused:
+            return samples, made, "erase_in_progress"
+        except Exception as exc:
+            logger.warning("retire judge call failed: %s", type(exc).__name__)
+            samples.append(None)
+            if _quota_exhausted():
+                return samples, made + 1, "provider_quota_exhausted"
+    return samples, k, ""
+
+
 def judge(
     candidates: list[dict[str, Any]], chat: Chat | None, *, k: int = 3, call_budget: int = 30,
     readable: Callable[[list[str]], set[str]] | None = None,
@@ -307,19 +340,11 @@ def judge(
         }
         prompt = build_judge_prompt(redacted)
         valid = {ev["handle"] for ev in cand.get("evidence", [])}
-        samples: list[dict[str, Any] | None] = []
-        for _ in range(k):
-            calls_used += 1
-            try:
-                samples.append(parse_judge_response(chat(JUDGE_SYSTEM_PROMPT, prompt), valid))
-            except Exception as exc:
-                logger.warning("retire judge call failed: %s", type(exc).__name__)
-                samples.append(None)
-                if _quota_exhausted():
-                    stop_reason = "provider_quota_exhausted"
-                    break
-        if stop_reason:
-            verdicts[uuid] = _verdict_keep("provider_quota_exhausted")
+        samples, made, stopped = _take_samples(uuid, prompt, valid, chat, k=k, readable=readable)
+        calls_used += made
+        if stopped:
+            verdicts[uuid] = _verdict_keep(stopped)
+            stop_reason = "" if stopped == "erase_in_progress" else stopped
             continue
         verdicts[uuid] = vote(samples, k=k, memory_type=cand["memory_type"])
     return {"verdicts": verdicts, "llm_calls": calls_used, "stop_reason": stop_reason}

@@ -141,6 +141,7 @@ def test_unmerge_list_reaches_qualifying_merge_past_old_100k_cap(tmp_path, capsy
         operation_kind="ENTITY_DELETE",
         request_json=json.dumps({"target_uuid": "P"}),
         before_snapshot_json="{}",
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     journal.mark_committed(not_a_merge, owner_token=oo.process_owner_token())
 

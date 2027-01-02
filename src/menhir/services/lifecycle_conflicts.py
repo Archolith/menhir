@@ -27,6 +27,11 @@ if TYPE_CHECKING:
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.observability import last_provider_quota_exhaustion
 from menhir.infrastructure.pending_actions import PendingActionStore
+from menhir.infrastructure.send_guard import (
+    SendRefused,
+    bind_send_guard,
+    ids_readable_guard,
+)
 from menhir.infrastructure.telemetry import record_lifecycle_action, record_memory_revision, record_mcp_event
 from menhir.infrastructure.telemetry.store import telemetry_store
 
@@ -195,14 +200,23 @@ class LifecycleConflictMixin:
                 covered.add(key)
                 verdicts[key] = None
                 return None, False
+            guard = ids_readable_guard(
+                self.graph_adapter.readable_ids, sorted(key), since=erasure_epochs
+            )
             calls_left -= 1
             try:
-                result = await self.llm.confirm_contradiction(
-                    name_a=str(a.get("name") or ""),
-                    content_a=str(a.get("content") or ""),
-                    name_b=str(b.get("name") or ""),
-                    content_b=str(b.get("content") or ""),
-                )
+                with bind_send_guard(guard):
+                    result = await self.llm.confirm_contradiction(
+                        name_a=str(a.get("name") or ""),
+                        content_a=str(a.get("content") or ""),
+                        name_b=str(b.get("name") or ""),
+                        content_b=str(b.get("content") or ""),
+                    )
+            except SendRefused:
+                calls_left += 1
+                covered.add(key)
+                verdicts[key] = None
+                return None, False
             except Exception:  # LLM call may fail for many reasons; log and leave pending
                 logger.warning("LLM contradiction check failed for group=%s", group_id, exc_info=True)
                 result = None

@@ -9,8 +9,9 @@ uses (base_url / api_key / embed_model), via a plain synchronous ``openai.OpenAI
 
 ``make_view_embedder(settings)`` returns the callable, or ``None`` when no OpenAI-compatible embed
 provider is configured — in which case counters degrade to BM25-only surfacing, never an error.
-The returned callable itself NEVER raises: on any provider error it logs and returns ``None`` so a
-failed embed can never drop the counter write (the bridge writes ``name_embedding=None``).
+On any provider error the returned callable logs and returns ``None``, so a failed embed can never
+drop the counter write (the bridge writes ``name_embedding=None``). The one thing it raises is
+``SendRefused``, and only where the caller bound a send guard: an erase covers the text.
 
 The OpenAI client is built lazily on first embed, so importing / constructing the maintenance
 scheduler does no network I/O.
@@ -33,6 +34,7 @@ from menhir.infrastructure.observability import (
 )
 from menhir.infrastructure.openai_calls import create_embedding
 from menhir.infrastructure.providers import DEFAULT_REQUEST_TIMEOUT_S, ProviderConfig
+from menhir.infrastructure.send_guard import SendRefused, check_send
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +49,7 @@ def make_view_embedder(
     Returns ``None`` when the configured embed provider is not OpenAI-compatible or has no model —
     counters then carry only a BM25 surface. The returned callable resolves its OpenAI client on
     first use and swallows all provider errors (returning ``None``) so surfacing can degrade but a
-    counter write is never lost.
+    counter write is never lost. A bound send guard's ``SendRefused`` passes through.
 
     ``breaker`` is the embed breaker for the same provider (#639): while it refuses, embed returns
     ``None`` without a provider call, and a billing refusal seen here hard-opens it."""
@@ -93,6 +95,7 @@ def make_view_embedder(
         handle = None
         try:
             client = _resolve_client()
+            check_send()  # before the call is announced and counted
             handle = start_llm_usage_call(
                 kind="embedding",
                 model=model,
@@ -107,6 +110,8 @@ def make_view_embedder(
         except Exception as exc:
             if handle is not None:
                 fail_llm_usage_call(handle, exc)
+            if isinstance(exc, SendRefused):
+                raise
             if breaker is not None:
                 breaker.report_quota_refusal_threadsafe(exc)
             logger.warning("View counter embed failed; writing BM25-only", exc_info=True)

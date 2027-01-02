@@ -317,7 +317,6 @@ NOT_APPLICABLE: dict[str, str] = {
         "GetEnrichmentStatusTool renders processing progress through _format_episode_status, "
         "not memory nodes; its free-text processing_error is not filled by this setup."
     ),
-    "view_entropy": "Reports rank and size per View, by id and kind.",
     "watch_enrichment": "Renders processing progress, as get_enrichment_status does.",
     "list_enrichment_queue": (
         "Renders processing rows; their free-text error is not filled by this setup."

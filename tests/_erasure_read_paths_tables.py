@@ -30,6 +30,8 @@ NOT_APPLICABLE: dict[str, str] = {
 WITHOUT_B: dict[str, str] = {
     "mcp:list_entities": "Returns entity names; B's entity names hold no canary.",
     "rest:list_entities": "Returns entity names; B's entity names hold no canary.",
+    "rest:views": "Lists counter Views; this setup writes none for B.",
+    "mcp:view_entropy": "Probes the same Views as rest:views.",
     "mcp:review_inbox": "Labels a conflict with an entity name; B's hold no canary.",
 }
 #: The same for one kind of holder, keyed by whether it is in an unresolved conflict.

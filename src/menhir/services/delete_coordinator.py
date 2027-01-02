@@ -32,6 +32,7 @@ from menhir.domain.memory_types import get_policy
 from menhir.infrastructure import operation_owner as oo
 from menhir.infrastructure.departed_subjects import departures_from_snapshot_node
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
+from menhir.infrastructure.graph_operations_erasure_watermark import ErasedSubjectPrepareError
 from menhir.services import auto_mutation_policy as amp
 from menhir.services.merge_coordinator import _canonical
 from menhir.services.saga_writer_heartbeat import owned_mutation
@@ -62,6 +63,8 @@ SNAPSHOT_FAILED = "SNAPSHOT_FAILED"
 POLICY_DECLINED = "POLICY_DECLINED"
 MISSING_READ_VALUES = "MISSING_READ_VALUES"
 GATE_REFUSED = "GATE_REFUSED"
+ERASE_COVERS_TARGETS = "erase_covers_targets"
+DELETE_FAILED = "DELETE_FAILED"
 
 
 def _relationship_fingerprint(state: Mapping[str, Any]) -> tuple[int, list[str]]:
@@ -79,10 +82,30 @@ def _relationship_fingerprint(state: Mapping[str, Any]) -> tuple[int, list[str]]
     return len(rels), sigs
 
 
+def _merged_results(results: list[dict[str, Any]]) -> dict[str, Any]:
+    """Union per-target results into one result of the same shape.
+
+    A reason survives only when every target carried it, so a partly deleted batch claims nothing.
+    """
+    merged: dict[str, Any] = {
+        "deleted": sorted({u for r in results for u in r.get("deleted") or []}),
+        "skipped": sorted({u for r in results for u in r.get("skipped") or []}),
+        "already_absent": sorted({u for r in results for u in r.get("already_absent") or []}),
+        "newly_unreferenced_evidence": sorted(
+            {u for r in results for u in r.get("newly_unreferenced_evidence") or []}
+        ),
+    }
+    op_ids = [str(r["op_id"]) for r in results if r.get("op_id")]
+    if op_ids:
+        merged["op_ids"] = op_ids
+    reasons = [str(r["reason"]) for r in results if r.get("reason")]
+    if len(reasons) == len(results) and len(set(reasons)) == 1:
+        merged["reason"] = reasons[0]
+    return merged
+
+
 class DeleteDrift(RuntimeError):
     """The graph did not reach the expected after-state (targets still present)."""
-
-
 
 
 @dataclass
@@ -144,13 +167,34 @@ class DeleteCoordinator:
             logger.info("auto delete: proposed %d TTL-expired node(s), none deleted", len(targets))
             return {"deleted": [], "skipped": [], "would_delete": targets,
                     "reason": amp.AUTO_DELETE_PROPOSED}
-        return self._run(
+        result = self._run(
             kind="SESSION_TTL_DELETE",
             targets=targets,
             require_scope="SESSION",
             trigger="demote_ttl_expiry",
             dry_run=dry_run,
         )
+        if result.get("reason") != ERASE_COVERS_TARGETS or len(result.get("skipped") or []) <= 1:
+            return result
+        # One covered item must not stop the sweep's other items; each is tried once alone.
+        alone: list[dict[str, Any]] = []
+        for uuid in result["skipped"]:
+            try:
+                alone.append(self._run(
+                    kind="SESSION_TTL_DELETE",
+                    targets=[uuid],
+                    require_scope="SESSION",
+                    trigger="demote_ttl_expiry",
+                    dry_run=dry_run,
+                ))
+            except Exception as exc:  # noqa: BLE001 - the journal keeps what the item got to
+                logger.warning("SESSION_TTL_DELETE failed for %s: %s", uuid, type(exc).__name__)
+                alone.append({"deleted": [], "skipped": [uuid], "reason": DELETE_FAILED})
+        merged = _merged_results(alone)
+        merged["already_absent"] = sorted(
+            set(result.get("already_absent") or []) | set(merged["already_absent"])
+        )
+        return merged
 
     # ------------------------------------------------------------------ decay delete
     def delete_decayed_node(
@@ -213,6 +257,14 @@ class DeleteCoordinator:
         if not targets:
             return {"deleted": [], "skipped": [], "reason": NOTHING_TO_DELETE}
 
+        # Read BEFORE anything is captured: an erase that starts after this read is caught at PREPARE
+        # instead of being journaled after its purge already ran.
+        try:
+            watermark = self.journal.read_erasure_watermark()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("%s abstained: erase history unreadable: %s", kind, type(exc).__name__)
+            return {"deleted": [], "skipped": targets, "reason": PREPARE_FAILED,
+                    "diagnostics": {"error": type(exc).__name__}}
         # Complete before-snapshot of every target. Reuses the Phase 4 lossless capture, so a deleted
         # node's labels, typed properties, and full incident graph are all preserved.
         try:
@@ -294,8 +346,14 @@ class DeleteCoordinator:
                 before_snapshot_json=snapshot_json,
                 op_id=op_id,
                 owner_token=token,
+                erasure_watermark=watermark,
                 departures=departures,
             )
+        except ErasedSubjectPrepareError:
+            # An erase covers a target: never journal text the erase may have purged.
+            logger.info("%s skipped %s: an erase covers it", kind, present)
+            return {"deleted": [], "skipped": present, "already_absent": already_absent,
+                    "reason": ERASE_COVERS_TARGETS}
         except Exception as exc:  # noqa: BLE001
             logger.warning("%s abstained: PREPARE failed: %s", kind, exc)
             return {"deleted": [], "skipped": present, "reason": PREPARE_FAILED,

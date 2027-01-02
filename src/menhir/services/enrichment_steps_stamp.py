@@ -17,6 +17,7 @@ from menhir.infrastructure.self_binding import (
 from menhir.domain.utils import source_confidence_for
 
 from menhir.infrastructure.publish_fence import FenceLost
+from menhir.infrastructure.send_guard import bind_send_guard
 from menhir.infrastructure.telemetry import (
     record_lifecycle_event,
     record_mcp_event,
@@ -36,6 +37,7 @@ from menhir.services.enrichment_steps_finalize import (
     _fenced_write_off_loop,
     _record_retention_fenced,
     _fence_check,
+    _publish_fence_guard,
     _repair_turn_ids,
     _mark_ready,
     _stamp_progress,
@@ -337,10 +339,12 @@ async def stamp_and_finalize(
             try:
                 # The name came from this episode; an erase of it since the last node ends the claim.
                 await asyncio.to_thread(_fence_check, ctx)
-                corr_result = await correlation_service.check_correlation(
-                    node.uuid, node_query, namespace=namespace,
-                    write_namespace=stored_write_scope if isinstance(stored_write_scope, str) else None,
-                )
+                # A refused send leaves the node unchecked; the next fence check then requeues.
+                with bind_send_guard(_publish_fence_guard(ctx)):
+                    corr_result = await correlation_service.check_correlation(
+                        node.uuid, node_query, namespace=namespace,
+                        write_namespace=stored_write_scope if isinstance(stored_write_scope, str) else None,
+                    )
             except FenceLost:
                 raise
             except Exception as failure:  # noqa: BLE001 - best effort, log type only

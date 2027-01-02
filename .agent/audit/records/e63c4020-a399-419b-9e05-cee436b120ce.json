@@ -1,0 +1,328 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "b557825bc3baa05caa50aec31cd3bd082a5c34b4",
+        "path": "src/menhir/cli/bootstrap.py"
+      },
+      {
+        "blob": "a84002a535a59fc47faa85e48fc0361d86107140",
+        "path": "src/menhir/config/authority_gates.py"
+      },
+      {
+        "blob": "864e522caf89659bd429a37ca007a09be45f4c77",
+        "path": "src/menhir/config/feature_flags.py"
+      },
+      {
+        "blob": "96ebf26ebab691616420f418cc31c0cf100f1c0b",
+        "path": "src/menhir/config/settings_model.py"
+      },
+      {
+        "blob": "e758a0d0f23fe71fc2b6ac0c8feb6e64e863a56d",
+        "path": "src/menhir/core/bootstrap.py"
+      },
+      {
+        "blob": "0f19d2d52047ca2a6d93825daa45b48dfe95db2a",
+        "path": "src/menhir/domain/facet_derivation.py"
+      },
+      {
+        "blob": "c36158284ff91ac08e85b45d00a8e7a8d240a323",
+        "path": "src/menhir/domain/namespace.py"
+      },
+      {
+        "blob": "2df7dcfacc5c6bc46b6640021d14e3963bf64551",
+        "path": "src/menhir/domain/scalar_state_fold.py"
+      },
+      {
+        "blob": "23bcf8864a9f01b87213da256ec77e8af31b453f",
+        "path": "src/menhir/domain/scalar_view_authority.py"
+      },
+      {
+        "blob": "1d9117ac74e32c81e6c18b8776bebe6e95b57d28",
+        "path": "src/menhir/domain/temporal_intent.py"
+      },
+      {
+        "blob": "61b79fe69d9003eaa16eb60431a8c70892c02cd2",
+        "path": "src/menhir/domain/temporal_lexicon.py"
+      },
+      {
+        "blob": "9b6bf87cf6aad4cc736c48cc507c34ee53276414",
+        "path": "src/menhir/domain/typed_assertion.py"
+      },
+      {
+        "blob": "f5622ad2d4ef764f76bc70848f74fb209b27ccb3",
+        "path": "src/menhir/infrastructure/falkor_backend/reads_provenance.py"
+      },
+      {
+        "blob": "768b0e0098ed799165cf38712c468f488585826d",
+        "path": "src/menhir/infrastructure/neo4j_backend/timeline_replay.py"
+      },
+      {
+        "blob": "a6776c23b83d047f128640e8623f592881979efa",
+        "path": "src/menhir/infrastructure/replaced_value_cypher.py"
+      },
+      {
+        "blob": "bdcc50b5d271644aa8d3da9ea0ba5d6061de935e",
+        "path": "src/menhir/infrastructure/scalar_read_guards.py"
+      },
+      {
+        "blob": "90a2a4fffa8871f880252b4a5643ac85ce06947f",
+        "path": "src/menhir/infrastructure/typed_assertion_models.py"
+      },
+      {
+        "blob": "6104279992e261222e56057c0033cd710b58ca87",
+        "path": "src/menhir/infrastructure/typed_assertion_write_repository.py"
+      },
+      {
+        "blob": "2ce658dd8ecd7b64a4b4f541adf73590b4d2af47",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "9c1e87514452a5f1a646b92d1754845002f50de8",
+        "path": "src/menhir/services/recall_service.py"
+      },
+      {
+        "blob": "c8bd3114d9e19724d35cf192d816ec3b5897a3bf",
+        "path": "src/menhir/services/recall_support_adjacency.py"
+      },
+      {
+        "blob": "90b29da0e608bb664a2329cbb56dcd49b2ad2711",
+        "path": "src/menhir/services/recall_support_frontier.py"
+      },
+      {
+        "blob": "1c192f28552b936ec85388e5747a3daee40a372c",
+        "path": "src/menhir/services/replaced_value_match.py"
+      },
+      {
+        "blob": "33712dc9a50ac4058182fd2807d901dcc801cd9c",
+        "path": "src/menhir/services/retire_judge.py"
+      },
+      {
+        "blob": "8d67cd4fc09ebcc9b718f44a210dfb85b6fda770",
+        "path": "src/menhir/services/scalar_state_service.py"
+      },
+      {
+        "blob": "23abeead005d5ef6bfbf21258d55c2b2aa294009",
+        "path": "tests/domain/test_cf58_shared_temporal_lexicon.py"
+      },
+      {
+        "blob": "78a6bb5eb84eecd5c962bc0a60847651c94b2fd4",
+        "path": "tests/domain/test_temporal_intent.py"
+      },
+      {
+        "blob": "beac95ba5a3c5b9b50dfe0c44a06788bc9cd80a5",
+        "path": "tests/infrastructure/test_falkor_operation_matrix_parity.py"
+      },
+      {
+        "blob": "283bf95cbf25ce9c9a4d4e93c3ac8e2403db7846",
+        "path": "tests/infrastructure/test_suppression_turn_source_live.py"
+      },
+      {
+        "blob": "a280238063ca65e86392420d312e5a1d6f70b76e",
+        "path": "tests/infrastructure/test_user_turn_suppression_live.py"
+      },
+      {
+        "blob": "13d6aaf2f21026640e565c60de0d53831a16b5a8",
+        "path": "tests/test_authority_requires_lane.py"
+      },
+      {
+        "blob": "740c0c24fa4a39a771c6be6ded8cadc1a0b521dd",
+        "path": "tests/test_counting_recall_authority_only.py"
+      },
+      {
+        "blob": "5107a1e7307529b6ada5e87fbef6f17cebe46e1e",
+        "path": "tests/test_current_word_beats_past_aside.py"
+      },
+      {
+        "blob": "c5705581689f0378f215acb379684d2f8a04a68b",
+        "path": "tests/test_history_intent_current_advisory.py"
+      },
+      {
+        "blob": "6d6de41e16560d9883fd42d59f9b31161eb89e48",
+        "path": "tests/test_past_period_phrases.py"
+      },
+      {
+        "blob": "fe62dd10041b0045b6ec1a4011b39865ca48faa9",
+        "path": "tests/test_replaced_value_match.py"
+      },
+      {
+        "blob": "8d73e8cafb784715d4045a3ad2ce62c47f02ab08",
+        "path": "tests/test_scalar_view_authority.py"
+      },
+      {
+        "blob": "f19e88dcf0efca73713cb0b6489be9f053bf746c",
+        "path": "tests/test_scalar_view_suppression_provenance_live.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/domain/facet_derivation.py",
+      "src/menhir/services/assertion_pipeline.py",
+      "src/menhir/services/recall_pipeline_run.py",
+      "src/menhir/services/recall_support_adjacency.py",
+      "src/menhir/services/recall_support_frontier.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q --run-online tests/domain/test_cf58_shared_temporal_lexicon.py tests/domain/test_temporal_intent.py tests/infrastructure/test_falkor_operation_matrix_parity.py tests/infrastructure/test_suppression_turn_source_live.py tests/infrastructure/test_user_turn_suppression_live.py tests/test_authority_requires_lane.py tests/test_counting_recall_authority_only.py tests/test_current_word_beats_past_aside.py tests/test_past_period_phrases.py tests/test_history_intent_current_advisory.py tests/test_replaced_value_match.py tests/test_scalar_view_authority.py tests/test_scalar_view_suppression_provenance_live.py (Neo4j 2026.11.0 and falkordblite 1.0.0; counted from one combined run) [411 passed]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "570eaf9532900516f8f25990b3104dfcc8059328dd1e12f22dd6368b0e090a49"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "fb022c2a-59db-4bb1-bb2d-9aae2d1ba25a/F15",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. An impossible date in a question removes the authority answer. 'How many do I have on 2026-02-30' matches the date pattern and is read as a comparison, but the date does not parse, so the lane has no cutoff and skips the slot without a note. A real date mentioned only in an aside also takes over the question."
+    },
+    {
+      "audit": "A12",
+      "finding_id": "f1e78ef0-bd3e-4fae-8597-173f8084791a/F20",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Leftover constants. _HISTORY_CUES and _CURRENT_CUES in temporal_intent.py are read only by a test. This is what is left of the old F18."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "e84cbd42-bd71-4614-83d8-d7670209b724/F22",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. No test covers an impossible date in a question, such as 2026-02-30 (the behaviour is F15). This is what is left of the old F21."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-S4-recheck-erase-gap-pass-2027-01-01.md",
+  "method_version": 1,
+  "prior_review_uuid": "385247d5-5bc5-4fa5-80e0-aec2e7db7e12",
+  "repository": "Archolith/menhir",
+  "review_uuid": "e63c4020-a399-419b-9e05-cee436b120ce",
+  "reviewed_at": "2027-01-02T16:13:15Z",
+  "reviewed_commit": "891af7b9cd2e6db8b41544ae168a3a673671efde",
+  "reviewer": "Claude Code (orchestrator)",
+  "schema": 1,
+  "scope_notes": "Recheck of 385247d5-5bc5-4fa5-80e0-aec2e7db7e12 after an erase stops every later request that would send a memory's text, not a second full review. The diff since 922462154 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "385247d5-5bc5-4fa5-80e0-aec2e7db7e12",
+  "unit": "S3.6.1",
+  "unknowns": [
+    "The rows suppressible_provenance returns on Neo4j and FalkorDB were not compared side by side. The live tests that run on both databases passed on each for #2018; test_scalar_view_suppression_provenance_live.py runs on Neo4j only."
+  ],
+  "unwired_code": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F22.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F20.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "F09 fixed by #2018.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}

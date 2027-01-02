@@ -15,7 +15,7 @@ from typing import Any
 
 from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 from menhir.infrastructure.cypher import EPISODE_NOT_ERASED, EPISODE_NOT_MARKED
-from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
+from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J, CypherDialect
 from menhir.infrastructure.erasure_fence import fence_key_cypher
 from menhir.infrastructure.erasure_receipts import Store
 from menhir.infrastructure.falkor import encode_instant
@@ -79,10 +79,10 @@ class DerivedRederiveMixin(MemoryQueryBase):
             item_kind, item_uuid, namespace
         )
 
-    def _load_derived_rederive_item_impl(
-        self, item_kind: str, item_uuid: str, namespace: str | None = None, *, native: bool = False
+    def _rederive_item_row(
+        self, item_kind: str, item_uuid: str, namespace: str | None, dialect: CypherDialect
     ) -> dict[str, Any] | None:
-        dialect = FALKOR if native else NEO4J
+        """The flagged item's own row (its text, its sources, its fence key), or None."""
         edge_match = self._rederive_edge_match(dialect)
         name_expr = "(" + " + ".join([
             "coalesce(startNode(r).name, '?')", "' '",
@@ -118,11 +118,15 @@ class DerivedRederiveMixin(MemoryQueryBase):
                 """,
                 params=item_params,
             )
-        if not rows:
+        return dict(rows[0]) if rows else None
+
+    def _load_derived_rederive_item_impl(
+        self, item_kind: str, item_uuid: str, namespace: str | None = None, *, native: bool = False
+    ) -> dict[str, Any] | None:
+        dialect = FALKOR if native else NEO4J
+        row = self._rederive_item_row(item_kind, item_uuid, namespace, dialect)
+        if row is None:
             return None
-        row = dict(rows[0])
-        episodes_raw = [str(u) for u in (row.get("episodes") or [])]
-        episodes = list(dict.fromkeys(str(u) for u in (row.get("episodes") or []) if u))
         fence_key = str(row.get("fence_key") or "default")
         # Epoch first, content after: an erase that seals later either moves the epoch (the apply
         # refuses) or shows up in the content statement's own predicates below.
@@ -137,6 +141,8 @@ class DerivedRederiveMixin(MemoryQueryBase):
         fence_row = dict(fence_rows[0]) if fence_rows else {}
         epoch = int(fence_row.get("epoch") or 0)
         fenced = int(fence_row.get("erasing_ops") or 0) > 0
+        episodes_raw = [str(u) for u in (row.get("episodes") or [])]
+        episodes = list(dict.fromkeys(str(u) for u in (row.get("episodes") or []) if u))
         sources: list[str] = []
         source_times: list[str | None] = []
         sources_truncated = False
@@ -213,6 +219,12 @@ class DerivedRederiveMixin(MemoryQueryBase):
                     pairs = pairs[:MAX_REDERIVE_SOURCES]
                 sources = [content for content, _time in pairs]
                 source_times = [time for _content, time in pairs]
+        # The item's own text was read before the epoch. An erase that ran in between changed it, so
+        # a changed or missing row defers the item instead of pairing old text with the new epoch.
+        if not fenced and row != self._rederive_item_row(
+            item_kind, item_uuid, namespace, dialect
+        ):
+            fenced, sources, source_times = True, [], []
         result: dict[str, Any] = {
             "pending": bool(row.get("pending")),
             "flagged_at": row.get("flagged_at"),

@@ -31,6 +31,7 @@ from menhir.infrastructure.graphiti_receipt_fields import (
 )
 from menhir.infrastructure.graphiti_replay_serving import active_replay_context
 from menhir.infrastructure.publish_fence import FenceLost
+from menhir.infrastructure.send_guard import SEND_CHECK_FAILED, SendRefused
 from menhir.services.enrichment_steps_context import (
     logger,
     EnrichmentContext,
@@ -117,6 +118,27 @@ def _fence_check(ctx: EnrichmentContext) -> None:
     """
     if ctx.claim_fence is not None:
         ctx.graph_adapter.backend.check_publish_fence(ctx.claim_fence, ctx.gate_fence)
+
+
+def _publish_fence_guard(ctx: EnrichmentContext) -> Callable[[], None] | None:
+    """Refuse every send of this episode's text once its claim or gate fence no longer holds.
+
+    None without a claim fence (legacy paths). The refusal's cause is always a ``FenceLost``.
+    """
+    if ctx.claim_fence is None:
+        return None
+
+    def _check() -> None:
+        try:
+            _fence_check(ctx)
+        except FenceLost as exc:
+            raise SendRefused(exc.reason) from exc
+        except Exception as exc:
+            # The worker handles FenceLost, so the real fault is only named here.
+            logger.warning("Erase check failed before a send: %s", type(exc).__name__)
+            raise SendRefused(SEND_CHECK_FAILED) from FenceLost(SEND_CHECK_FAILED)
+
+    return _check
 
 
 def _repair_turn_ids(receipt: Any) -> tuple[str, ...]:

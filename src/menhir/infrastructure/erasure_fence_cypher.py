@@ -46,7 +46,9 @@ def fence_idle_match_cypher(var: str, *, fence_var: str = "_ef") -> str:
     )
 
 
-def episode_erasure_lookup_cypher(var: str, *, id_prop: str = "uuid") -> str:
+def episode_erasure_lookup_cypher(
+    var: str, *, id_prop: str = "uuid", id_expr: str | None = None
+) -> str:
     """Bind only markers and active silo erases for a positively matched episode.
 
     Use a scalar comparison on the marker rather than a data-dependent pattern
@@ -54,10 +56,12 @@ def episode_erasure_lookup_cypher(var: str, *, id_prop: str = "uuid") -> str:
     nullable. Filtering only active fences also fails closed if a silo has
     both an idle and an active fence row. ``id_prop`` is the property the marker is keyed on:
     ``uuid``, or ``artifact_uuid`` for a :WorkArtifact and ``question_uuid`` for an :OpenQuestion.
+    ``id_expr`` replaces the ``{var}.{id_prop}`` comparison side with a raw expression.
     """
+    subject = f"{var}.{id_prop}" if id_expr is None else id_expr
     return f"""
 OPTIONAL MATCH (_episode_marker:{ERASURE_MARKER_LABEL})
-WHERE _episode_marker.subject_uuid = {var}.{id_prop}
+WHERE _episode_marker.subject_uuid = {subject}
 {fence_idle_match_cypher(var, fence_var="_episode_fence")}
   AND NOT ({fence_idle_cypher("_episode_fence")})
 """
@@ -78,14 +82,16 @@ def episode_erasure_filter_cypher(var: str) -> str:
     return f"{episode_erasure_lookup_cypher(var)}WITH {var}, _episode_marker, _episode_fence WHERE {EPISODE_ERASURE_CLEAR}"
 
 
-def row_erasure_gate_cypher(var: str, bindings: str, *, id_prop: str = "uuid") -> str:
+def row_erasure_gate_cypher(
+    var: str, bindings: str, *, id_prop: str = "uuid", id_expr: str | None = None
+) -> str:
     """The episode erase guards for any node or edge ``var`` in a multi-variable read.
 
     Keeps ``bindings`` (which must name ``var``) and drops the lookup variables, so gates for
     several variables can follow one another. Apply before ordering, aggregation or a limit.
     """
     return (
-        f"{episode_erasure_lookup_cypher(var, id_prop=id_prop)}"
+        f"{episode_erasure_lookup_cypher(var, id_prop=id_prop, id_expr=id_expr)}"
         f"WITH {bindings}, _episode_marker, _episode_fence WHERE {EPISODE_ERASURE_CLEAR}\n"
         f"WITH {bindings}\n"
     )

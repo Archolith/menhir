@@ -48,7 +48,9 @@
   "tests": [
     "tests/test_hook_center_tool_events.py",
     "tests/test_stale_anchor_verifications.py",
+    "tests/test_erase_stale_anchor_reads_online.py",
     "tests/infrastructure/test_cf106_stale_anchor_tenancy.py",
+    "tests/infrastructure/test_erase_stale_anchor_reads.py",
     "tests/infrastructure/test_issue_923_stale_anchor_uuid_filter.py"
   ],
   "invariants": [

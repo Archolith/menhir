@@ -63,6 +63,7 @@ from menhir.infrastructure.graphiti_helpers import (
     _raw_preview,
 )
 from menhir.infrastructure.observability import (
+    LlmUsageControlSignal,
     reset_llm_operation_label,
     set_llm_operation_label,
 )
@@ -593,6 +594,10 @@ class MenhirOpenAIGenericClient(OpenAIGenericClient):
                     _openai.InternalServerError,
                 ):
                     _record_failed_attempt(prompt_name, sent, got_response=False)
+                    raise
+                except LlmUsageControlSignal:
+                    # A refusal is a control decision, not a provider fault: leave at once, with
+                    # no retry prompt and no failed attempt recorded.
                     raise
                 except Exception as exc:
                     if find_quota_exhaustion(exc) is not None:
