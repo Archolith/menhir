@@ -559,3 +559,41 @@ async def test_consolidation_scan_refusal_reports_node_unchecked(
     )
 
     assert sent == [] and errors == ["scanned"]
+
+
+@pytest.mark.asyncio
+async def test_candidate_vector_fill_refusal_skips_only_the_covered_quote() -> None:
+    covered: set[str] = set()
+    stored: list[str] = []
+    sent: list[str] = []
+
+    class _Embedder:
+        async def embed_query(self, text: str) -> list[float]:
+            if text == "first quote":
+                covered.add("a-1")
+
+            async def send():
+                sent.append(text)
+                return [0.5, 0.5]
+
+            return await acall_with_rate_limit_backoff(send, label="test.fill")
+
+    adapter = SimpleNamespace(
+        namespace_erasure_epochs=lambda: [],
+        readable_ids=lambda ids, *, since: set(ids) - covered,
+        unembedded_candidate_assertions=lambda *, uuid, limit: [
+            {"assertion_id": "a-1", "stated_span": "first quote"},
+            {"assertion_id": "a-2", "stated_span": "second quote"},
+        ],
+        store_candidate_assertion_vectors=lambda *, rows, embed_version: (
+            stored.extend(row["assertion_id"] for row in rows) or len(rows)
+        ),
+    )
+    service = CandidateService(
+        graph_adapter=adapter,
+        lifecycle_service=SimpleNamespace(graphiti_client=_Embedder()),
+        assertion_embed_version="v1",
+    )
+
+    assert await service.fill_missing_vectors() == 1
+    assert sent == ["second quote"] and stored == ["a-2"]

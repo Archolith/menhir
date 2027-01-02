@@ -1,4 +1,4 @@
-"""Scheduler task: advance structured candidate approvals that wait on an evidence episode."""
+"""Scheduler task: advance structured candidate approvals and fill missing assertion vectors."""
 
 from __future__ import annotations
 
@@ -27,6 +27,8 @@ async def advance_candidate_approvals(
     ``failed`` between the listing and the call is reported ``skipped`` and left untouched (it
     would otherwise restart at agent tier). A stale ``rejecting`` candidate is resumed through
     ``CandidateService.reject``, which re-claims it under a new token before it erases and deletes.
+    After the loop it fills missing assertion vectors (also when nothing was listed) and reports
+    how many were embedded.
     """
     cutoff = (datetime.now(UTC) - timedelta(seconds=binding_stale_s)).isoformat()
     rows = await asyncio.to_thread(
@@ -55,6 +57,15 @@ async def advance_candidate_approvals(
             skipped += 1
         else:
             failed += 1
+    embedded = 0
+    try:
+        embedded = int(await candidate_service.fill_missing_vectors(limit=20))
+    except Exception as exc:
+        errors += 1
+        logger.warning(
+            "advance_candidate_approvals: fill_missing_vectors raised (%s)",
+            type(exc).__name__,
+        )
     return {
         "listed": len(rows),
         "advanced": advanced,
@@ -62,4 +73,5 @@ async def advance_candidate_approvals(
         "failed": failed,
         "skipped": skipped,
         "errors": errors,
+        "embedded": embedded,
     }

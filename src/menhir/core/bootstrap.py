@@ -26,6 +26,7 @@ from menhir.infrastructure.graph_backend import (
     release_graph_store,
     runtime_graph_backend,
 )
+from menhir.infrastructure.view_embedder import view_embedder_version
 from menhir.services import CandidateService, ContextBuilderService, IngestService, RecallService, ScoringService, LifecycleService
 from menhir.services.projection_reconciliation import ProjectionWorkerRegistration
 
@@ -337,6 +338,7 @@ def build_memory_services(
             graph_adapter=graph_adapter,
             lifecycle_service=lifecycle_service,
             ingest_service=ingest_service,
+            assertion_embed_version=view_embedder_version(settings),
         )
         return BuildArtifacts(
             settings=settings,
