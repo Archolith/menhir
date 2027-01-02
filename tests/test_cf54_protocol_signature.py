@@ -17,7 +17,7 @@ from menhir.services.scalar_consolidation import ScalarConsolidationGraph
 
 _FAKE_SELF = object()
 _KWARG = "scalar_history_enabled"
-_DEFAULT = False
+_DEFAULT = None  # the adapter's own setting applies (#1919)
 
 
 def _protocol_sig() -> inspect.Signature:

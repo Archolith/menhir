@@ -528,6 +528,104 @@ def test_turn_committed_after_the_lookup_and_before_the_seal(
     world.assert_clean(subject)
 
 
+def _after_first_lookup(
+    world: _World, monkeypatch: pytest.MonkeyPatch, commit: Callable[[], Any]
+) -> None:
+    """Run ``commit`` once, right after the erase has listed what it covers."""
+    lookup = world.adapter.erasure_evidence_uuids
+    done: list[bool] = []
+
+    def lookup_then_commit(node_uuid: str, **kwargs: Any) -> list[str]:
+        found = lookup(node_uuid, **kwargs)
+        if not done:
+            done.append(True)
+            commit()
+        return found
+
+    monkeypatch.setattr(world.adapter, "erasure_evidence_uuids", lookup_then_commit)
+
+
+def test_message_committed_after_the_lookup_and_before_the_seal(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#2035: the seal finds the message an approval saved since the lookup, and its twin."""
+    subject = world.subject()
+    cand = world.add()["uuid"]
+    saved: list[str] = []
+
+    def commit() -> None:
+        message = world.unlinked_episode(cand, monkeypatch)
+        saved.extend([message, world.ready(message, subject)])
+
+    _after_first_lookup(world, monkeypatch, commit)
+
+    out = world.erase(cand)
+
+    assert len(saved) == 2
+    assert out["reason"] == "erased", out
+    assert [world.exists(u) for u in saved] == [False, False]
+    world.assert_clean(subject)
+
+
+def test_erase_report_counts_a_message_committed_before_the_seal(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The report counts one more deleted node than the same erase with no message."""
+    quiet = world.add(cluster=f"quiet-{world.word}", quote="Apollo Service seats 6 quietly")
+    plain = world.erase(quiet["uuid"])
+    cand = world.add()["uuid"]
+    _after_first_lookup(world, monkeypatch, lambda: world.unlinked_episode(cand, monkeypatch))
+
+    out = world.erase(cand)
+
+    assert out["graph_deleted"] == plain["graph_deleted"] + 1, (plain, out)
+
+
+def test_second_message_committed_before_the_seal_of_the_first(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Erasing a failed attempt's message also covers the one a retry saves meanwhile."""
+    cand, first = world.ingesting()
+    world.park_failed(first)
+    assert world.approve(cand)["reason"] == "episode_failed"
+    lookup = world.adapter.erasure_evidence_uuids
+    saved: list[str] = []
+
+    def lookup_then_commit(node_uuid: str, **kwargs: Any) -> list[str]:
+        found = lookup(node_uuid, **kwargs)
+        if node_uuid == first and not saved:
+            saved.append(world.unlinked_episode(cand, monkeypatch))
+        return found
+
+    monkeypatch.setattr(world.adapter, "erasure_evidence_uuids", lookup_then_commit)
+
+    out = world.erase(first)
+
+    assert out["reason"] == "erased", out
+    assert [world.holds(u) for u in saved] == [False]  # an empty tombstone stays
+    world.assert_clean()
+
+
+def test_turn_of_an_erased_suggestion_committed_before_the_seal(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Erasing a suggestion while its approval commits: the approval's turn goes with it."""
+    subject = world.subject()
+    cand = world.add(entity_uuid=subject)["uuid"]
+
+    def commit() -> None:
+        assert world.approve(cand)["status"] == "approved"
+        world.assert_approved_copies({"cand": cand, "turn": turn_id(cand), "subject": subject})
+
+    _after_first_lookup(world, monkeypatch, commit)
+
+    out = world.erase(cand)
+
+    assert out["reason"] == "erased", out
+    assert not world.exists(turn_id(cand))
+    world.assert_clean(subject)
+
+
 # --------------------------------------------------------------------------- existing guarantees
 
 

@@ -273,7 +273,10 @@ def test_service_forwards_reconcile_attribute_to_the_gate(monkeypatch):
     monkeypatch.setattr(type(service), "ensure_activated", lambda self: None)
     monkeypatch.setattr(type(service), "_make_self_seam", lambda self: (lambda _ns: None))
     from unittest.mock import MagicMock
+    from menhir.infrastructure.publish_fence import GateFence
+
     service._adapter = MagicMock()
+    service._adapter.read_gate_fence.return_value = GateFence(epoch=0)
     service._service = MagicMock()
     service._perceiver_version = "test"
     service._embed = None

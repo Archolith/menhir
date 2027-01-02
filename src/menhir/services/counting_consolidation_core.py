@@ -204,7 +204,7 @@ class CountingConsolidationGraph(Protocol):
     ) -> list[dict[str, Any]]: ...
 
     def scalar_state_service(
-        self, *, scalar_history_enabled: bool = False, counting_enabled: bool | None = None,
+        self, *, scalar_history_enabled: bool | None = None, counting_enabled: bool | None = None,
     ) -> Any: ...
 
 

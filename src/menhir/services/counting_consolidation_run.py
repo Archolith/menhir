@@ -223,6 +223,7 @@ def run_counting_consolidation(
                     gate = graph_adapter.read_gate_fence(namespace)
                     if gate.erasing_ops > 0:
                         raise CopyFenced("erasing_ops")
+                    decide_ctx.read_epoch = gate.epoch
                     rows = graph_adapter.load_next_counting_batch(
                         namespace,
                         perceiver_version=perceiver_version,
@@ -351,6 +352,7 @@ def run_counting_consolidation(
                 if match:
                     # Undecided leftovers (a crash between persist and decide, or a binding repaired
                     # later) are decided here; until then they fold as uncertain, never counted.
+                    decide_ctx.read_epoch_now()
                     _decide_and_rebuild(
                         decide_ctx,
                         graph_adapter.undecided_count_occurrences(
@@ -358,6 +360,7 @@ def run_counting_consolidation(
                             limit=UNDECIDED_SWEEP_LIMIT))
                     # Re-decide (R3-2/R3-8/R3-16): uncertain rows and rows whose target died,
                     # oldest first, inside the shared budget, at most MAX_DECIDE_ATTEMPTS each.
+                    decide_ctx.read_epoch_now()
                     _decide_and_rebuild(
                         decide_ctx,
                         graph_adapter.redecide_count_occurrences(

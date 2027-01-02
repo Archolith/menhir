@@ -5,10 +5,9 @@ Part of EpisodeLifecycleRepository; composed by menhir.infrastructure.episode_li
 
 from __future__ import annotations
 
-import uuid as uuidlib
 from typing import TYPE_CHECKING, Any
 
-from menhir.domain.candidate_write import TURN_ID_NAMESPACE
+from menhir.domain.candidate_write import approval_turn_id
 from menhir.domain.episode_nodes import graphiti_episode_cypher
 
 from menhir.domain.namespace import normalize_namespace
@@ -20,11 +19,6 @@ if TYPE_CHECKING:
 def _silo(namespace: object, group_id: object = None) -> str:
     """Same precedence as the delete cascade's namespace key: namespace, then group_id."""
     return normalize_namespace(namespace if namespace is not None else group_id)
-
-
-def _candidate_turn_id(candidate_uuid: str) -> str:
-    """The deterministic approval turn id of a structured candidate."""
-    return str(uuidlib.uuid5(TURN_ID_NAMESPACE, "cand:" + candidate_uuid))
 
 
 def _candidate_of_session(session_id: object) -> str:
@@ -52,7 +46,7 @@ def _named_candidates(rows: list[dict[str, Any]], home: str) -> list[str]:
         for copied in row.get("copied_from") or []:
             _append_evidence(named, copied, "")
         candidate = _candidate_of_session(row.get("turn_session"))
-        if (candidate and row.get("turn_id") == _candidate_turn_id(candidate)
+        if (candidate and row.get("turn_id") == approval_turn_id(candidate)
                 and _silo(row.get("t_namespace")) == home):
             _append_evidence(named, candidate, "")
     return named
@@ -365,7 +359,7 @@ class EpisodeTwinMixin:
             """,
             params={
                 "uuid": node_uuid,
-                "candidate_turn_id": _candidate_turn_id(node_uuid),
+                "candidate_turn_id": approval_turn_id(node_uuid),
             },
         )
         if not rows:
@@ -429,7 +423,7 @@ class EpisodeTwinMixin:
             )
             for item in expanded:
                 _append_evidence(result, item, node_uuid)
-            turn_id = _candidate_turn_id(owner)
+            turn_id = approval_turn_id(owner)
             existing = self._execute(
                 """
                 MATCH (t:TurnEvidence {turn_id: $turn_id})

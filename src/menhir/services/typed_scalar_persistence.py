@@ -9,6 +9,7 @@ from menhir.domain.assertion_operations import is_counting_occurrence
 from menhir.domain.typed_assertion import TypedAssertion
 from menhir.infrastructure import consolidation_audit as _audit
 from menhir.infrastructure.publish_fence import CopyFenced
+from menhir.infrastructure.turn_evidence_repository import CountingFenceLost
 from menhir.services.typed_scalar_rules import (
     PERCEPTION_EVIDENCE_TIER,
     LookupNamespaceEntities,
@@ -81,11 +82,15 @@ def _observation_embedding(
     embed: "Callable[[str], list[float] | None] | None", embed_version: str | None,
     stated_span: str | None,
 ) -> list[float] | None:
-    """Embedding of the stated span, or None without an embedder or on a provider error."""
+    """Embedding of the stated span, or None without an embedder or on a provider error.
+
+    ``embed`` may refuse to send the span (an erase, a lost claim); that reaches the caller."""
     if embed is None or not embed_version or not stated_span:
         return None
     try:
         return embed(stated_span)
+    except (CopyFenced, CountingFenceLost):
+        raise
     except Exception:
         logger.warning("write-time observation embed failed; leaving for backfill", exc_info=True)
         return None

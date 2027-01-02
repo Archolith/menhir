@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from menhir.domain.candidate_write import approval_turn_id
 from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J, CypherDialect, dialect_for
 from menhir.infrastructure.erasure_fence_cypher import (  # noqa: F401  (re-exported)
@@ -325,6 +326,17 @@ _TARGET_KEYS_CYPHER = _fill(
     KN=fence_key_cypher("n"),
 )
 
+#: Step 3: the evidence messages copied out of a target. An approval can save one between the
+#: erase's lookup and its seal; under the fence lock no more can be written.
+_TARGET_COPIES_CYPHER = _fill(
+    """
+    MATCH (e:Episodic)
+    WHERE any(u IN coalesce(e.copied_from_uuids, []) WHERE u IN $targets) AND @KE@ IN $keys
+    RETURN DISTINCT e.uuid AS uuid
+    """,
+    KE=fence_key_cypher("e"),
+)
+
 #: Step 3a: lock the target queue nodes (the targets, and the queue node of any twin target).
 _LOCK_QUEUE_NODES_CYPHER = _fill(
     """
@@ -560,9 +572,12 @@ def _seal_memory_body(
         owns=owns,
         cas_epochs=cas_epochs,
     )
-    # 3. lock the target queue nodes (separate statement), then read the closure under lock.
+    # 3. lock the target queue nodes (separate statement), then read the closure under lock. An
+    #    approval may have saved its message or its turn since the targets were listed (#2035).
+    copies = tx.execute(_TARGET_COPIES_CYPHER, {"targets": targets, "keys": keys})
+    with_copies = [*targets, *(str(r["uuid"]) for r in copies if r["uuid"] not in targets)]
     locked = tx.execute(
-        _LOCK_QUEUE_NODES_CYPHER, {"targets": targets, "keys": keys, "nonce": nonce}
+        _LOCK_QUEUE_NODES_CYPHER, {"targets": with_copies, "keys": keys, "nonce": nonce}
     )
     # 3a. A5: for an attempt's seal, re-read the target keys right after the queue-node locks and
     #     refuse to commit for a target set that changed since the seal began. An old attempt's
@@ -574,7 +589,8 @@ def _seal_memory_body(
         }:
             raise _Retry()
     qs = [str(u) for u in (locked[0].get("qs") if locked else []) or []]
-    rows = tx.execute(SEAL_CLOSURE_CYPHER, {"qs": qs, "keys": keys, "targets": targets})
+    turns = [*targets, *(approval_turn_id(u) for u in targets)]
+    rows = tx.execute(SEAL_CLOSURE_CYPHER, {"qs": qs, "keys": keys, "targets": turns})
     row = rows[0] if rows else {}
     items: dict[str, str] = dict(target_key)
     for group in ("queues", "turns", "projections", "raw_captures"):

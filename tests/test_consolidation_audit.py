@@ -267,7 +267,10 @@ def test_extract_audit_preserves_bounded_per_sample_proposal_identity(monkeypatc
     )
     monkeypatch.setattr(type(service), "ensure_activated", lambda self: None)
     monkeypatch.setattr(type(service), "_make_self_seam", lambda self: (lambda _ns: None))
+    from menhir.infrastructure.publish_fence import GateFence
+
     service._adapter = MagicMock()
+    service._adapter.read_gate_fence.return_value = GateFence(epoch=0)
     service._service = MagicMock()
     service._perceiver_version = "test"
     service._embed = None

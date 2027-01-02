@@ -34,6 +34,7 @@
     "src/menhir/infrastructure/view_embedder.py#make_view_embedder"
   ],
   "tests": [
+    "tests/test_history_visibility_after_delete_online.py",
     "tests/test_timeline_kind.py",
     "tests/test_view_class_metric.py",
     "tests/test_view_counter_embedding.py",

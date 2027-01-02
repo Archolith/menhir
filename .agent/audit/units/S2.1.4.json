@@ -25,6 +25,7 @@
     "src/menhir/services/typed_scalar_service.py#ensure_scalar_state_activated"
   ],
   "tests": [
+    "tests/test_erase_stops_model_calls_online.py",
     "tests/services/test_cf77_seam_types_single_source.py",
     "tests/test_counting_extract_v2.py",
     "tests/test_counting_extraction.py",

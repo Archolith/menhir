@@ -14,7 +14,7 @@ from menhir.domain.count_decide import (
 from menhir.domain.count_match import (
     RELATED_PER_CANDIDATE, RELATED_POOL_LIMIT, related_sets, relation_needles, relation_tokens,
 )
-from menhir.infrastructure.publish_fence import CopyFenced
+from menhir.infrastructure.publish_fence import CopyFenced, refuse_if_gate_moved
 from menhir.services.counting_consolidation_core import logger
 from menhir.services.counting_consolidation_rebuild import _rebuild_incomplete, _rebuild_subject
 
@@ -45,6 +45,20 @@ class _DecideContext:
     embed_version: str | None
     #: shared by the whole pass, see `_rebuild_subjects`.
     rebuilds_failed: set[tuple[str, str]] = field(default_factory=set)
+    #: the namespace's erase epoch, read by `read_epoch_now` or the page before the rows.
+    read_epoch: int = 0
+
+    def read_epoch_now(self) -> None:
+        """Read the erase epoch the next rows belong to; refuses while an erase is open."""
+        gate = self.graph.read_gate_fence(self.namespace)
+        refuse_if_gate_moved(gate, None)
+        self.read_epoch = gate.epoch
+
+    def before_send(self) -> None:
+        """Before each model or embedding call: nothing was erased since the rows were read, and
+        the claim is still ours. In this order: an erase also ends the claim."""
+        refuse_if_gate_moved(self.graph.read_gate_fence(self.namespace), self.read_epoch)
+        self.fence()
 
 
 def _key_vectors(ctx: _DecideContext, rows: list[dict[str, Any]]) -> dict[str, list[float]]:
@@ -57,6 +71,7 @@ def _key_vectors(ctx: _DecideContext, rows: list[dict[str, Any]]) -> dict[str, l
         text = key_text(row)
         if not text:
             continue
+        ctx.before_send()
         try:
             vec = ctx.embed(text)
         except Exception:
@@ -136,8 +151,11 @@ def _decide_and_rebuild(
             decided = False
         else:
             prompt = build_decide_prompt(need)
-            samples = [parse_decide_response(ctx.llm(DECIDE_SYSTEM_PROMPT, prompt.user), prompt)
-                       for _ in range(DECIDE_K)]
+            samples = []
+            for _ in range(DECIDE_K):
+                ctx.before_send()
+                samples.append(parse_decide_response(
+                    ctx.llm(DECIDE_SYSTEM_PROMPT, prompt.user), prompt))
             voted = vote(samples, [str(rs.candidate["assertion_id"]) for rs in need], k=DECIDE_K)
     outcome = apply_decide_rules(sets, voted, decided=decided,
                                  current_version=ctx.perceiver_version)

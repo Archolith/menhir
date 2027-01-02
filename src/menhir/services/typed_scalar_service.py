@@ -10,7 +10,7 @@ from typing import Any, Callable
 from menhir.domain.namespace import normalize_namespace
 from menhir.domain.typed_assertion import TypedAssertion
 from menhir.infrastructure import consolidation_audit as _audit
-from menhir.infrastructure.publish_fence import CopyFenced
+from menhir.infrastructure.publish_fence import CopyFenced, refuse_if_gate_moved
 from menhir.services.typed_scalar_persistence import (
     bind_and_persist_typed_scalars,
     repair_pending_bindings,
@@ -147,6 +147,30 @@ class TypedScalarPerceptionService:
         seam = getattr(self._adapter, "find_entities_by_relation_said_seam", None)
         return seam if callable(seam) else None
 
+    def _send_check(
+        self, namespace: str | None, read_epoch: int, write_guard: Callable[[], None] | None,
+    ) -> Callable[[], None]:
+        """The check `perceive_and_persist` runs before each model and embedding call."""
+        def _check() -> None:
+            # The erase first: it also ends a counting claim, and is the better reason.
+            refuse_if_gate_moved(self._adapter.read_gate_fence(namespace), read_epoch)
+            if write_guard is not None:
+                write_guard()
+        return _check
+
+    def _checked_embed(
+        self, before_send: Callable[[], None],
+    ) -> Callable[[str], list[float] | None] | None:
+        """The embedder with `before_send` run ahead of each call, or None without one."""
+        embed = self._embed
+        if embed is None:
+            return None
+
+        def _embed_checked(text: str) -> list[float] | None:
+            before_send()
+            return embed(text)
+        return _embed_checked
+
     def perceive_and_persist(
         self, episodes: list[Any], llm_complete: LlmComplete, *, read_epoch: int, k: int = 3,
         threshold: float = 2 / 3, namespace: str | None = None,
@@ -170,7 +194,9 @@ class TypedScalarPerceptionService:
 
         `read_epoch` is the namespace's erase epoch, read before the caller loaded `episodes`; every
         write is admitted against it (ADR 0028). A write refused because its source is marked erased
-        is counted in `refused`; any other refusal raises ``CopyFenced``.
+        is counted in `refused`; any other refusal raises ``CopyFenced``. The same epoch and
+        `write_guard` are checked before every model and embedding call, so text erased during one
+        call is not sent in the next. A rate-limit retry inside one call is not checked again.
 
         `report_clean_turns` adds `clean_turns`: the episode uuids every sample read in full, the
         only turns where an empty result is evidence of no output (ADR 0011 evaluation receipt).
@@ -228,7 +254,10 @@ class TypedScalarPerceptionService:
         unclean: list[set[int | None]] = []
         track_unclean = defer_rebuild or report_clean_turns
 
+        before_send = self._send_check(namespace, read_epoch, write_guard)
+
         def _extract_once() -> list[TypedScalarProposal]:
+            before_send()
             extra: dict[str, Any] = {}
             if track_unclean:
                 marks: set[int | None] = set()
@@ -309,7 +338,7 @@ class TypedScalarPerceptionService:
             lookup_namespace_entities=getattr(
                 self._adapter, "lookup_entities_by_normalized_names", None),
             lookup_relation_entities=self._relation_binding_seam(),
-            embed=self._embed, embed_version=self._embed_version,
+            embed=self._checked_embed(before_send), embed_version=self._embed_version,
         )
         out["decisions"] = len(decisions)
         out["committed"] = sum(1 for d in decisions if d.committed)

@@ -511,7 +511,7 @@
     "transaction": 1
   },
   "src/menhir/infrastructure/erasure_fence.py": {
-    "query": 26,
+    "query": 27,
     "transaction": 5
   },
   "src/menhir/infrastructure/erasure_fence_attempts.py": {

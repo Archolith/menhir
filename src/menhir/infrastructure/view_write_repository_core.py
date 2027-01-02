@@ -9,7 +9,7 @@ import logging
 from typing import Any
 
 from menhir.infrastructure.erasure_fence_cypher import fence_idle_cypher
-from menhir.infrastructure.publish_fence import NEW_TEXT, CopyFenced, NewText, read_gate_fence
+from menhir.infrastructure.publish_fence import NEW_TEXT, NewText, read_gate_fence, refuse_if_gate_moved
 
 try:  # neo4j is a hard runtime dep; guard the import so unit imports without the driver still load.
     from neo4j.exceptions import ConstraintError as _Neo4jConstraintError
@@ -43,11 +43,7 @@ def read_epoch_param(read_epoch: int | NewText) -> int | None:
 
 def raise_if_copy_fenced(neo4j: object, namespace_key: str, epoch: int | None) -> None:
     """Name the fence as the reason of a refused View write; return when it is not."""
-    gate = read_gate_fence(neo4j, namespace_key)
-    if gate.erasing_ops:
-        raise CopyFenced("erasing_ops")
-    if epoch is not None and gate.epoch != epoch:
-        raise CopyFenced("epoch_moved")
+    refuse_if_gate_moved(read_gate_fence(neo4j, namespace_key), epoch)
 
 
 class ViewWriteConflict(ValueError):
