@@ -41,7 +41,7 @@
         "path": "src/menhir/domain/temporal.py"
       },
       {
-        "blob": "a5c68f0a024a21bd3c6461be9cedc91f12943f14",
+        "blob": "1d9117ac74e32c81e6c18b8776bebe6e95b57d28",
         "path": "src/menhir/domain/temporal_intent.py"
       },
       {
@@ -228,15 +228,15 @@
   ],
   "linked_review_path": ".agent/reviews/menhir-section-audit-S3-S4-recheck-erase-in-progress-2027-01-01.md",
   "method_version": 1,
-  "prior_review_uuid": "a039c6f5-62f0-4a0b-abbc-8405bfc71df9",
+  "prior_review_uuid": "2815db21-9e43-45ad-bf21-fa8e494017d7",
   "repository": "Archolith/menhir",
-  "review_uuid": "85b14888-ba96-49b9-b76d-cfbf25e813f6",
-  "reviewed_at": "2027-01-01T23:30:17Z",
-  "reviewed_commit": "991fe851d17f1b825c4343b8245f0f944682500b",
+  "review_uuid": "3a2229ed-55e1-4f49-a4ab-a5a6eb10217b",
+  "reviewed_at": "2027-01-02T00:44:13Z",
+  "reviewed_commit": "cc76edbe5562b4eda1d6cdefec65d322c91f1c58",
   "reviewer": "Claude Code (orchestrator)",
   "schema": 1,
-  "scope_notes": "Recheck of a039c6f5-62f0-4a0b-abbc-8405bfc71df9 after reads and model calls were made to respect a running erase, not a second full review. The diff since bab4094f6 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
-  "supersedes_review_uuid": "a039c6f5-62f0-4a0b-abbc-8405bfc71df9",
+  "scope_notes": "Recheck of 2815db21-9e43-45ad-bf21-fa8e494017d7 after reads and model calls were made to respect a running erase, not a second full review. The diff since c5699df93 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "2815db21-9e43-45ad-bf21-fa8e494017d7",
   "unit": "S3.3.3",
   "unknowns": [
     "The unit's tests were run offline for this record; the new both-engine recall test was skipped there. It passed on Neo4j 2026.11.0 and falkordblite 1.0.0 at a3a1b4091, with the same temporal and recall-frontier code."

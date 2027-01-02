@@ -61,7 +61,7 @@
         "path": "src/menhir/domain/scalar_view_authority.py"
       },
       {
-        "blob": "a5c68f0a024a21bd3c6461be9cedc91f12943f14",
+        "blob": "1d9117ac74e32c81e6c18b8776bebe6e95b57d28",
         "path": "src/menhir/domain/temporal_intent.py"
       },
       {
@@ -161,6 +161,10 @@
         "path": "tests/test_history_intent_current_advisory.py"
       },
       {
+        "blob": "6d6de41e16560d9883fd42d59f9b31161eb89e48",
+        "path": "tests/test_past_period_phrases.py"
+      },
+      {
         "blob": "fe62dd10041b0045b6ec1a4011b39865ca48faa9",
         "path": "tests/test_replaced_value_match.py"
       },
@@ -183,11 +187,11 @@
     "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
     "test_results": [
       {
-        "command": "python -m pytest -q --run-online tests/domain/test_cf58_shared_temporal_lexicon.py tests/domain/test_temporal_intent.py tests/infrastructure/test_falkor_operation_matrix_parity.py tests/infrastructure/test_suppression_turn_source_live.py tests/infrastructure/test_user_turn_suppression_live.py tests/test_authority_requires_lane.py tests/test_counting_recall_authority_only.py tests/test_current_word_beats_past_aside.py tests/test_history_intent_current_advisory.py tests/test_replaced_value_match.py tests/test_scalar_view_authority.py tests/test_scalar_view_suppression_provenance_live.py (Neo4j 2026.11.0 and falkordblite 1.0.0; counted from one combined run) [312 passed]",
+        "command": "python -m pytest -q --run-online tests/domain/test_cf58_shared_temporal_lexicon.py tests/domain/test_temporal_intent.py tests/infrastructure/test_falkor_operation_matrix_parity.py tests/infrastructure/test_suppression_turn_source_live.py tests/infrastructure/test_user_turn_suppression_live.py tests/test_authority_requires_lane.py tests/test_counting_recall_authority_only.py tests/test_current_word_beats_past_aside.py tests/test_past_period_phrases.py tests/test_history_intent_current_advisory.py tests/test_replaced_value_match.py tests/test_scalar_view_authority.py tests/test_scalar_view_suppression_provenance_live.py (Neo4j 2026.11.0 and falkordblite 1.0.0; counted from one combined run) [411 passed]",
         "result": "pass"
       }
     ],
-    "unit_definition_digest": "5ab7b795660938f70f9d7d51936fc53469a818966e32a6ac4a4ead414200daf4"
+    "unit_definition_digest": "570eaf9532900516f8f25990b3104dfcc8059328dd1e12f22dd6368b0e090a49"
   },
   "exclusions": [],
   "findings": [
@@ -215,15 +219,15 @@
   ],
   "linked_review_path": ".agent/reviews/menhir-section-audit-S3-S4-recheck-erase-in-progress-2027-01-01.md",
   "method_version": 1,
-  "prior_review_uuid": "e84cbd42-bd71-4614-83d8-d7670209b724",
+  "prior_review_uuid": "b2f4f822-0cc7-4e7f-a8ad-7960c53193f1",
   "repository": "Archolith/menhir",
-  "review_uuid": "beeb60d6-e1c7-41b6-bb85-8a3dd69cf7de",
-  "reviewed_at": "2027-01-01T23:30:17Z",
-  "reviewed_commit": "991fe851d17f1b825c4343b8245f0f944682500b",
+  "review_uuid": "d475f34a-4b2f-4c63-9ffc-6490050f21c4",
+  "reviewed_at": "2027-01-02T00:44:13Z",
+  "reviewed_commit": "cc76edbe5562b4eda1d6cdefec65d322c91f1c58",
   "reviewer": "Claude Code (orchestrator)",
   "schema": 1,
-  "scope_notes": "Recheck of e84cbd42-bd71-4614-83d8-d7670209b724 after reads and model calls were made to respect a running erase, not a second full review. The diff since bab4094f6 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
-  "supersedes_review_uuid": "e84cbd42-bd71-4614-83d8-d7670209b724",
+  "scope_notes": "Recheck of b2f4f822-0cc7-4e7f-a8ad-7960c53193f1 after reads and model calls were made to respect a running erase, not a second full review. The diff since c5699df93 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "b2f4f822-0cc7-4e7f-a8ad-7960c53193f1",
   "unit": "S3.6.1",
   "unknowns": [
     "The rows suppressible_provenance returns on Neo4j and FalkorDB were not compared side by side. The live tests that run on both databases passed on each for #2018; test_scalar_view_suppression_provenance_live.py runs on Neo4j only."

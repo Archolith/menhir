@@ -1,0 +1,450 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "f0fa97d55091e97bd722b3b5d17bf153bcd6dab4",
+        "path": "src/menhir/api/routes_bootstrap.py"
+      },
+      {
+        "blob": "dec7379f289b8e6bb84f187e606a71e6ad8d1831",
+        "path": "src/menhir/api/routes_support_context.py"
+      },
+      {
+        "blob": "e2eaded59a5f5be31adf0f627df25758d55048c2",
+        "path": "src/menhir/api/routes_support_core.py"
+      },
+      {
+        "blob": "e35816e0b09155f193f4a7081419e16fda2fa4e6",
+        "path": "src/menhir/cli/hook.py"
+      },
+      {
+        "blob": "96ebf26ebab691616420f418cc31c0cf100f1c0b",
+        "path": "src/menhir/config/settings_model.py"
+      },
+      {
+        "blob": "abad2ad28d73048576653095b0db9348c647dbb1",
+        "path": "src/menhir/core/backend_runtime_data_ops_recall.py"
+      },
+      {
+        "blob": "edbfd50cb42b8b96d56d3e54f0c7391363e0ce25",
+        "path": "src/menhir/core/backend_runtime_data_ops_records.py"
+      },
+      {
+        "blob": "e667157ba29ada3e73ab950603d52d7b8ce14edc",
+        "path": "src/menhir/core/reader_identity.py"
+      },
+      {
+        "blob": "7280095ad2e8fba4363138f278e1340aecf0e798",
+        "path": "src/menhir/core/runtime_support.py"
+      },
+      {
+        "blob": "e18303f712d16bc58ea9290ee7aa5afd99bcce78",
+        "path": "src/menhir/domain/bootstrap_scope.py"
+      },
+      {
+        "blob": "c36158284ff91ac08e85b45d00a8e7a8d240a323",
+        "path": "src/menhir/domain/namespace.py"
+      },
+      {
+        "blob": "2a1bfba232c3f1705f2ff73385c9065a190ea3ac",
+        "path": "src/menhir/domain/recall.py"
+      },
+      {
+        "blob": "d8cbb37b9d0af78c59fedccb902184865e9e6dfe",
+        "path": "src/menhir/domain/recall_visibility.py"
+      },
+      {
+        "blob": "3fe1f650bbc78058a5906eda49a9019e7a0a111f",
+        "path": "src/menhir/domain/retrieval_tuning.py"
+      },
+      {
+        "blob": "80d5f92a212dfcf8a44df136f403fcd3143b3869",
+        "path": "src/menhir/domain/structural_memory.py"
+      },
+      {
+        "blob": "4b1df80e358f31666ed108c2168dc175af286e93",
+        "path": "src/menhir/infrastructure/base/graph_reads.py"
+      },
+      {
+        "blob": "e1e20b1be266b7269150151c810dc010f1b98114",
+        "path": "src/menhir/infrastructure/cypher.py"
+      },
+      {
+        "blob": "9c9c64bb0050311133813a56a9b711dbcfa304cb",
+        "path": "src/menhir/infrastructure/cypher_dialect.py"
+      },
+      {
+        "blob": "464e821ae25637559024189a2bdf45a579bca92d",
+        "path": "src/menhir/infrastructure/falkor_instant.py"
+      },
+      {
+        "blob": "025037f742bc07c52768d72a5c56418589394a24",
+        "path": "src/menhir/infrastructure/graphiti_keyword_search.py"
+      },
+      {
+        "blob": "b3a3f62d7e0eb848b7fbffaf98bb343eefa1aefa",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_consolidation.py"
+      },
+      {
+        "blob": "8cbf3ec3c2a7cf0377b28a065c64350c0e716e2c",
+        "path": "src/menhir/infrastructure/memory_queries_flagged.py"
+      },
+      {
+        "blob": "da35ba63084fa59f110e28fa3ac47b4a5a47f6ba",
+        "path": "src/menhir/infrastructure/memory_queries_overview.py"
+      },
+      {
+        "blob": "89518c10aaa1878b2c52fcdf8af00b94b1af45f9",
+        "path": "src/menhir/infrastructure/startup_memory_reads.py"
+      },
+      {
+        "blob": "795c688d2085607296a2c9a5830a9c1a6cee1fd1",
+        "path": "src/menhir/infrastructure/withheld_memory.py"
+      },
+      {
+        "blob": "88e3861449f29558d6373ca3ac16f6162c3844b8",
+        "path": "src/menhir/mcp/contracts_tool.py"
+      },
+      {
+        "blob": "ed04f380568815871f920107eb359ff341b86f22",
+        "path": "src/menhir/mcp/formatters.py"
+      },
+      {
+        "blob": "ad8e4a508cee87aa657bdb23e446e2c6487295bb",
+        "path": "src/menhir/mcp/formatters_memory.py"
+      },
+      {
+        "blob": "64f2d02c26640f9d8ff1a2c70e141d1189d3653c",
+        "path": "src/menhir/mcp/formatters_warnings.py"
+      },
+      {
+        "blob": "a7d04e337fbcd31f353ad3c491ed0a6abc2508ab",
+        "path": "src/menhir/mcp/lifecycle.py"
+      },
+      {
+        "blob": "d084394c4c90a6ddf928c104c6ec2ea979390d92",
+        "path": "src/menhir/mcp/namespace_note.py"
+      },
+      {
+        "blob": "43e29a74b7928e7bcc13fa4fcd20972242fc0aaa",
+        "path": "src/menhir/mcp/server.py"
+      },
+      {
+        "blob": "ce0f5804e1f611580e36ad4cd0d6b3a90f5edba4",
+        "path": "src/menhir/mcp/tools/recall/__init__.py"
+      },
+      {
+        "blob": "acd33f671d037cbb00d330e311cd976db9ab4d99",
+        "path": "src/menhir/mcp/tools/recall/read_flagged_memories.py"
+      },
+      {
+        "blob": "0e93c080c3b69c28c5cdcdfe6d32e3134a4d625d",
+        "path": "src/menhir/mcp/tools/recall/recall_context_memories.py"
+      },
+      {
+        "blob": "2ce658dd8ecd7b64a4b4f541adf73590b4d2af47",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "ae5051d5212655580fbdfe6636aac706cd6b9a6b",
+        "path": "tests/test_bootstrap_scope.py"
+      },
+      {
+        "blob": "cbc48764ddbc3900439cfe4a139249c1cd8a3b52",
+        "path": "tests/test_cf238_bootstrap_receipt_identity.py"
+      },
+      {
+        "blob": "5becfe854e765315f76dc261ddc3426708e43136",
+        "path": "tests/test_cf53_bootstrap_pin_requires_flagged.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/routes.py",
+      "src/menhir/infrastructure/base/graph_reads.py",
+      "src/menhir/infrastructure/candidate_approval_repository.py",
+      "src/menhir/infrastructure/candidate_write_repository.py",
+      "src/menhir/infrastructure/episode_lifecycle_core.py",
+      "src/menhir/infrastructure/episode_lifecycle_embedding.py",
+      "src/menhir/infrastructure/episode_lifecycle_processing.py",
+      "src/menhir/infrastructure/episode_stamping.py",
+      "src/menhir/infrastructure/facet_graph_reader.py",
+      "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+      "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
+      "src/menhir/infrastructure/falkor_backend/queries.py",
+      "src/menhir/infrastructure/graphiti_keyword_search.py",
+      "src/menhir/infrastructure/live_visibility_cypher.py",
+      "src/menhir/infrastructure/memory_queries.py",
+      "src/menhir/infrastructure/memory_queries_derived.py",
+      "src/menhir/infrastructure/memory_queries_episode_search.py",
+      "src/menhir/infrastructure/memory_queries_overview.py",
+      "src/menhir/infrastructure/memory_queries_provenance.py",
+      "src/menhir/infrastructure/memory_queries_retention.py",
+      "src/menhir/infrastructure/memory_queries_timeline.py",
+      "src/menhir/infrastructure/neo4j_backend/operator_reads.py",
+      "src/menhir/infrastructure/timeline_read_guards.py",
+      "src/menhir/mcp/tools/recall/__init__.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q --run-online tests/test_bootstrap_scope.py tests/test_cf238_bootstrap_receipt_identity.py tests/test_cf53_bootstrap_pin_requires_flagged.py (Neo4j 2026.11.0 and falkordblite 1.0.0; counted from one combined run) [39 passed]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "94ac0c7ceb47b2b7a8fb0a1304d3582581f93657eda185212e89399c80af3ceb"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A04",
+      "finding_id": "8cee7d8d-240d-404a-b7ef-ada5b6bc474c/F07",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "TOCTOU race between fetch_flagged_memories and fetch_flagged_memory_bootstrap_version records a newer receipt for stale pins; version hashes only UUIDs so edits to pin content/summary/priority never invalidate receipts (read_flagged_memories.py:86-97, memory_queries_flagged.py:210-222)."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "f9f0b981-cee0-47ed-88d8-3293cf44800c/F12",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The relevant lane reads each memory one at a time. recall_context_memories calls fetch_memory_by_uuid once per hit, up to 50 round trips."
+    },
+    {
+      "audit": "A07",
+      "finding_id": "f9f0b981-cee0-47ed-88d8-3293cf44800c/F13",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Startup receipts can grow without limit. reader_id has no length limit and the receipt store has no cap, so one signed-in client can add any number of keys."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "f9f0b981-cee0-47ed-88d8-3293cf44800c/F14",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The bootstrap_required message leaves out the namespace. It names only reader_id and workspace. A client using a namespace that follows the text records a receipt for a different slot."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "f9f0b981-cee0-47ed-88d8-3293cf44800c/F15",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A failed to-do read at startup is silent, and the recent list can come back short. The to-do step swallows every exception and reads up to 200 rows only to count stale ones. The recent list over-reads by three times the limit, so many pinned rows can still leave it short."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "f9f0b981-cee0-47ed-88d8-3293cf44800c/F16",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The REST startup route filters its relevant list less than the MCP tool. It does not skip pinned or withheld rows and does not remove rows already in the recent list."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "f9f0b981-cee0-47ed-88d8-3293cf44800c/F17",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The REST startup route cuts relevant results to 7 whatever limit is asked for. It never passes limit_is_explicit, so with rerank on the default cap applies, and it drops recall's note."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "f9f0b981-cee0-47ed-88d8-3293cf44800c/F18",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The REST pinned route returns raw rows. MCP returns clipped items with scope, priority and a lifecycle note, plus operator warnings; REST returns the stored rows and no warnings."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "f9f0b981-cee0-47ed-88d8-3293cf44800c/F19",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Bad arguments are reported as a missing receipt. recall_context_memories checks the receipt, which reads the database, before it validates limit and recent_limit."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "f9f0b981-cee0-47ed-88d8-3293cf44800c/F20",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The offline tests check query text, not which startup rows are left out. Hiding rows not yet active and rows being erased is exercised only by the database tests."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "6f4decf7-d125-4a5c-9d72-fd2496c31f9b/F22",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A copy linked by two queue nodes is hidden when either is erased or is a captured message, even if the other is an ordinary memory. No writer that shares a copy was found."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-S4-recheck-erase-in-progress-2027-01-01.md",
+  "method_version": 1,
+  "prior_review_uuid": "a8147a85-8902-45f3-9023-580a8de08d87",
+  "repository": "Archolith/menhir",
+  "review_uuid": "62211e18-aebc-4d48-bb22-f0fb9d85899c",
+  "reviewed_at": "2027-01-02T00:44:13Z",
+  "reviewed_commit": "cc76edbe5562b4eda1d6cdefec65d322c91f1c58",
+  "reviewer": "Claude Code (orchestrator)",
+  "schema": 1,
+  "scope_notes": "Recheck of a8147a85-8902-45f3-9023-580a8de08d87 after reads and model calls were made to respect a running erase, not a second full review. The diff since c5699df93 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "a8147a85-8902-45f3-9023-580a8de08d87",
+  "unit": "S3.5.2",
+  "unknowns": [
+    "Neo4j and FalkorDB may order pinned and recent rows differently when a stored date is not in the usual UTC form; no data was checked."
+  ],
+  "unwired_code": [
+    {
+      "disposition": "undecided",
+      "evidence": "Searched src: the tool registry uses the Tool class; only tests/test_mcp_server.py imports the module function.",
+      "reachability": "TEST_ONLY",
+      "reason": "Duplicates the tool class's signature. Can go once that test uses the class.",
+      "symbol": "src/menhir/mcp/tools/recall/read_flagged_memories.py#read_flagged_memories"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Searched src: the tool registry uses the Tool class; only tests/test_mcp_server.py imports the module function.",
+      "reachability": "TEST_ONLY",
+      "reason": "Duplicates the tool class's signature. Can go once that test uses the class.",
+      "symbol": "src/menhir/mcp/tools/recall/recall_context_memories.py#recall_context_memories"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Searched src: production goes from MemoryGraphAdapter to the backend's _impl method; only database tests call this wrapper.",
+      "reachability": "TEST_ONLY",
+      "reason": "Pass-through wrapper. Can go once the tests use the adapter.",
+      "symbol": "src/menhir/infrastructure/memory_queries_flagged.py#FlaggedLookupMixin.fetch_flagged_memories"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Searched src: production goes from MemoryGraphAdapter to the backend's _impl method; only database tests call this wrapper.",
+      "reachability": "TEST_ONLY",
+      "reason": "Pass-through wrapper. Can go once the tests use the adapter.",
+      "symbol": "src/menhir/infrastructure/memory_queries_flagged.py#FlaggedLookupMixin.fetch_flagged_pin_counts"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Searched src: production goes from MemoryGraphAdapter to the backend's _impl method; only database tests call this wrapper.",
+      "reachability": "TEST_ONLY",
+      "reason": "Pass-through wrapper. Can go once the tests use the adapter.",
+      "symbol": "src/menhir/infrastructure/memory_queries_flagged.py#FlaggedLookupMixin.fetch_flagged_memory_bootstrap_version"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Searched src: production goes from MemoryGraphAdapter to the backend's _impl method; only database tests call this wrapper.",
+      "reachability": "TEST_ONLY",
+      "reason": "Pass-through wrapper. Can go once the tests use the adapter.",
+      "symbol": "src/menhir/infrastructure/memory_queries_flagged.py#FlaggedLookupMixin.fetch_memory_by_uuid"
+    }
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F17, F22.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F14, F16, F18, F19.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F20.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}
