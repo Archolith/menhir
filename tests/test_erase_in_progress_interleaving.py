@@ -106,7 +106,8 @@ async def test_review_candidate_refuses_with_the_erase_code(code: str) -> None:
 async def test_scheduler_counts_an_erase_in_progress_as_skipped_not_failed() -> None:
     statuses = {"covered": "erase_in_progress", "clear": "approved", "broken": "failed"}
     service = SimpleNamespace(
-        approve=AsyncMock(side_effect=lambda uuid, **_kw: {"status": statuses[uuid]})
+        approve=AsyncMock(side_effect=lambda uuid, **_kw: {"status": statuses[uuid]}),
+        fill_missing_vectors=AsyncMock(return_value=0),
     )
     graph = MagicMock()
     graph.list_stuck_candidate_approvals.return_value = [

@@ -16,6 +16,8 @@ from menhir.infrastructure.candidate_approval_repository import (
     fail_candidate_approval,
     pending_candidate_assertion_ids,
     read_candidate_approval,
+    store_candidate_assertion_vectors,
+    unembedded_candidate_assertions,
 )
 from menhir.infrastructure.candidate_repository import CandidateRepository
 from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
@@ -323,3 +325,78 @@ def test_reject_delete_passes_the_reject_token() -> None:
     _query, params = neo4j.calls[0]
     assert params["reject_token"] == "tok-1"
     assert params["uuid"] == CANDIDATE_UUID
+
+
+# --------------------------------------------------------------------------- vector fill
+
+
+@pytest.mark.parametrize("fake_cls", [_FakeNeo4j, _FakeFalkor])
+def test_unembedded_read_walks_founds_with_the_read_guard(fake_cls: Any) -> None:
+    fake = fake_cls(rows=[{"assertion_id": "a-1", "stated_span": "six seats", "extra": 1}])
+    rows = unembedded_candidate_assertions(fake, uuid=CANDIDATE_UUID, limit=500)
+
+    assert rows == [{"assertion_id": "a-1", "stated_span": "six seats", "extra": 1}]
+    query, params = fake.calls[0]
+    assert "MATCH (t:TurnEvidence)-[:FOUNDS]->(a:TypedAssertion)" in query
+    assert "t.session_id = $session_id" in query
+    assert "a.name_embedding IS NULL" in query
+    assert "trim(coalesce(a.stated_span, '')) <> ''" in query
+    assert "NOT coalesce(a.superseded, false)" in query
+    assert "a.binding_pending" in query and "evidence_quarantined" in query
+    assert "_r6_fence" in query and "_assertion_marker" in query and "_subject_marker" in query
+    assert "WITH a, turn, episode WHERE" in query
+    assert "coalesce(a.episode_uuid, '') = '' OR turn IS NOT NULL OR episode IS NOT NULL" in query
+    assert "DISTINCT" in query and "rand()" in query and "LIMIT $limit" in query
+    assert params == {
+        "limit": 100,
+        "default_silo_spellings": ["default", ""],
+        "session_id": f"candidate:{CANDIDATE_UUID}",
+    }
+
+
+def test_unembedded_read_without_uuid_scopes_by_candidate_prefix() -> None:
+    neo4j = _FakeNeo4j(rows=[])
+    assert unembedded_candidate_assertions(neo4j, uuid=None, limit=20) == []
+    query, params = neo4j.calls[0]
+    assert "t.session_id STARTS WITH 'candidate:'" in query
+    assert "t.session_id = $session_id" not in query
+    assert params == {"limit": 20, "default_silo_spellings": ["default", ""]}
+
+
+@pytest.mark.parametrize(("limit", "expected"), [(0, 1), (-5, 1), (500, 100)])
+def test_unembedded_read_clamps_its_limit(limit: int, expected: int) -> None:
+    neo4j = _FakeNeo4j(rows=[])
+    unembedded_candidate_assertions(neo4j, uuid=CANDIDATE_UUID, limit=limit)
+    _query, params = neo4j.calls[0]
+    assert params["limit"] == expected
+
+
+@pytest.mark.parametrize("fake_cls", [_FakeNeo4j, _FakeFalkor])
+def test_store_sets_only_null_vectors_on_matching_rows(fake_cls: Any) -> None:
+    rows = [{"assertion_id": "a-1", "stated_span": "six seats", "vector": [0.5, 0.25]}]
+    fake = fake_cls(rows=[{"stored": 1}])
+    assert store_candidate_assertion_vectors(fake, rows=rows, embed_version="v1") == 1
+    query, params = fake.calls[0]
+    assert "UNWIND $rows AS row" in query
+    assert "MATCH (a:TypedAssertion {assertion_id: row.assertion_id})" in query
+    assert "a.stated_span = row.stated_span" in query
+    assert "a.name_embedding IS NULL" in query
+    assert "NOT coalesce(a.superseded, false)" in query
+    assert "MERGE" not in query and "CREATE" not in query
+    vector = "vecf32(row.vector)" if fake_cls is _FakeFalkor else "row.vector"
+    assert f"SET a.name_embedding = {vector}" in query
+    assert "a.embed_version = $embed_version" in query
+    assert "RETURN count(a) AS stored" in query
+    assert params == {"rows": rows, "embed_version": "v1"}
+
+
+def test_store_returns_zero_for_empty_rows_without_a_query() -> None:
+    neo4j = _FakeNeo4j(rows=[{"stored": 9}])
+    assert store_candidate_assertion_vectors(neo4j, rows=[], embed_version="v1") == 0
+    assert neo4j.calls == []
+
+
+def test_store_returns_zero_when_the_query_returns_no_rows() -> None:
+    neo4j = _FakeNeo4j(rows=[])
+    rows = [{"assertion_id": "a-1", "stated_span": "s", "vector": [0.1]}]
+    assert store_candidate_assertion_vectors(neo4j, rows=rows, embed_version="v1") == 0

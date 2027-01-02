@@ -408,7 +408,10 @@ async def test_a_node_covered_during_its_search_is_reported_unchecked(
 
 @pytest.mark.asyncio
 async def test_scheduler_counts_an_erased_candidate_as_skipped_not_failed() -> None:
-    service = SimpleNamespace(approve=AsyncMock(return_value={"status": "erased"}))
+    service = SimpleNamespace(
+        approve=AsyncMock(return_value={"status": "erased"}),
+        fill_missing_vectors=AsyncMock(return_value=0),
+    )
     graph = MagicMock()
     graph.list_stuck_candidate_approvals.return_value = [
         {"uuid": "gone", "approval_state": "ingesting", "namespace": "ns"}

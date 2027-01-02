@@ -92,6 +92,7 @@ class MentionAdapter:
     )
     begin_result: dict[str, Any] | None = None
     reject_ok: bool = True
+    scalar_history_enabled: bool = False
     rereads: list[dict[str, Any] | None] = field(default_factory=list)
     reads: int = 0
     calls: list[str] = field(default_factory=list)
@@ -178,7 +179,7 @@ class MentionAdapter:
 
     def scalar_state_service(self) -> Any:
         self._rec("scalar_state_service")
-        return SimpleNamespace(rebuild_scalar_state=lambda *a, **k: {"written": 1})
+        return SimpleNamespace(rebuild_scalar_projections=lambda *a, **k: {"complete": True})
 
     def mark_projection_complete(self, ids: list[str]) -> int:
         self._rec("mark_projection_complete")

@@ -26,6 +26,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 from menhir.domain.namespace import (
     normalize_namespace,
+    same_memory_scope_params,
     tenant_scope_cypher,
     tenant_scope_params,
 )
@@ -39,6 +40,12 @@ from menhir.infrastructure.candidate_repository import _REVIEW_LOCK, _with_struc
 from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
 from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
+from menhir.infrastructure.scalar_read_guards import (
+    SCALAR_SOURCE_VERIFIED_OR_ABSENT,
+    scalar_assertion_erasure_gate,
+    scalar_assertion_visible,
+    scalar_source_lookup,
+)
 
 __all__ = [
     "abort_candidate_reject",
@@ -52,6 +59,8 @@ __all__ = [
     "set_candidate_episode",
     "pending_candidate_assertion_ids",
     "read_candidate_approval",
+    "store_candidate_assertion_vectors",
+    "unembedded_candidate_assertions",
     "MENTION_LIMIT",
 ]
 
@@ -655,3 +664,74 @@ def pending_candidate_assertion_ids(
         {"session_id": f"candidate:{uuid}"},
     )
     return [str(row["assertion_id"]) for row in rows if row.get("assertion_id") is not None]
+
+
+def _unembedded_assertions_cypher(dialect: CypherDialect, *, scoped: bool) -> str:
+    """Candidates' approval-founded assertions still missing a name embedding.
+
+    Random order: one permanently unembeddable row must not starve the rest of the queue.
+    """
+    session = "t.session_id = $session_id" if scoped else (
+        "t.session_id STARTS WITH 'candidate:'"
+    )
+    return f"""
+MATCH (t:TurnEvidence)-[:FOUNDS]->(a:TypedAssertion)
+WHERE {session}
+  AND a.name_embedding IS NULL
+  AND trim(coalesce(a.stated_span, '')) <> ''
+  AND NOT coalesce(a.superseded, false)
+  AND {scalar_assertion_visible("a")}
+{scalar_assertion_erasure_gate("a", "a")}
+{scalar_source_lookup(dialect)}
+WITH a, turn, episode WHERE {SCALAR_SOURCE_VERIFIED_OR_ABSENT}
+WITH DISTINCT a.assertion_id AS assertion_id, a.stated_span AS stated_span
+WITH assertion_id, stated_span, rand() AS _shuffle
+ORDER BY _shuffle
+LIMIT $limit
+RETURN assertion_id, stated_span
+"""
+
+
+def unembedded_candidate_assertions(
+    neo4j: _CypherExecutor, *, uuid: str | None, limit: int
+) -> list[dict[str, Any]]:
+    """Approval-founded scalar assertions with no ``name_embedding``, random order, bounded.
+
+    ``uuid`` scopes to that candidate's ``TurnEvidence`` (``session_id = 'candidate:<uuid>'``);
+    ``None`` reads every candidate's. Withheld, erased and being-erased rows are dropped by the
+    same read guard ``assertions_for_entity(read_guarded=True)`` uses.
+    """
+    params: dict[str, Any] = {
+        "limit": max(1, min(int(limit), 100)),
+        **same_memory_scope_params(),
+    }
+    if uuid is not None:
+        params["session_id"] = f"candidate:{uuid}"
+    rows = neo4j.execute(
+        _unembedded_assertions_cypher(dialect_for(neo4j), scoped=uuid is not None),
+        params,
+    )
+    return [dict(row) for row in rows]
+
+
+def store_candidate_assertion_vectors(
+    neo4j: _CypherExecutor, *, rows: list[dict[str, Any]], embed_version: str
+) -> int:
+    """Set a missing ``name_embedding`` on rows that still match their read snapshot."""
+    if not rows:
+        return 0
+    vector = dialect_for(neo4j).vector("row.vector")
+    result = neo4j.execute(
+        f"""
+UNWIND $rows AS row
+MATCH (a:TypedAssertion {{assertion_id: row.assertion_id}})
+WHERE a.stated_span = row.stated_span
+  AND a.name_embedding IS NULL
+  AND NOT coalesce(a.superseded, false)
+SET a.name_embedding = {vector},
+    a.embed_version = $embed_version
+RETURN count(a) AS stored
+""",
+        {"rows": rows, "embed_version": embed_version},
+    )
+    return int(result[0].get("stored", 0) or 0) if result else 0

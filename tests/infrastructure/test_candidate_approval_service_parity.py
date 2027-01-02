@@ -18,6 +18,7 @@ selection. All names are invented.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import uuid as uuidlib
 from collections.abc import Iterator
@@ -26,9 +27,14 @@ from typing import Any
 
 import pytest
 
+from menhir.domain.typed_assertion import TypedAssertion
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.publish_fence import read_copy_epoch
 from menhir.services.candidate_service import CandidateService
+from menhir.services.recall_service import RecallService
+from menhir.services.scalar_state_service import ScalarStateService
+from menhir.services.scheduler_tasks_candidates import advance_candidate_approvals
+from menhir.services.scoring_service import ScoringService
 
 pytestmark = pytest.mark.online
 
@@ -563,3 +569,535 @@ def test_approve_without_caller_namespace_cannot_bind_a_foreign_subject(store: A
         assert _candidate_state(store, ids["candidate"])["scope"] == "CANDIDATE"
     finally:
         _cleanup_tag(store, tag, ids["candidate"])
+
+
+# ------------------------------------------------- #1925: value-history and #1973: assertion vectors
+
+#: The vector index dimension the live vector tests build (tests/test_vector_indexes_574_live.py).
+_DIM = 8
+_EMBED_VERSION = "candidate-approval-test-v1"
+_EARLIER_AT = "2023-04-01T00:00:00+00:00"
+_LATER_AT = "2023-07-01T00:00:00+00:00"
+_SEATS_20 = "Apollo Service seats 20"
+_SEATS_37 = "Apollo Service seats 37"
+
+
+def _fixed_vector(text: str) -> list[float]:
+    """The deterministic vector of one exact text: a fixed, unit-length ``_DIM``-float vector."""
+
+    digest = hashlib.sha256(text.encode("utf-8")).digest()
+    raw = [digest[index] / 255.0 for index in range(_DIM)]
+    norm = sum(value * value for value in raw) ** 0.5 or 1.0
+    return [round(value / norm, 6) for value in raw]
+
+
+class _FakeGraphiti:
+    """A deterministic embedder: each exact text maps to its one fixed vector."""
+
+    def __init__(self, *, down: bool = False) -> None:
+        self.down = down
+        self.embedded: list[str] = []
+
+    async def search_scored(
+        self, query: str, *, num_results: int = 50, group_ids: list[str] | None = None,
+    ) -> list[tuple[str, str, float]]:
+        # Entity search: the approved value arrives through the scalar lane, not here.
+        return []
+
+    async def embed_query(self, text: str) -> list[float]:
+        if self.down:
+            raise RuntimeError("embedder unavailable")
+        self.embedded.append(text)
+        return _fixed_vector(text)
+
+
+class _VectorLifecycle:
+    """A ``LifecycleService`` stand-in that carries the fake Graphiti client only."""
+
+    def __init__(self, client: Any) -> None:
+        self.graphiti_client = client
+
+    async def _check_contradictions_batch(self, entries: list[dict[str, Any]], **_kw: Any) -> int:
+        raise AssertionError("the structured approve path must not run the contradiction check")
+
+
+def _history_adapter(store: Any, *, history: bool) -> MemoryGraphAdapter:
+    """An adapter whose history flag is set explicitly (``scalar_history_enabled``)."""
+
+    return MemoryGraphAdapter(neo4j=store, scalar_history_enabled=history)
+
+
+def _vector_service(adapter: MemoryGraphAdapter, client: Any) -> CandidateService:
+    """A ``CandidateService`` whose assertion-vector fill embeds through ``client``."""
+
+    return CandidateService(
+        graph_adapter=adapter,
+        lifecycle_service=_VectorLifecycle(client),
+        assertion_embed_version=_EMBED_VERSION,
+    )
+
+
+def _approve_with_embedder(
+    adapter: MemoryGraphAdapter, candidate_uuid: str, *, client: Any
+) -> dict[str, Any]:
+    service = _vector_service(adapter, client)
+    return asyncio.run(
+        service.approve(candidate_uuid, namespace=_NAMESPACE, evidence_tier=_TIER)
+    )
+
+
+def _seat_rows_json(subject_uuid: str, *, value: int, at: str, quote: str) -> str:
+    """The structured JSON of one absolute count row for the seats slot."""
+
+    return json.dumps(
+        {
+            "entity_uuid": subject_uuid,
+            "rows": [
+                {
+                    "attribute": _ATTRIBUTE, "value_kind": "count", "unit": "",
+                    "operation": "absolute", "scope": "", "value": value, "at": at,
+                    "quote": quote,
+                }
+            ],
+        }
+    )
+
+
+def _seed_value_candidate(
+    store: Any, tag: str, *, value: int, at: str, quote: str
+) -> dict[str, str]:
+    """A fresh subject and a pending structured candidate that approves ``value`` for it."""
+
+    ids = {"subject": str(uuidlib.uuid4()), "candidate": f"{tag}-candidate-{value}"}
+    _seed_subject(store, tag, ids["subject"], _NAMESPACE)
+    _seed_candidate(
+        store, tag, candidate_uuid=ids["candidate"], namespace=_NAMESPACE, approval_token="",
+        approval_state="pending", approval_tier=_TIER,
+        structured_json=_seat_rows_json(ids["subject"], value=value, at=at, quote=quote),
+    )
+    return ids
+
+
+def _write_claim_value(
+    adapter: MemoryGraphAdapter, tag: str, subject_uuid: str, *, value: int, at: str
+) -> str:
+    """Write one value through the normal claim path (turn evidence + assertion) and fold it.
+
+    The rebuild is the one the scalar perception path runs, so both Views exist before the test
+    acts. Returns the assertion id.
+    """
+
+    text = f"Apollo Service seats {value}"
+    turn = str(
+        adapter.record_turn_evidence(
+            text=text, role="user", namespace=_NAMESPACE, metadata={"test_tag": tag}
+        )["turn_id"]
+    )
+    recorded = adapter.record_typed_assertion(
+        TypedAssertion(
+            subject_uuid=subject_uuid, subject_display="Apollo Service", attribute=_ATTRIBUTE,
+            scope="", value_kind="count", unit="", operation="absolute", value=value,
+            stated_span=text, span_start=0, span_end=len(text), episode_uuid=turn,
+            valid_at=at, learned_at=at, evidence_tier=_TIER, perceiver_version="v1",
+            namespace=_NAMESPACE, metadata={"test_tag": tag},
+        ),
+        read_epoch=int(adapter.read_gate_fence(_NAMESPACE).epoch),
+    )
+    assert recorded["binding_pending"] is False, recorded
+    rebuilt = adapter.scalar_state_service().rebuild_scalar_projections(
+        subject_uuid, namespace=_NAMESPACE, history_enabled=True
+    )
+    assert rebuilt["complete"] is True, rebuilt
+    return str(recorded["assertion_id"])
+
+
+def _as_number(raw: Any) -> float:
+    return float(str(raw))
+
+
+def _current_seats_value(adapter: MemoryGraphAdapter, subject_uuid: str) -> float:
+    """The value the subject's current scalar_state View holds for the seats slot."""
+
+    view = adapter.fetch_current_scalar_view_for_slot(
+        subject_uuid=subject_uuid, attribute=_ATTRIBUTE, scope="", value_kind="count", unit="",
+        namespace=_NAMESPACE,
+    )
+    assert view is not None, "the seats slot has no current scalar_state View"
+    return _as_number(view.get("value"))
+
+
+def _history_seats_values(adapter: MemoryGraphAdapter, subject_uuid: str) -> list[float]:
+    """Every value the subject's current scalar_history Views list, in entry order."""
+
+    values: list[float] = []
+    for view in adapter.list_scalar_history_views(
+        subject_uuid=subject_uuid, namespace=_NAMESPACE
+    ):
+        page = adapter.list_scalar_history_entries(view_uuid=str(view["uuid"]), limit=50)
+        values.extend(_as_number(entry.get("value")) for entry in page.get("entries") or [])
+    return values
+
+
+def _history_view_count(store: Any, subject_uuid: str) -> int:
+    return _count(
+        store,
+        "MATCH (v:Entity {view_kind:'scalar_history', view_subject_uuid:$s}) "
+        "WHERE coalesce(v.view_current, true) RETURN count(v) AS c",
+        s=subject_uuid,
+    )
+
+
+def _null_embedding_count(store: Any, subject_uuid: str) -> int:
+    return _count(
+        store,
+        "MATCH (a:TypedAssertion) WHERE a.subject_uuid = $s AND a.name_embedding IS NULL "
+        "RETURN count(a) AS c",
+        s=subject_uuid,
+    )
+
+
+def _assertion_embed_versions(store: Any, subject_uuid: str) -> list[str]:
+    rows = store.execute(
+        "MATCH (a:TypedAssertion) WHERE a.subject_uuid = $s RETURN a.embed_version AS version",
+        params={"s": subject_uuid},
+    )
+    return [str(row["version"]) for row in rows]
+
+
+def _assertion_id_count(store: Any, assertion_id: str) -> int:
+    return _count(
+        store,
+        "MATCH (a:TypedAssertion {assertion_id: $i}) RETURN count(a) AS c",
+        i=assertion_id,
+    )
+
+
+def _assertion_episode_uuid(store: Any, assertion_id: str) -> str:
+    """The provenance id (a turn_id for an approval row) the assertion names as its source."""
+
+    rows = store.execute(
+        "MATCH (a:TypedAssertion {assertion_id: $i}) RETURN a.episode_uuid AS episode",
+        params={"i": assertion_id},
+    )
+    assert rows, assertion_id
+    return str(rows[0]["episode"])
+
+
+def _mark_erased(store: Any, tag: str, key: str, subject_uuid: str) -> None:
+    """Write the permanent ``:ErasureMarker`` an erase leaves for one erasure key."""
+
+    store.execute(
+        "CREATE (:ErasureMarker {subject_uuid:$s, namespace_key:$ns, op_id:$op, test_tag:$t})",
+        params={
+            "s": subject_uuid, "ns": _NAMESPACE, "op": f"{tag}-op-{key}", "t": tag,
+        },
+    )
+
+
+def _cleanup_new(store: Any, tag: str, candidates: list[str], subjects: list[str]) -> None:
+    """Delete what the added tests wrote: tagged nodes, turn evidence, assertions and Views."""
+
+    _cleanup(store, tag)
+    for candidate in candidates:
+        store.execute(
+            "MATCH (n) WHERE n.metadata CONTAINS $t OR n.session_id = $sess "
+            "DETACH DELETE n",
+            params={"t": tag, "sess": "candidate:" + candidate},
+        )
+    for subject in subjects:
+        store.execute(
+            "MATCH (n) WHERE n.subject_uuid = $s DETACH DELETE n", params={"s": subject}
+        )
+        store.execute(
+            "MATCH (v:Entity) WHERE v.view_subject_uuid = $s DETACH DELETE v",
+            params={"s": subject},
+        )
+
+
+def test_approval_rebuilds_the_value_history_view_with_the_prior_value(store: Any) -> None:
+    """Fails if approve rebuilds only the current-value View: the history keeps 20 and gains 37."""
+
+    adapter = _history_adapter(store, history=True)
+    tag = f"test-candidate-service-{uuidlib.uuid4()}"
+    ids = _seed_value_candidate(store, tag, value=37, at=_LATER_AT, quote=_SEATS_37)
+    try:
+        _write_claim_value(adapter, tag, ids["subject"], value=20, at=_EARLIER_AT)
+        assert _current_seats_value(adapter, ids["subject"]) == 20
+        assert _history_seats_values(adapter, ids["subject"]) == [20]
+
+        result = _approve_with_embedder(adapter, ids["candidate"], client=_FakeGraphiti())
+
+        assert result["status"] == "approved", result
+        assert _current_seats_value(adapter, ids["subject"]) == 37
+        assert _history_seats_values(adapter, ids["subject"]) == [20, 37]
+    finally:
+        _cleanup_new(store, tag, [ids["candidate"]], [ids["subject"]])
+
+
+def test_first_value_written_by_an_approval_gets_a_history_view(store: Any) -> None:
+    """Fails if a subject with no prior value gets no scalar_history View from an approval."""
+
+    adapter = _history_adapter(store, history=True)
+    tag = f"test-candidate-service-{uuidlib.uuid4()}"
+    ids = _seed_value_candidate(store, tag, value=37, at=_LATER_AT, quote=_SEATS_37)
+    try:
+        assert _history_view_count(store, ids["subject"]) == 0
+
+        result = _approve_with_embedder(adapter, ids["candidate"], client=_FakeGraphiti())
+
+        assert result["status"] == "approved", result
+        assert _history_view_count(store, ids["subject"]) == 1
+        assert _history_seats_values(adapter, ids["subject"]) == [37]
+    finally:
+        _cleanup_new(store, tag, [ids["candidate"]], [ids["subject"]])
+
+
+def test_history_off_writes_no_history_view_and_marks_rows_complete(store: Any) -> None:
+    """Fails if an approval with history off leaves a history View or a pending row behind."""
+
+    adapter = _history_adapter(store, history=False)
+    tag = f"test-candidate-service-{uuidlib.uuid4()}"
+    ids = _seed_value_candidate(store, tag, value=37, at=_LATER_AT, quote=_SEATS_37)
+    try:
+        result = _approve_with_embedder(adapter, ids["candidate"], client=_FakeGraphiti())
+
+        assert result["status"] == "approved", result
+        assert _current_seats_value(adapter, ids["subject"]) == 37
+        assert _history_view_count(store, ids["subject"]) == 0
+        assert _pending_assertion_count(store, ids["subject"]) == 0
+    finally:
+        _cleanup_new(store, tag, [ids["candidate"]], [ids["subject"]])
+
+
+def test_a_failed_history_rebuild_keeps_rows_pending_until_the_next_approve(
+    store: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if rows are marked complete after an incomplete rebuild, or never completed at all."""
+
+    adapter = _history_adapter(store, history=True)
+    tag = f"test-candidate-service-{uuidlib.uuid4()}"
+    ids = _seed_value_candidate(store, tag, value=37, at=_LATER_AT, quote=_SEATS_37)
+    real = ScalarStateService.rebuild_scalar_history
+    calls: list[str] = []
+
+    def flaky(self: Any, subject_uuid: str, **kwargs: Any) -> dict[str, Any]:
+        calls.append(subject_uuid)
+        if len(calls) == 1:
+            raise RuntimeError("history rebuild failed")
+        return real(self, subject_uuid, **kwargs)
+
+    monkeypatch.setattr(ScalarStateService, "rebuild_scalar_history", flaky)
+    try:
+        first = _approve_with_embedder(adapter, ids["candidate"], client=_FakeGraphiti())
+
+        assert first["status"] == "approved", first
+        assert calls, "the approval must reach the history rebuild"
+        assert _pending_assertion_count(store, ids["subject"]) == 1
+        assert _history_view_count(store, ids["subject"]) == 0
+
+        again = _approve_with_embedder(adapter, ids["candidate"], client=_FakeGraphiti())
+
+        assert again["status"] == "already_approved", again
+        assert _pending_assertion_count(store, ids["subject"]) == 0
+        assert _history_view_count(store, ids["subject"]) == 1
+        assert _history_seats_values(adapter, ids["subject"]) == [37]
+    finally:
+        _cleanup_new(store, tag, [ids["candidate"]], [ids["subject"]])
+
+
+def _recall_service(adapter: MemoryGraphAdapter, client: Any) -> RecallService:
+    """A RecallService whose query embed and entity search are the fake client.
+
+    scalar_view_authority_enabled is the current-value lane: it searches the assertion
+    vectors and injects the current scalar_state View for each surfaced slot.
+    """
+    return RecallService(
+        graphiti_client=client,
+        graph_adapter=adapter,
+        scoring_service=ScoringService(),
+        scalar_view_authority_enabled=True,
+    )
+
+
+def test_approved_value_is_found_by_its_vector_with_no_manual_backfill(store: Any) -> None:
+    """Drives approve -> RecallService.recall end to end, with no manual vector backfill.
+
+    The embedder is a fake: embed_query returns _fixed_vector(_SEATS_37) for the query
+    _SEATS_37 and search_scored returns no entity hits, so the value can only come back
+    through the scalar observation and current-value lane (scalar_view_authority_enabled).
+    Fails if the approval leaves its row unembedded, if the row is missing from the ranked
+    results, or if the current-value verdict does not carry the approved 37.
+    """
+
+    adapter = _history_adapter(store, history=True)
+    client = _FakeGraphiti()
+    tag = f"test-candidate-service-{uuidlib.uuid4()}"
+    ids = _seed_value_candidate(store, tag, value=37, at=_LATER_AT, quote=_SEATS_37)
+    try:
+        result = _approve_with_embedder(adapter, ids["candidate"], client=client)
+
+        assert result["status"] == "approved", result
+        assert _SEATS_37 in client.embedded
+        hits = adapter.search_assertion_embeddings(
+            _fixed_vector(_SEATS_37), limit=10, namespaces=[_NAMESPACE]
+        )
+        found = [hit for hit in hits if hit["assertion_id"] in result["assertion_ids"]]
+        assert found, hits
+        assert found[0]["stated_span"] == _SEATS_37
+
+        approved_id = str(found[0]["assertion_id"])
+        recalled = asyncio.run(
+            _recall_service(adapter, client).recall(_SEATS_37, namespace=_NAMESPACE)
+        )
+
+        assert approved_id in [m.uuid for m in recalled.results], recalled.results
+        assert _SEATS_37 in [str(m.content) for m in recalled.results], recalled.results
+        verdicts = [
+            v for v in (recalled.authority_layer or ())
+            if v.attribute == _ATTRIBUTE
+        ]
+        assert verdicts, recalled.authority_layer
+        assert verdicts[0].kind == "current"
+        assert float(verdicts[0].value) == 37.0
+        assert _as_number(found[0]["value"]) == 37
+        assert float(found[0]["cosine"]) > 0.99
+    finally:
+        _cleanup_new(store, tag, [ids["candidate"]], [ids["subject"]])
+
+
+def test_embedder_down_at_approval_leaves_the_vector_to_the_scheduler(store: Any) -> None:
+    """Fails if a failed embed blocks the approval, or the scheduler never fills the vector."""
+
+    adapter = _history_adapter(store, history=True)
+    tag = f"test-candidate-service-{uuidlib.uuid4()}"
+    ids = _seed_value_candidate(store, tag, value=37, at=_LATER_AT, quote=_SEATS_37)
+    try:
+        result = _approve_with_embedder(
+            adapter, ids["candidate"], client=_FakeGraphiti(down=True)
+        )
+
+        assert result["status"] == "approved", result
+        assert _null_embedding_count(store, ids["subject"]) == 1
+
+        outcome = asyncio.run(
+            advance_candidate_approvals(_vector_service(adapter, _FakeGraphiti()), adapter)
+        )
+
+        assert outcome["embedded"] >= 1, outcome
+        assert _null_embedding_count(store, ids["subject"]) == 0
+        assert _assertion_embed_versions(store, ids["subject"]) == [_EMBED_VERSION]
+    finally:
+        _cleanup_new(store, tag, [ids["candidate"]], [ids["subject"]])
+
+
+def test_erase_between_the_vector_read_and_write_stores_nothing(store: Any) -> None:
+    """Fails if the vector write recreates an assertion erased after the read that returned it."""
+
+    adapter = _history_adapter(store, history=True)
+    tag = f"test-candidate-service-{uuidlib.uuid4()}"
+    ids = _seed_value_candidate(store, tag, value=37, at=_LATER_AT, quote=_SEATS_37)
+    try:
+        result = _approve_with_embedder(
+            adapter, ids["candidate"], client=_FakeGraphiti(down=True)
+        )
+        assert result["status"] == "approved", result
+        rows = adapter.unembedded_candidate_assertions(uuid=ids["candidate"], limit=20)
+        assert [row["assertion_id"] for row in rows] == result["assertion_ids"]
+        assertion_id = str(rows[0]["assertion_id"])
+
+        store.execute(
+            "MATCH (a:TypedAssertion {assertion_id: $i}) DETACH DELETE a",
+            params={"i": assertion_id},
+        )
+        stored = adapter.store_candidate_assertion_vectors(
+            rows=[
+                {
+                    "assertion_id": assertion_id,
+                    "stated_span": rows[0]["stated_span"],
+                    "vector": _fixed_vector(str(rows[0]["stated_span"])),
+                }
+            ],
+            embed_version=_EMBED_VERSION,
+        )
+
+        assert stored == 0
+        assert _assertion_id_count(store, assertion_id) == 0
+        assert _assertion_count(store, tag) == 0
+    finally:
+        _cleanup_new(store, tag, [ids["candidate"]], [ids["subject"]])
+
+
+def test_unembedded_read_skips_erased_sources_superseded_and_marked_rows(store: Any) -> None:
+    """Fails if the vector read returns a superseded row or one its subject, source or id marks."""
+
+    adapter = _history_adapter(store, history=True)
+    tag = f"test-candidate-service-{uuidlib.uuid4()}"
+    subject, other = str(uuidlib.uuid4()), str(uuidlib.uuid4())
+    _seed_subject(store, tag, subject, _NAMESPACE)
+    _seed_subject(store, tag, other, _NAMESPACE)
+    owners = {
+        "control": subject, "superseded": subject, "assertion": subject,
+        "source": subject, "subject": other,
+    }
+    candidates = {name: f"{tag}-candidate-{name}" for name in owners}
+    for index, (name, owner) in enumerate(owners.items()):
+        value = 10 + index
+        _seed_candidate(
+            store, tag, candidate_uuid=candidates[name], namespace=_NAMESPACE, approval_token="",
+            approval_state="pending", approval_tier=_TIER,
+            structured_json=_seat_rows_json(
+                owner, value=value, at=_LATER_AT, quote=f"Apollo Service seats {value}"
+            ),
+        )
+    try:
+        rows: dict[str, str] = {}
+        for name, candidate in candidates.items():
+            result = _approve_with_embedder(
+                adapter, candidate, client=_FakeGraphiti(down=True)
+            )
+            assert result["status"] == "approved", result
+            rows[name] = str(result["assertion_ids"][0])
+
+        store.execute(
+            "MATCH (a:TypedAssertion {assertion_id: $i}) SET a.superseded = true",
+            params={"i": rows["superseded"]},
+        )
+        for key, target in (
+            ("assertion", rows["assertion"]),
+            ("source", _assertion_episode_uuid(store, rows["source"])),
+            ("subject", other),
+        ):
+            _mark_erased(store, tag, key, target)
+
+        readable = adapter.unembedded_candidate_assertions(
+            uuid=candidates["control"], limit=20
+        )
+        assert [row["assertion_id"] for row in readable] == [rows["control"]]
+        for name in ("superseded", "assertion", "source", "subject"):
+            assert adapter.unembedded_candidate_assertions(
+                uuid=candidates[name], limit=20
+            ) == [], name
+    finally:
+        _cleanup_new(store, tag, list(candidates.values()), [subject, other])
+
+
+def test_ordinary_assertion_without_a_vector_is_neither_returned_nor_filled(store: Any) -> None:
+    """Fails if the vector fill picks up assertions no candidate approval founded."""
+
+    adapter = _history_adapter(store, history=True)
+    tag = f"test-candidate-service-{uuidlib.uuid4()}"
+    subject = str(uuidlib.uuid4())
+    _seed_subject(store, tag, subject, _NAMESPACE)
+    try:
+        assertion_id = _write_claim_value(adapter, tag, subject, value=20, at=_EARLIER_AT)
+
+        rows = adapter.unembedded_candidate_assertions(uuid=None, limit=100)
+        assert assertion_id not in [str(row["assertion_id"]) for row in rows]
+        written = asyncio.run(
+            _vector_service(adapter, _FakeGraphiti()).fill_missing_vectors(limit=20)
+        )
+
+        assert written == 0
+        assert _null_embedding_count(store, subject) == 1
+    finally:
+        _cleanup_new(store, tag, [], [subject])
