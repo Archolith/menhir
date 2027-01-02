@@ -13,6 +13,7 @@ path normalization of its own.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from menhir.infrastructure.graph_telemetry import graph_operations
@@ -31,8 +32,9 @@ class GraphStructureReads:
     Initialized with any store exposing ``execute(query, params) -> list[dict]``.
     """
 
-    def __init__(self, store: Any) -> None:
+    def __init__(self, store: Any, *, group_importers: bool = False) -> None:
         self._store = store
+        self._group_importers = group_importers
 
     # ------------------------------------------------------------------
     # Coverage / indexing state
@@ -696,6 +698,42 @@ class GraphStructureReads:
                 break
         return answer
 
+    def _import_rows(
+        self, project: str, paths: list[str], hop: int, visited: set[str], test_visited: set[str],
+        tracing_tests: bool,
+    ) -> Iterable[dict[str, Any]]:
+        # The first hop must also return changed tests with no importers.
+        # Small frontiers rarely repay sending the visited set over Bolt.
+        if self._group_importers and hop > 1 and len(paths) >= 64:
+            # A test reached via production code may still be new to the
+            # test-only traversal. Prune only nodes exhausted by both walks.
+            seen = visited & test_visited if tracing_tests else visited
+            groups = self._store.execute(
+                """
+                UNWIND $layer AS lp
+                MATCH (t:Entity {structure_project: $p, structure_path: lp})
+                      <-[:IMPORTS]-(i:Entity {structure_project: $p})
+                WHERE NOT i.structure_path IN $seen
+                RETURN lp AS target, i.structure_role AS importer_role,
+                       collect(i.structure_path) AS importers
+                """,
+                {"p": project, "layer": paths, "seen": sorted(seen)},
+            )
+            for group in groups:
+                for path in group["importers"]:
+                    yield {"target": group["target"], "importer_role": group["importer_role"], "importer_path": path}
+            return
+        yield from self._store.execute(
+            """
+            UNWIND $layer AS lp
+            MATCH (t:Entity {structure_project: $p, structure_path: lp})
+            OPTIONAL MATCH (t)<-[:IMPORTS]-(i:Entity {structure_project: $p})
+            RETURN lp AS target, t.structure_role AS target_role,
+                   i.structure_path AS importer_path, i.structure_role AS importer_role
+            """,
+            {"p": project, "layer": paths},
+        )
+
     def _blast_radius(
         self, project: str, file_paths: list[str], max_depth: int, namespace: str | None
     ) -> dict[str, Any]:
@@ -732,15 +770,8 @@ class GraphStructureReads:
         for hop in range(1, max_depth + 1):
             if not layer and not test_layer:
                 break
-            rows = self._store.execute(
-                """
-                UNWIND $layer AS lp
-                MATCH (t:Entity {structure_project: $p, structure_path: lp})
-                OPTIONAL MATCH (t)<-[:IMPORTS]-(i:Entity {structure_project: $p})
-                RETURN lp AS target, t.structure_role AS target_role,
-                       i.structure_path AS importer_path, i.structure_role AS importer_role
-                """,
-                {"p": project, "layer": sorted(set(layer) | set(test_layer))},
+            rows = self._import_rows(
+                project, sorted(layer.keys() | test_layer.keys()), hop, visited, test_visited, bool(test_layer),
             )
             next_layer: dict[str, str] = {}
             next_test: dict[str, str] = {}
