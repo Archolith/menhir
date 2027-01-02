@@ -43,6 +43,7 @@
     "tests/test_authority_requires_lane.py",
     "tests/test_counting_recall_authority_only.py",
     "tests/test_current_word_beats_past_aside.py",
+    "tests/test_past_period_phrases.py",
     "tests/test_history_intent_current_advisory.py",
     "tests/test_replaced_value_match.py",
     "tests/test_scalar_view_authority.py",
@@ -51,7 +52,7 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "Recall removes no memory because its value was replaced. A question about a previous value, or about a named past period, never lets the current View lead; the View is then shown as advisory."
+      "text": "Recall removes no memory because its value was replaced. A question about a previous value, or about a named past period, never lets the current View lead; the View is then shown as advisory. A period named only in a plain remark beside one plain question about the present does not count."
     },
     {
       "id": "I4",

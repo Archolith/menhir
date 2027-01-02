@@ -1,0 +1,425 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "7601e7eb67a7724be6341b7207fd8cf69379271d",
+        "path": "src/menhir/api/routes_support_recall.py"
+      },
+      {
+        "blob": "864e522caf89659bd429a37ca007a09be45f4c77",
+        "path": "src/menhir/config/feature_flags.py"
+      },
+      {
+        "blob": "abad2ad28d73048576653095b0db9348c647dbb1",
+        "path": "src/menhir/core/backend_runtime_data_ops_recall.py"
+      },
+      {
+        "blob": "ab62cbaf47ff075f027c499db9d3050b6d33d751",
+        "path": "src/menhir/domain/compact_profile.py"
+      },
+      {
+        "blob": "b1875befd1420d4c03f2399801f890ff13767845",
+        "path": "src/menhir/domain/entity_kinds.py"
+      },
+      {
+        "blob": "e90c4a6b12bf806426b78e70971a793faa0a2ff1",
+        "path": "src/menhir/domain/entity_profile.py"
+      },
+      {
+        "blob": "c36158284ff91ac08e85b45d00a8e7a8d240a323",
+        "path": "src/menhir/domain/namespace.py"
+      },
+      {
+        "blob": "6d6131e04d30975640d1e20eb914efd8ef3b9195",
+        "path": "src/menhir/domain/profile_line.py"
+      },
+      {
+        "blob": "7bc167bf9619ce96e2a43b1afe31541c87eefb0f",
+        "path": "src/menhir/domain/profile_relations.py"
+      },
+      {
+        "blob": "91337f3e927e9d17e230a9551552c67a370acebe",
+        "path": "src/menhir/domain/relation_kinds.py"
+      },
+      {
+        "blob": "25d2745b9c277517c486b02dadf28f448dc0988f",
+        "path": "src/menhir/domain/relation_said.py"
+      },
+      {
+        "blob": "69156d5acbeca4db50c2e57201bd2c341531b23b",
+        "path": "src/menhir/domain/retirement_marker.py"
+      },
+      {
+        "blob": "b97b4d8e8fc745a2130c7a823132cdfc88007f4f",
+        "path": "src/menhir/domain/scalar_changes.py"
+      },
+      {
+        "blob": "2df7dcfacc5c6bc46b6640021d14e3963bf64551",
+        "path": "src/menhir/domain/scalar_state_fold.py"
+      },
+      {
+        "blob": "86c6e12400703ec39dca8419741eab87271431a2",
+        "path": "src/menhir/domain/self_identity.py"
+      },
+      {
+        "blob": "80d5f92a212dfcf8a44df136f403fcd3143b3869",
+        "path": "src/menhir/domain/structural_memory.py"
+      },
+      {
+        "blob": "9b6bf87cf6aad4cc736c48cc507c34ee53276414",
+        "path": "src/menhir/domain/typed_assertion.py"
+      },
+      {
+        "blob": "4b1df80e358f31666ed108c2168dc175af286e93",
+        "path": "src/menhir/infrastructure/base/graph_reads.py"
+      },
+      {
+        "blob": "86bee8b006a320e3746d1688250032bbbaedb37b",
+        "path": "src/menhir/infrastructure/falkor_backend/timeline.py"
+      },
+      {
+        "blob": "72a0cdd99893a5f047e5b6446857753d6bd789b3",
+        "path": "src/menhir/infrastructure/graphiti_client_add_episode.py"
+      },
+      {
+        "blob": "68fd1ff6bc5e4ade2cd9dd5d3ff2e791b953d700",
+        "path": "src/menhir/infrastructure/live_visibility_cypher.py"
+      },
+      {
+        "blob": "5459845c4e65054e3c81e9aa05b0539a35012289",
+        "path": "src/menhir/infrastructure/memory_queries_core.py"
+      },
+      {
+        "blob": "6becc99664fcb14becc146f0304471a8e1284fd2",
+        "path": "src/menhir/infrastructure/memory_queries_provenance.py"
+      },
+      {
+        "blob": "04e9b3e0bacd8b449c382ea29638ef2a561c1271",
+        "path": "src/menhir/infrastructure/memory_queries_timeline.py"
+      },
+      {
+        "blob": "8497d956b7642b99b0ae0fadc183382ac7690a07",
+        "path": "src/menhir/infrastructure/neo4j_backend/pending_reads.py"
+      },
+      {
+        "blob": "a1f5b703e24735795edf046d9ea65c8acdafbbe5",
+        "path": "src/menhir/mcp/contracts_core.py"
+      },
+      {
+        "blob": "daccc6c88cb3b1ad8737f6ba75920bb7ee97a235",
+        "path": "src/menhir/mcp/tools/ops/get_provenance.py"
+      },
+      {
+        "blob": "57039c8a0153af7c7617014869c23de01567f512",
+        "path": "src/menhir/mcp/tools/recall/get_entity_profile.py"
+      },
+      {
+        "blob": "24d8eef8c5bf32755c77d7a166dbce763946c034",
+        "path": "src/menhir/mcp/tools/recall/list_entities.py"
+      },
+      {
+        "blob": "b15787dfb81791b9150c341e2aa7fa805c4c997d",
+        "path": "src/menhir/mcp/tools/recall/recall_memories.py"
+      },
+      {
+        "blob": "9a2e834e74b744b3d4abaacc92445829075fd41f",
+        "path": "src/menhir/services/context_builder.py"
+      },
+      {
+        "blob": "8a4a2ecfb2c6d09b47acd1c4d13892ac0aeadb73",
+        "path": "src/menhir/services/entity_profile_service.py"
+      },
+      {
+        "blob": "7e08c66ac5c43488b23abb3ac6322a91d2e1269b",
+        "path": "src/menhir/services/recall_entity_profiles.py"
+      },
+      {
+        "blob": "fdcc4492251ee6d872bbe0ec62bf70ca9e3aec13",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "d9806dc044d9cbc6a6c065c4d70ffa70e0e01e6d",
+        "path": "tests/domain/test_compact_profile.py"
+      },
+      {
+        "blob": "8cc4cda373f3bcd50b237b1e3f672ea65096331d",
+        "path": "tests/domain/test_profile_line.py"
+      },
+      {
+        "blob": "59cac652c62d27c5025a0d5b6eee79818f4f1d16",
+        "path": "tests/domain/test_profile_relations.py"
+      },
+      {
+        "blob": "b6844768e649ca1e74763cdbd8bdeb7d2bc76caa",
+        "path": "tests/domain/test_relation_kinds.py"
+      },
+      {
+        "blob": "f1c341cd8ac3a4e0a6dead1ec77be3d9161e037c",
+        "path": "tests/infrastructure/test_entity_profile_backend_parity.py"
+      },
+      {
+        "blob": "09c24590ab39ca398c409cc6690bf8acfb91cd07",
+        "path": "tests/infrastructure/test_list_entities_backend_parity.py"
+      },
+      {
+        "blob": "0b62d21c9fa4ade460593a8d64555f88296738b9",
+        "path": "tests/infrastructure/test_mention_bands_backend_parity.py"
+      },
+      {
+        "blob": "1831acff73d5131c35048f1a4f01b74f42c5d52a",
+        "path": "tests/infrastructure/test_recall_entity_profiles_scale.py"
+      },
+      {
+        "blob": "6106af1fd8e9bcbe41b9a3123c2997b99ee7a876",
+        "path": "tests/services/test_recall_entity_profiles.py"
+      },
+      {
+        "blob": "c9cdfdd6eb7b1c703e72cecb9493c0ece765fcf0",
+        "path": "tests/test_artifact_tools.py"
+      },
+      {
+        "blob": "7b6c97384881c644fb12460d2e382686d028eda3",
+        "path": "tests/test_entity_profile.py"
+      },
+      {
+        "blob": "9ca357355d720fc122668d8975b268cb9c8ae037",
+        "path": "tests/test_entity_profile_reads.py"
+      },
+      {
+        "blob": "3740d803019f7a003a1664041a3040fa4f5d777d",
+        "path": "tests/test_entity_profile_upcoming.py"
+      },
+      {
+        "blob": "c65e7c97ed492d9ce348e6c442fb50e0d6d2cfb6",
+        "path": "tests/test_list_entities.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/core/backend_runtime_data_ops_recall.py",
+      "src/menhir/infrastructure/correlation_queries_split.py",
+      "src/menhir/infrastructure/graphiti_client_search.py",
+      "src/menhir/infrastructure/memory_queries.py",
+      "src/menhir/mcp/tools/recall/__init__.py",
+      "src/menhir/services/context_builder.py",
+      "src/menhir/services/merge_proposal_service.py",
+      "src/menhir/services/recall_pipeline_run.py",
+      "src/menhir/services/split_suggestion_service.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/domain/test_compact_profile.py tests/domain/test_profile_line.py tests/domain/test_profile_relations.py tests/domain/test_relation_kinds.py tests/infrastructure/test_entity_profile_backend_parity.py tests/infrastructure/test_list_entities_backend_parity.py tests/infrastructure/test_mention_bands_backend_parity.py tests/infrastructure/test_recall_entity_profiles_scale.py tests/services/test_recall_entity_profiles.py tests/test_artifact_tools.py tests/test_entity_profile.py tests/test_entity_profile_reads.py tests/test_list_entities.py tests/test_entity_profile_upcoming.py [520 passed, 46 skipped]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "af2a30ee7eed03e82e2191cadaec249917e29ada2532892a45af71b95ed9119a"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A14",
+      "finding_id": "4a6f5d3b-44d8-4eed-b9e5-f1d118dd4e7c/F03",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The short profile line drops a value's scope and unit. 'watched = 12; watched = 3' reads as a contradiction when the two have different scopes. Only when profiles in recall are switched on."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "4a6f5d3b-44d8-4eed-b9e5-f1d118dd4e7c/F04",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The short profile does not say when it is incomplete. The full profile marks cut facts and names; the short one drops the marks. Only when profiles in recall are switched on."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "4a6f5d3b-44d8-4eed-b9e5-f1d118dd4e7c/F05",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The full profile ignores the marker for cut mention rows. fetch_mention_bands reports when it stopped at its limit, and the service does not use it."
+    },
+    {
+      "audit": "A13",
+      "finding_id": "4a6f5d3b-44d8-4eed-b9e5-f1d118dd4e7c/F06",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The list_entities description is wrong about the last page. It says next_cursor is absent; it is returned as null."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "4a6f5d3b-44d8-4eed-b9e5-f1d118dd4e7c/F07",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A profile reads every fact of an entity before applying its limit. A heavily linked entity pays for all of them on each call. Not measured."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "4a6f5d3b-44d8-4eed-b9e5-f1d118dd4e7c/F08",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The kind accepted by list_entities differs from the kind it returns. The filter takes 'Person' and the rows say 'person', so a returned kind cannot be used as a filter."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "4a6f5d3b-44d8-4eed-b9e5-f1d118dd4e7c/F09",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The fact limit can cut a fact that is still current before one that has not started. The query puts facts without an end first, so a fact held until its change date sorts after every other live fact and after its own replacement. Only for an entity with more facts than the limit."
+    },
+    {
+      "audit": "A14",
+      "finding_id": "4a6f5d3b-44d8-4eed-b9e5-f1d118dd4e7c/F10",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. If a planned change is withdrawn before it starts, nothing is current after its date. The old fact keeps the end date the withdrawn replacement gave it. Recall behaves the same."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-recheck-past-period-phrases-2027-01-01.md",
+  "method_version": 1,
+  "prior_review_uuid": "25c4844d-60c8-40ad-b24a-75af02355fcf",
+  "repository": "Archolith/menhir",
+  "review_uuid": "f307e221-a7d9-400f-9b30-d874097f4c8a",
+  "reviewed_at": "2027-01-01T23:55:51Z",
+  "reviewed_commit": "c5699df93155ec5f5157dff45bd9287f6e50ebf8",
+  "reviewer": "Claude Code (orchestrator)",
+  "schema": 1,
+  "scope_notes": "Recheck of 25c4844d-60c8-40ad-b24a-75af02355fcf after more ways of naming a past period are recognised, and a past remark beside a plain question about now no longer makes it a question about the past (#2053); also #2046 and the newer clock-time rules, not a second full review. The diff since b07df2651 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "25c4844d-60c8-40ad-b24a-75af02355fcf",
+  "unit": "S3.5.12",
+  "unknowns": [
+    "A profile asked for without a namespace may use the default namespace's user for an entity in another one; read from code, not run.",
+    "Five or more retired entities with the same name may hide the visible one from a lookup by name; not run.",
+    "A current mention folded into a past fact may lose its current mark; not run.",
+    "Erasure, namespace and effective-time behaviour was read in the queries but not run on a database."
+  ],
+  "unwired_code": [
+    {
+      "disposition": "undecided",
+      "evidence": "Searched src: only the adapter and backend forwarding methods. Written for a context-composition plan that is archived.",
+      "reachability": "UNWIRED",
+      "reason": "Decide with the archived plan; tests still cover it.",
+      "symbol": "src/menhir/infrastructure/memory_queries_provenance.py#MemoryProvenanceMixin.fetch_candidate_fact_edges"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Searched src: forwarding methods and a comment only. Two database test files call it.",
+      "reachability": "TEST_ONLY",
+      "reason": "Subject binding by relation uses its own query; confirm before removing.",
+      "symbol": "src/menhir/infrastructure/memory_queries_provenance.py#MemoryProvenanceMixin.find_entities_by_relation_said"
+    }
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F07, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F03, F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F04, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}
