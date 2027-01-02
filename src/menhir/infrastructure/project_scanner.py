@@ -163,6 +163,7 @@ __all__ = [
     'StackRoot',
     'SymbolEntry',
     'TestEdge',
+    'identity_counts',
     '_AGENT_ORIENTATION_DOCS',
     '_ALWAYS_SKIP_DIRS',
     '_BEACON_ROOT_FILES',
@@ -317,6 +318,14 @@ def _has_symbols(path: str) -> bool:
     from menhir.infrastructure.polyglot_treesitter import lang_for_path
 
     return path.endswith((".py", ".lean")) or lang_for_path(path) is not None
+
+
+def identity_counts(scan: ProjectScanResult) -> dict[str, int]:
+    """Count distinct writer keys before publication, independent of declaration counts."""
+    return {
+        "unique_symbol_paths": len({_sym_path(symbol) for symbol in scan.symbols}),
+        "unique_endpoint_paths": len({f"endpoint:{ep.file_path}:{ep.name}" for ep in scan.endpoints}),
+    }
 
 
 class ProjectScanner:

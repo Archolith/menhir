@@ -216,7 +216,7 @@ class IngestScanMixin:
         import asyncio
         import logging as _logging
         from menhir.core.ingest_guard import ensure_ingest_path_allowed
-        from menhir.infrastructure.project_scanner import ProjectScanner, ScanSelectionRefused
+        from menhir.infrastructure.project_scanner import ProjectScanner, ScanSelectionRefused, identity_counts
         _log = _logging.getLogger(__name__)
         from menhir.domain.project_identity import ensure_scan_root_owns_identity
         from menhir.infrastructure.repo_topology import classify_root
@@ -351,6 +351,7 @@ class IngestScanMixin:
             "test_edges": len(scan.test_edges),
             "cross_refs": len(scan.cross_project_refs),
             "symbols": len(scan.symbols),
+            **identity_counts(scan),
             "call_edges": len(scan.call_edges),
         }
 
