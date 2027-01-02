@@ -49,12 +49,16 @@
         "path": "src/menhir/infrastructure/git_binding.py"
       },
       {
-        "blob": "aa70e3a1e6f6d078b23c7a39caa918e36738a1d0",
+        "blob": "ec82dd27c52b966bed4948169152e758a0a96a81",
         "path": "src/menhir/infrastructure/graph_structure_reads.py"
       },
       {
         "blob": "6591a070aeb666f3863795f5ca6e8ffe84664469",
         "path": "src/menhir/infrastructure/memory_graph_adapter_structure.py"
+      },
+      {
+        "blob": "44996ae98f314c6ee386f78582460eb76cbc65b4",
+        "path": "src/menhir/infrastructure/neo4j_backend/backend_reads.py"
       },
       {
         "blob": "a2c7e6e88634cd2e48b906573eab0568c15fd876",
@@ -188,15 +192,15 @@
   ],
   "linked_review_path": ".agent/reviews/menhir-section-audit-S3-S4-recheck-erase-in-progress-2027-01-01.md",
   "method_version": 1,
-  "prior_review_uuid": "69fc2e8f-5f6e-4840-aa6c-147e9daf9bb9",
+  "prior_review_uuid": "100468ff-4bee-4247-b492-64069bd8a5f5",
   "repository": "Archolith/menhir",
-  "review_uuid": "326b7e4d-0ac1-4eb8-a60d-52196fa9c38e",
-  "reviewed_at": "2027-01-01T21:29:14Z",
-  "reviewed_commit": "bf159aed72157a027075a623205a8533dfe0983c",
-  "reviewer": "Claude Code (orchestrator)",
+  "review_uuid": "fbc0101a-7a9d-4e6f-8e02-8462ffc7d2d0",
+  "reviewed_at": "2027-01-02T01:23:51Z",
+  "reviewed_commit": "923929f4068529baedb6739689a0e0f1496f4fd3",
+  "reviewer": "Codex",
   "schema": 1,
-  "scope_notes": "Recheck of 69fc2e8f-5f6e-4840-aa6c-147e9daf9bb9 after reads and model calls were made to respect a running erase, not a second full review. The diff since ca1db5221 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
-  "supersedes_review_uuid": "69fc2e8f-5f6e-4840-aa6c-147e9daf9bb9",
+  "scope_notes": "Recheck of 100468ff-4bee-4247-b492-64069bd8a5f5 after reads and model calls were made to respect a running erase, not a second full review. The diff since 284108bcc in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "100468ff-4bee-4247-b492-64069bd8a5f5",
   "unit": "S3.5.6",
   "unknowns": [
     "Whether Beacon's reader accepts the background_errors key Menhir adds when warnings are waiting was not checked."
