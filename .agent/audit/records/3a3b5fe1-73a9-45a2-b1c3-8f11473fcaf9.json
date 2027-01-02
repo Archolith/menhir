@@ -1,0 +1,375 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "0b8196eda107fbb9997abb3ce649646341c212e2",
+        "path": "src/menhir/api/routes_recall.py"
+      },
+      {
+        "blob": "e2eaded59a5f5be31adf0f627df25758d55048c2",
+        "path": "src/menhir/api/routes_support_core.py"
+      },
+      {
+        "blob": "7601e7eb67a7724be6341b7207fd8cf69379271d",
+        "path": "src/menhir/api/routes_support_recall.py"
+      },
+      {
+        "blob": "44ebcbac654d0b99a07664fcc2b7cd0aeb8f6b44",
+        "path": "src/menhir/core/backend_client_ops_recall.py"
+      },
+      {
+        "blob": "abad2ad28d73048576653095b0db9348c647dbb1",
+        "path": "src/menhir/core/backend_runtime_data_ops_recall.py"
+      },
+      {
+        "blob": "18a65cc56775fbfdf6eb56ec19b9fb31887bf9a9",
+        "path": "src/menhir/core/tenancy.py"
+      },
+      {
+        "blob": "c36158284ff91ac08e85b45d00a8e7a8d240a323",
+        "path": "src/menhir/domain/namespace.py"
+      },
+      {
+        "blob": "a38c55ef07eab99195dec452bc80ec4e3abb409c",
+        "path": "src/menhir/domain/recall_secret_guard.py"
+      },
+      {
+        "blob": "d8cbb37b9d0af78c59fedccb902184865e9e6dfe",
+        "path": "src/menhir/domain/recall_visibility.py"
+      },
+      {
+        "blob": "fe6625e314d713765a5654846e105b61e01f03e9",
+        "path": "src/menhir/domain/secret_scrub.py"
+      },
+      {
+        "blob": "505b8d6e6fe68c2feadda8cf20e00a3758fdd515",
+        "path": "src/menhir/domain/timeline.py"
+      },
+      {
+        "blob": "4b1df80e358f31666ed108c2168dc175af286e93",
+        "path": "src/menhir/infrastructure/base/graph_reads.py"
+      },
+      {
+        "blob": "db956f27c2d065d54f99230143f3b4fcfe4c2697",
+        "path": "src/menhir/infrastructure/erasure_fence_cypher.py"
+      },
+      {
+        "blob": "0cc8e326e5992f7b65c76a472dbe9dbbfa8f37d9",
+        "path": "src/menhir/infrastructure/falkor_backend/queries.py"
+      },
+      {
+        "blob": "f5622ad2d4ef764f76bc70848f74fb209b27ccb3",
+        "path": "src/menhir/infrastructure/falkor_backend/reads_provenance.py"
+      },
+      {
+        "blob": "86bee8b006a320e3746d1688250032bbbaedb37b",
+        "path": "src/menhir/infrastructure/falkor_backend/timeline.py"
+      },
+      {
+        "blob": "464e821ae25637559024189a2bdf45a579bca92d",
+        "path": "src/menhir/infrastructure/falkor_instant.py"
+      },
+      {
+        "blob": "f20e9a16f8b4aaa4da405bfdb7b5081cd1a7b2e9",
+        "path": "src/menhir/infrastructure/graph_backend.py"
+      },
+      {
+        "blob": "9068d35ec772b35bb1f79df34f49c25ddc1a4643",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_memory_queries.py"
+      },
+      {
+        "blob": "d752df98e092e9273f97f58e1f55b8061b8942f4",
+        "path": "src/menhir/infrastructure/memory_queries_candidate.py"
+      },
+      {
+        "blob": "5459845c4e65054e3c81e9aa05b0539a35012289",
+        "path": "src/menhir/infrastructure/memory_queries_core.py"
+      },
+      {
+        "blob": "5d6f3939ed1fe06f1f03d6baef0202b448225436",
+        "path": "src/menhir/infrastructure/memory_queries_episode_search.py"
+      },
+      {
+        "blob": "c09e57328177dd91bf69cc0cd992ad9dc8df4118",
+        "path": "src/menhir/infrastructure/memory_queries_erasure.py"
+      },
+      {
+        "blob": "6becc99664fcb14becc146f0304471a8e1284fd2",
+        "path": "src/menhir/infrastructure/memory_queries_provenance.py"
+      },
+      {
+        "blob": "04e9b3e0bacd8b449c382ea29638ef2a561c1271",
+        "path": "src/menhir/infrastructure/memory_queries_timeline.py"
+      },
+      {
+        "blob": "8497d956b7642b99b0ae0fadc183382ac7690a07",
+        "path": "src/menhir/infrastructure/neo4j_backend/pending_reads.py"
+      },
+      {
+        "blob": "768b0e0098ed799165cf38712c468f488585826d",
+        "path": "src/menhir/infrastructure/neo4j_backend/timeline_replay.py"
+      },
+      {
+        "blob": "52fd2ecbba34fe6d86d9e3db1693e32b9e1beead",
+        "path": "src/menhir/infrastructure/scalar_view_repository.py"
+      },
+      {
+        "blob": "d9b1deb53d82929030dae9d2919e6ee89ff15e45",
+        "path": "src/menhir/infrastructure/timeline_read_guards.py"
+      },
+      {
+        "blob": "88e3861449f29558d6373ca3ac16f6162c3844b8",
+        "path": "src/menhir/mcp/contracts_tool.py"
+      },
+      {
+        "blob": "d084394c4c90a6ddf928c104c6ec2ea979390d92",
+        "path": "src/menhir/mcp/namespace_note.py"
+      },
+      {
+        "blob": "3cb102082fd102fe7acbaca526caa9f577f6e269",
+        "path": "src/menhir/mcp/tools/recall/recall_timeline.py"
+      },
+      {
+        "blob": "79ed8becf0ca9d7298a19106043a2787138f51f1",
+        "path": "src/menhir/services/recall_pipeline.py"
+      },
+      {
+        "blob": "2f80abe6440dbb27dd5ab697172d8cff3f2ce379",
+        "path": "src/menhir/services/recall_pipeline_history.py"
+      },
+      {
+        "blob": "52e89d6e674b7a0422fe286c5585791993958a39",
+        "path": "src/menhir/services/timeline_service.py"
+      },
+      {
+        "blob": "74e0ae063631792bc9e81f42d3c8464e795a86aa",
+        "path": "tests/test_recall_timeline.py"
+      },
+      {
+        "blob": "92e1b5d3a56b82d5b064033c3fc2b1786e0c4ab3",
+        "path": "tests/test_recall_timeline_receipt_anchor.py"
+      },
+      {
+        "blob": "541be99a4ac8f98185dbbab076b20246e35141f6",
+        "path": "tests/test_recall_timeline_subject_query_anchor.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/falkor_backend/queries.py",
+      "src/menhir/infrastructure/falkor_backend/reads_provenance.py",
+      "src/menhir/infrastructure/falkor_backend/timeline.py",
+      "src/menhir/infrastructure/memory_queries.py",
+      "src/menhir/infrastructure/neo4j_backend/pending_reads.py",
+      "src/menhir/mcp/tools/recall/__init__.py",
+      "src/menhir/services/recall_service.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q --run-online tests/test_recall_timeline.py tests/test_recall_timeline_receipt_anchor.py tests/test_recall_timeline_subject_query_anchor.py (Neo4j 2026.11.0 and falkordblite 1.0.0; counted from one combined run) [125 passed]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "0d54574e78dcb883006f67e87266b7c62127abb9c728bbe541e7c1761fd8522e"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A10",
+      "finding_id": "419cb248-5e1a-4c66-911f-30550417acb0/F09",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "Up to 40 sequential Cypher queries (2N+1) in _typed_histories (first probe runs even when history_offset is explicit) with stale total TOCTOU; sequential before/after probes and up to 20 sequential timeline_anchor calls in query mode (timeline_service.py:184-218,313-429)."
+    },
+    {
+      "audit": "X03",
+      "finding_id": "629327fd-7eb5-46c1-ad98-34b9917bc73d/F13",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Value histories never say whether a date is world time or recorded time. timeline_service.py sets time_basis to None, although the repository returns it for each entry."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "629327fd-7eb5-46c1-ad98-34b9917bc73d/F14",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. An empty timeline page does not say that the other direction has rows. Cursors are built only when the page has entries, so 'nothing before this date' looks the same as 'nothing at all'."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "629327fd-7eb5-46c1-ad98-34b9917bc73d/F15",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. An entry silently keeps at most 20 facts. The query cuts the list at 20 with no marker, and facts with the same start time have no fixed order, so the ones kept can vary."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "629327fd-7eb5-46c1-ad98-34b9917bc73d/F16",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Timeline failures are not logged. timeline_service.py has no logger, and the routes turn a ValueError into a client error without logging it."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "629327fd-7eb5-46c1-ad98-34b9917bc73d/F17",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. No database test covers the timeline's erase fence or duplicate ids in two namespaces. The fence is only checked as query text, and the FalkorDB timeline pages have almost no database coverage."
+    },
+    {
+      "audit": "X02",
+      "finding_id": "629327fd-7eb5-46c1-ad98-34b9917bc73d/F18",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Timeline and recall read a different scope when no namespace is given. Timeline returns value histories from every namespace; recall reads only the default one."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-S4-recheck-erase-in-progress-2027-01-01.md",
+  "method_version": 1,
+  "prior_review_uuid": "7d266cc7-7fbc-4cfd-abf8-77c520550c0c",
+  "repository": "Archolith/menhir",
+  "review_uuid": "3a3b5fe1-73a9-45a2-b1c3-8f11473fcaf9",
+  "reviewed_at": "2027-01-02T00:44:13Z",
+  "reviewed_commit": "cc76edbe5562b4eda1d6cdefec65d322c91f1c58",
+  "reviewer": "Claude Code (orchestrator)",
+  "schema": 1,
+  "scope_notes": "Recheck of 7d266cc7-7fbc-4cfd-abf8-77c520550c0c after reads and model calls were made to respect a running erase, not a second full review. The diff since c5699df93 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "7d266cc7-7fbc-4cfd-abf8-77c520550c0c",
+  "unit": "S3.5.4",
+  "unknowns": [
+    "Neo4j and FalkorDB may spell the same time differently (Z against +00:00) in entries and cursors; not run on databases.",
+    "Some boundary forms Python accepts, such as an hour-only time, may be refused by Neo4j's datetime(); not run.",
+    "Timeline text is shortened before the secret scrub, so a credential cut in half in an old row might not be recognised; not reproduced."
+  ],
+  "unwired_code": [
+    {
+      "disposition": "remove",
+      "evidence": "Searched src and tests: only RecallTimelineTool is imported, and registration uses its endpoint method.",
+      "reachability": "ORPHANED",
+      "reason": "Its argument docs never reach clients; move them to the endpoint first.",
+      "symbol": "src/menhir/mcp/tools/recall/recall_timeline.py#recall_timeline"
+    },
+    {
+      "disposition": "undecided",
+      "evidence": "Searched src: only its definition and a docstring mention.",
+      "reachability": "TEST_ONLY",
+      "reason": "Kept as the two-value form of the cursor contract; only tests/test_recall_timeline.py uses it.",
+      "symbol": "src/menhir/domain/timeline.py#decode_cursor"
+    }
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F14, F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F17.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F18.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F13.",
+      "verdict": "fail"
+    }
+  ]
+}

@@ -767,7 +767,8 @@ observation and authority. For slots with history data, it injects a `SCALAR_HIS
 status="advisory")` with `HISTORY_ENTRY` contributor IDs. The history lane activates for
 questions the intent lens reads as historical (`_query_wants_history`), for
 `PREVIOUS_VALUE`/`COMPARISON` query intents, and for questions about a named past period or a change
-over time (`asks_about_past_period`); for other queries it activates only when no `scalar_state` View
+over time (`asks_about_past_period`, which ignores a period named only in a remark beside one plain
+question about now); for other queries it activates only when no `scalar_state` View
 exists (bounded support for unanchored slots). A counted slot is stated by its counted verdict, so
 its history stays off while counting is on. `build_context` prints each list once, in its authority
 block, and leaves out the ranked copy unless that block does not fit. When `scalar_history_enabled` is false, stored

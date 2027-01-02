@@ -57,7 +57,7 @@
         "path": "src/menhir/domain/stale_lead.py"
       },
       {
-        "blob": "a5c68f0a024a21bd3c6461be9cedc91f12943f14",
+        "blob": "1d9117ac74e32c81e6c18b8776bebe6e95b57d28",
         "path": "src/menhir/domain/temporal_intent.py"
       },
       {
@@ -133,6 +133,10 @@
         "path": "tests/test_past_period_current_advisory.py"
       },
       {
+        "blob": "6d6de41e16560d9883fd42d59f9b31161eb89e48",
+        "path": "tests/test_past_period_phrases.py"
+      },
+      {
         "blob": "d3f05d994f5d33d97e482d3d25628f86fba5b1ce",
         "path": "tests/test_s3_f1f2_enum_and_timestamp_fixes.py"
       },
@@ -155,11 +159,11 @@
     "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
     "test_results": [
       {
-        "command": "python -m pytest -q --run-online tests/test_approximate_recall_listing.py tests/test_assertion_operations_fail_closed.py tests/test_authority_requires_lane.py tests/test_counting_recall_authority_only.py tests/test_history_intent_current_advisory.py tests/test_history_lane_past_period.py tests/test_issue_923_922_recall_degradation.py tests/test_s3_f1f2_enum_and_timestamp_fixes.py tests/test_scalar_view_freshness.py tests/test_stale_lead_demotion.py tests/test_past_period_current_advisory.py (Neo4j 2026.11.0 and falkordblite 1.0.0; counted from one combined run) [285 passed]",
+        "command": "python -m pytest -q --run-online tests/test_approximate_recall_listing.py tests/test_assertion_operations_fail_closed.py tests/test_authority_requires_lane.py tests/test_counting_recall_authority_only.py tests/test_history_intent_current_advisory.py tests/test_history_lane_past_period.py tests/test_issue_923_922_recall_degradation.py tests/test_s3_f1f2_enum_and_timestamp_fixes.py tests/test_scalar_view_freshness.py tests/test_stale_lead_demotion.py tests/test_past_period_current_advisory.py tests/test_past_period_phrases.py (Neo4j 2026.11.0 and falkordblite 1.0.0; counted from one combined run) [384 passed]",
         "result": "pass"
       }
     ],
-    "unit_definition_digest": "e0be5350e4b17c7a83d1d65f3e25a692bd129d6ac94f0e0d323290e1ed519921"
+    "unit_definition_digest": "c4a4f50dc5775f7cd17dba8cc9d417b4379473422811ac1d6cc6b0fd6abdbb6a"
   },
   "exclusions": [],
   "findings": [
@@ -187,15 +191,15 @@
   ],
   "linked_review_path": ".agent/reviews/menhir-section-audit-S3-S4-recheck-erase-in-progress-2027-01-01.md",
   "method_version": 1,
-  "prior_review_uuid": "9e4c2a22-e0c4-49a0-ae36-f68ed3f60af7",
+  "prior_review_uuid": "238a8722-5efa-4a24-b98a-2c5cb9286b06",
   "repository": "Archolith/menhir",
-  "review_uuid": "42523ca1-267c-4c29-8c88-6c2a64083f6c",
-  "reviewed_at": "2027-01-01T23:30:17Z",
-  "reviewed_commit": "991fe851d17f1b825c4343b8245f0f944682500b",
+  "review_uuid": "df70cdac-0322-4219-882b-17cd9ac725d1",
+  "reviewed_at": "2027-01-02T00:44:13Z",
+  "reviewed_commit": "cc76edbe5562b4eda1d6cdefec65d322c91f1c58",
   "reviewer": "Claude Code (orchestrator)",
   "schema": 1,
-  "scope_notes": "Recheck of 9e4c2a22-e0c4-49a0-ae36-f68ed3f60af7 after reads and model calls were made to respect a running erase, not a second full review. The diff since bab4094f6 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
-  "supersedes_review_uuid": "9e4c2a22-e0c4-49a0-ae36-f68ed3f60af7",
+  "scope_notes": "Recheck of 238a8722-5efa-4a24-b98a-2c5cb9286b06 after reads and model calls were made to respect a running erase, not a second full review. The diff since c5699df93 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "supersedes_review_uuid": "238a8722-5efa-4a24-b98a-2c5cb9286b06",
   "unit": "S3.6.2",
   "unknowns": [
     "The fix for #1945 was tested through RecallService with stubbed stores, not on a live database.",

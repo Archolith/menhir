@@ -49,7 +49,7 @@
         "path": "src/menhir/domain/temporal.py"
       },
       {
-        "blob": "a5c68f0a024a21bd3c6461be9cedc91f12943f14",
+        "blob": "1d9117ac74e32c81e6c18b8776bebe6e95b57d28",
         "path": "src/menhir/domain/temporal_intent.py"
       },
       {
@@ -89,7 +89,7 @@
         "path": "src/menhir/services/oracle_executor.py"
       },
       {
-        "blob": "2ce658dd8ecd7b64a4b4f541adf73590b4d2af47",
+        "blob": "fdcc4492251ee6d872bbe0ec62bf70ca9e3aec13",
         "path": "src/menhir/services/recall_pipeline_run.py"
       },
       {
@@ -175,7 +175,7 @@
     "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
     "test_results": [
       {
-        "command": "python -m pytest -q --run-online tests/services/test_frontier_episode_source_guard.py tests/test_async_graph_threading.py tests/test_c6_rerank_core.py tests/test_oracle_wiring_p1_p2.py tests/test_query_privacy.py tests/test_recall_service.py tests/test_s3_c10_frontier.py tests/test_warden_execution_status.py tests/test_recall_future_replacement.py tests/infrastructure/test_future_replacement_backend_parity.py tests/test_all_warden_labels.py (Neo4j 2026.11.0 and falkordblite 1.0.0; counted from one combined run) [271 passed]",
+        "command": "python -m pytest -q tests/services/test_frontier_episode_source_guard.py tests/test_async_graph_threading.py tests/test_c6_rerank_core.py tests/test_oracle_wiring_p1_p2.py tests/test_query_privacy.py tests/test_recall_service.py tests/test_s3_c10_frontier.py tests/test_warden_execution_status.py tests/test_recall_future_replacement.py tests/infrastructure/test_future_replacement_backend_parity.py tests/test_all_warden_labels.py [263 passed, 8 skipped]",
         "result": "pass"
       }
     ],
@@ -205,16 +205,16 @@
       "summary": "P3. Two merge cases have no test. No test covers include_current_edge_projection=False, or a memory anchored in more than one project keeping its existing project."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-S4-recheck-erase-in-progress-2027-01-01.md",
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3-recheck-past-period-phrases-2027-01-01.md",
   "method_version": 1,
   "prior_review_uuid": "6957cce5-b255-4c5d-8882-c38c61205214",
   "repository": "Archolith/menhir",
-  "review_uuid": "157a4230-9d55-44d5-8c8c-2d5bec3134dd",
-  "reviewed_at": "2027-01-01T23:30:17Z",
-  "reviewed_commit": "991fe851d17f1b825c4343b8245f0f944682500b",
+  "review_uuid": "99ab7c1f-37ff-4b85-b123-7a36053ec860",
+  "reviewed_at": "2027-01-01T23:55:39Z",
+  "reviewed_commit": "c5699df93155ec5f5157dff45bd9287f6e50ebf8",
   "reviewer": "Claude Code (orchestrator)",
   "schema": 1,
-  "scope_notes": "Recheck of 6957cce5-b255-4c5d-8882-c38c61205214 after reads and model calls were made to respect a running erase, not a second full review. The diff since bab4094f6 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
+  "scope_notes": "Recheck of 6957cce5-b255-4c5d-8882-c38c61205214 after more ways of naming a past period are recognised, and a past remark beside a plain question about now no longer makes it a question about the past (#2053); also #2046 and the newer clock-time rules, not a second full review. The diff since bab4094f6 in the files this unit relies on was read against its invariants and open findings, and its tests were rerun. Verdicts and open findings on unchanged code are carried forward.",
   "supersedes_review_uuid": "6957cce5-b255-4c5d-8882-c38c61205214",
   "unit": "S3.3.6",
   "unknowns": [
