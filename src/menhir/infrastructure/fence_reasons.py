@@ -45,6 +45,7 @@ TRANSIENT_FENCE_REASONS = frozenset(
         "source_marked",
         "dispatch_abandoned",
         "no_read_epoch",
+        "send_check_failed",
     }
 )
 
@@ -75,6 +76,7 @@ REASON_EVIDENCE = {
     "dispatch_abandoned": "falkor_publish.py DISPATCH_GUARD_CYPHER — a Falkor publish command refuses itself when the settle barrier for its interrupted dispatch ran first; transient, only that abandoned dispatch is refused and a new claim publishes normally.",
     "source_marked": "publish_fence.py:942 — execute_copy_fenced raises CopyFenced when a source has an ErasureMarker; transient, the erase finishes.",
     "no_read_epoch": "typed_scalar_service.py — repair_pending_bindings raises CopyFenced when a row's namespace changed between its two reads, so no epoch was read for it; transient, the next pass reads that namespace first.",
+    "send_check_failed": "enrichment_steps_extraction.py _publish_fence_guard — raises FenceLost when the fence check itself fails before a send; transient, nothing was sent, so the item is requeued and no attempt is spent.",
     "uuid_not_reserved": "publish_fence.py:447 — _failed_check returns it when the episode uuid is not the claim's reserved twin; permanent, a structural mismatch.",
     "link_target_missing": "publish_fence.py — MenhirPublishFence.after_write raises PublishFenced when the link wrote no twin (on Falkor, the composed command's commit or pending-finalize postcondition rolls it back); permanent, the same structural failure on every retry.",
     "namespace_mismatch": "publish_fence.py:428 — _failed_check returns it when the queue node's stored fence key differs from the claim namespace; permanent, structural.",

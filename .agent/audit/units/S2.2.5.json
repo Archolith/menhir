@@ -62,7 +62,8 @@
     "tests/test_counting_reversion_safety.py",
     "tests/test_counting_review_fixes_3a.py",
     "tests/test_counting_review_fixes_live.py",
-    "tests/test_counting_subject_echo.py"
+    "tests/test_counting_subject_echo.py",
+    "tests/services/test_counting_repair_send_guard.py"
   ],
   "invariants": [
     {

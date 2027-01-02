@@ -42,8 +42,10 @@
     "src/menhir/services/enrichment_steps_stamp.py#stamp_and_finalize"
   ],
   "tests": [
+    "tests/services/test_extraction_send_guard.py",
     "tests/test_905_906_878_publish_ready.py",
     "tests/test_combined_extraction_shape_483.py",
+    "tests/test_erase_stops_extraction_sends_online.py",
     "tests/test_issue_876_preflight_budget.py",
     "tests/test_services_pipeline.py",
     "tests/test_structural_anchoring.py"

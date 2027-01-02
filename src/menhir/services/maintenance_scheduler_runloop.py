@@ -16,6 +16,7 @@ from menhir.domain.projection_lifecycle import (
 )
 from menhir.infrastructure.circuit_breaker import provider_unavailable_reason
 from menhir.infrastructure.graph_backend import SagaOwnershipRevoked, revocation_scope
+from menhir.infrastructure.openai_rate_limit import provider_error_code
 from menhir.infrastructure.publish_fence import CopyFenced
 from menhir.infrastructure.telemetry import record_failure_event, record_mcp_event
 from menhir.services.projection_reconciliation import ProjectionReconciler
@@ -45,6 +46,45 @@ def _commit_projection(worker: ProjectionReconciler, token: ProjectionWorkToken,
         # batch here would hold back every namespace after it.
         return "refused"
     return "applied"
+
+
+def _failure_error_text(exc: BaseException) -> str:
+    """Content-free failure label: the exception class name, plus the provider error code when
+    that names more than the class."""
+    name = type(exc).__name__
+    code = provider_error_code(exc)
+    if not code or code == name:
+        return name
+    if code.startswith(f"{name}:"):
+        return code
+    return f"{name}:{code}"
+
+
+def _traceback_frames_only(exc: BaseException) -> str:
+    """Traceback frames of ``exc`` and its chained causes, with no exception message lines.
+
+    Frames show file, line, function and the program's own source line; the exception message
+    is left out and each exception is named by its class alone.
+    """
+    lines: list[str] = []
+    seen: set[int] = set()
+    pending: list[BaseException] = [exc]
+    while pending:
+        current = pending.pop(0)
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        frames = traceback.StackSummary.extract(
+            traceback.walk_tb(current.__traceback__), lookup_lines=False
+        )
+        if frames:
+            lines.append("Traceback (most recent call last):\n")
+            lines.extend(frames.format())
+        lines.append(f"{type(current).__name__}\n")
+        for chained in (current.__cause__, current.__context__):
+            if chained is not None:
+                pending.append(chained)
+    return "".join(lines)
 
 
 class MaintenanceRunLoopMixin:
@@ -402,7 +442,8 @@ class MaintenanceRunLoopMixin:
             )
         except Exception as exc:
             success = False
-            result = {"error": str(exc)}
+            error_text = _failure_error_text(exc)
+            result = {"error": error_text}
             unavailable = provider_unavailable_reason(exc)
             if unavailable is not None:
                 # #743: a billing refusal or an open breaker, already reported by the breaker.
@@ -418,10 +459,8 @@ class MaintenanceRunLoopMixin:
                 retryable=unavailable is not None,
                 queue_depth=self.ingest_service.get_queue_depth(),
                 error_type=type(exc).__name__,
-                error=str(exc),
-                traceback_text="" if unavailable else "".join(
-                    traceback.format_exception(type(exc), exc, exc.__traceback__)
-                ),
+                error=error_text,
+                traceback_text="" if unavailable else _traceback_frames_only(exc),
             )
             record_mcp_event(
                 kind="background",
@@ -429,7 +468,7 @@ class MaintenanceRunLoopMixin:
                 payload=result,
                 duration_ms=int((asyncio.get_running_loop().time() - started) * 1000),
                 success=False,
-                error=str(exc),
+                error=error_text,
             )
         job.last_completed_at = _utc_now_iso()
         job.last_duration_ms = int((asyncio.get_running_loop().time() - started) * 1000)

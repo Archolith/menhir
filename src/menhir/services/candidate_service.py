@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -32,6 +33,11 @@ from menhir.domain.erased_write import ErasedWriteRefusedError
 from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
+from menhir.infrastructure.send_guard import (
+    SendRefused,
+    bind_send_guard,
+    ids_readable_guard,
+)
 from menhir.services.candidate_approval import (
     approve_structured_candidate,
     reject_structured_candidate,
@@ -78,7 +84,9 @@ class CandidateService:
             self.graph_adapter.list_candidates, source=source, limit=limit, **scope
         )
 
-    async def _name_embedding(self, name: str, *, uuid: str = "") -> list[float] | None:
+    async def _name_embedding(
+        self, name: str, *, uuid: str = "", since: Mapping[str, int] | None = None
+    ) -> list[float] | None:
         """Embed the candidate's name the way Graphiti embeds an entity name, or None.
 
         Candidates are written by raw Cypher with no ``name_embedding``, the property vector
@@ -92,14 +100,17 @@ class CandidateService:
                 "Name embedding failed for approved candidate=%s", uuid, exc_info=True
             )
             return None
-        return await embed_entity_name(
-            client,
-            name,
-            label=uuid,
-            scrub=ensure_scrubbed,
-            with_timeout=await_with_backoff_aware_timeout,
-            timeout_s=_EMBED_TIMEOUT_S,
-        )
+        with bind_send_guard(
+            ids_readable_guard(self.graph_adapter.readable_ids, [uuid], since=since)
+        ):
+            return await embed_entity_name(
+                client,
+                name,
+                label=uuid,
+                scrub=ensure_scrubbed,
+                with_timeout=await_with_backoff_aware_timeout,
+                timeout_s=_EMBED_TIMEOUT_S,
+            )
 
     async def approve(
         self,
@@ -149,7 +160,12 @@ class CandidateService:
             self.graph_adapter.readable_ids, [node_uuid], since=erasure_epochs
         ):
             return {"status": "erase_in_progress", "uuid": uuid}
-        embedding = await self._name_embedding(str(candidate.get("name") or ""), uuid=uuid)
+        try:
+            embedding = await self._name_embedding(
+                str(candidate.get("name") or ""), uuid=uuid, since=erasure_epochs
+            )
+        except SendRefused:
+            return {"status": "erase_in_progress", "uuid": uuid}
         promote_kwargs = dict(scope)
         if embedding is not None:
             promote_kwargs["name_embedding"] = embedding

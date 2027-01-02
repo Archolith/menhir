@@ -86,6 +86,16 @@ class CorrelationRepository(
 
         return fetch_readable_ids(self._neo4j, ids, since=since)
 
+    def namespace_erasure_epochs(self) -> list[tuple[str, int]]:
+        """See ``MemoryGraphAdapter.namespace_erasure_epochs``."""
+        from menhir.infrastructure.withheld_memory import fetch_erasure_fence_states
+
+        return [
+            (str(fence["namespace_key"]), int(fence["erasure_epoch"]))
+            for fence in fetch_erasure_fence_states(self._neo4j)
+            if fence.get("namespace_key") is not None
+        ]
+
     _INELIGIBLE_ROLE_BASE = (
         f"(n.structure_role IS NOT NULL) OR NOT ({non_derived_view_cypher('n')}) OR "
         "coalesce(n.is_self, false) OR "

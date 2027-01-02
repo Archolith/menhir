@@ -7,7 +7,8 @@
   "risk": "high",
   "owns": [
     "src/menhir/infrastructure/circuit_breaker.py",
-    "src/menhir/infrastructure/openai_rate_limit.py"
+    "src/menhir/infrastructure/openai_rate_limit.py",
+    "src/menhir/infrastructure/send_guard.py"
   ],
   "watches": [
     "src/menhir/infrastructure/graphiti_replay_serving.py",
@@ -29,8 +30,10 @@
     "tests/infrastructure/test_billing_breakers.py",
     "tests/infrastructure/test_breaker_gaps_639_642.py",
     "tests/infrastructure/test_openai_rate_limit.py",
+    "tests/infrastructure/test_send_guard.py",
     "tests/infrastructure/test_nested_backoff_deadline.py",
-    "tests/infrastructure/test_provider_402_billing.py"
+    "tests/infrastructure/test_provider_402_billing.py",
+    "tests/services/test_send_guard_background.py"
   ],
   "invariants": [
     {

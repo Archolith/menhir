@@ -18,6 +18,9 @@ async embeddings endpoint (Graphiti's embedder), the Graphiti reranker
 instrumented client is not wrapped, so the proxy's retry is never nested inside another.
 ``LLMAdapter._chat_text`` retries only non-429 faults; a 429 that reaches it ends the call (CF-262).
 
+Every attempt runs the bound send guard (``send_guard``) before ``fn()``, so a retry is checked
+again. A refusal is not a 429 and is never retried.
+
 Backoff sleeps are reported to the ``RateLimitBackoffClock`` bound in the current context, if
 any. ``await_with_backoff_aware_timeout`` binds one, so an enclosing deadline (today
 ``add_episode_with_timeout``) excludes them.
@@ -45,6 +48,8 @@ from tenacity import (
     stop_after_attempt,
     wait_random_exponential,
 )
+
+from menhir.infrastructure.send_guard import acheck_send, check_send
 
 logger = logging.getLogger(__name__)
 
@@ -443,9 +448,13 @@ def call_with_rate_limit_backoff[T](
     label: str = "chat.completions",
     sleep: Callable[[float], Any] = time.sleep,
 ) -> T:
+    def _guarded() -> T:
+        check_send()
+        return fn()
+
     clock = _BACKOFF_CLOCK.get()
     if clock is None:
-        return Retrying(sleep=sleep, **_retry_kwargs(label))(fn)
+        return Retrying(sleep=sleep, **_retry_kwargs(label))(_guarded)
 
     def _tracked_sleep(seconds: float) -> Any:
         clock.enter()
@@ -454,7 +463,7 @@ def call_with_rate_limit_backoff[T](
         finally:
             clock.exit()
 
-    return Retrying(sleep=_tracked_sleep, **_retry_kwargs(label))(fn)
+    return Retrying(sleep=_tracked_sleep, **_retry_kwargs(label))(_guarded)
 
 
 async def acall_with_rate_limit_backoff[T](
@@ -482,6 +491,7 @@ async def acall_with_rate_limit_backoff[T](
     # tenacity awaits only callables it detects as coroutine functions; a lambda returning a
     # coroutine would come back unawaited. test_graphiti_proxy_retries_429 covers this.
     async def _attempt() -> T:
+        await acheck_send()
         return await fn()
 
     return await AsyncRetrying(**kwargs)(_attempt)

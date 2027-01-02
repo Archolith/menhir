@@ -114,6 +114,7 @@ def test_journal_get_still_raises_for_an_undecodable_non_erasure_request(journal
         target_uuid="m-1",
         target_key="delete|m-1",
         owner_token=_OWNER,
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     _set_request(journal, op_id, b"\xff")
 
@@ -296,6 +297,7 @@ def test_second_journal_opens_and_the_retry_job_quarantines_a_damaged_erasure(tm
         request_json=json.dumps({"targets": ["other"]}),
         target_key=None,
         owner_token=_OWNER,
+        erasure_watermark=second.read_erasure_watermark(),
     )
     assert second.get(other)["state"] == "PREPARED"
 
@@ -356,6 +358,7 @@ def test_escalation_still_refuses_an_undecodable_non_erasure_request(tmp_path):
         request_json=json.dumps({"targets": ["m-1"]}),
         target_key="delete|m-1",
         owner_token=_OWNER,
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     journal.mark_failed(op_id, owner_token=_OWNER, reason="abstained")
     _set_request(journal, op_id, b"\xffSECRET")
@@ -436,6 +439,7 @@ def test_a_new_journal_opens_for_every_damaged_shape_and_an_operator_finishes_it
         request_json=json.dumps({"targets": ["other"]}),
         target_key=None,
         owner_token=_OWNER,
+        erasure_watermark=second.read_erasure_watermark(),
     )
     assert second.get(other)["state"] == "PREPARED"
     # The reopen backfills locks from the damaged request: no junk lock may come from iterating a

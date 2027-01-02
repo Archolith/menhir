@@ -98,8 +98,15 @@ def _failure_rows(db: Path, episode_uuid: str) -> list[tuple]:
 def _prepare_erasure_op(db: Path, subjects: list[tuple[str, str]], kind="EXPLICIT_ERASURE") -> str:
     op_id = uuid.uuid4().hex
     journal = GraphOperationsJournal(db_path=db)
+    erasure_watermark = journal.read_erasure_watermark()
     with connect_telemetry_db(db) as conn:
-        journal.prepare(operation_kind=kind, request_json="{}", op_id=op_id, conn=conn)
+        journal.prepare(
+            operation_kind=kind,
+            request_json="{}",
+            op_id=op_id,
+            conn=conn,
+            erasure_watermark=erasure_watermark,
+        )
         ErasureSubjectStore(db_path=db).record_subjects(op_id, subjects, conn=conn)
         conn.commit()
     return op_id

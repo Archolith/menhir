@@ -164,6 +164,7 @@ def _prepare_delete(journal, op_id, targets):
         request_json=json.dumps(request),
         target_key=f"del-{op_id}",
         op_id=op_id,
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     return request
 

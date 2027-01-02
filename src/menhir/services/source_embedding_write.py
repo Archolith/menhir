@@ -16,6 +16,11 @@ from menhir.domain.secret_scrub import embed_input_text
 from menhir.infrastructure.episode_lifecycle import UNCHECKED
 from menhir.infrastructure.openai_calls import acreate_embedding
 from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
+from menhir.infrastructure.send_guard import (
+    SendRefused,
+    bind_send_guard,
+    ids_readable_guard,
+)
 
 #: written: the vector and receipt landed. refused: the write premise no longer held (content
 #: changed, node erased or sealed, namespace erasing, or another writer replaced the vector).
@@ -51,13 +56,17 @@ async def embed_and_write(
     if uuid not in await asyncio.to_thread(graph.readable_ids, [uuid], since=since):
         return "refused"
     text = prepared_input(row)
+    guard = ids_readable_guard(graph.readable_ids, [uuid], since=since)
     try:
-        call = embed(text)
-        embedding = (
-            await await_with_backoff_aware_timeout(call, timeout_s=timeout_s)
-            if timeout_s is not None
-            else await call
-        )
+        with bind_send_guard(guard):
+            call = embed(text)
+            embedding = (
+                await await_with_backoff_aware_timeout(call, timeout_s=timeout_s)
+                if timeout_s is not None
+                else await call
+            )
+    except SendRefused:
+        return "refused"
     except Exception as exc:
         raise EmbedFailed(exc) from exc
     return await write_embedding(

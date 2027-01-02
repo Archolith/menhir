@@ -100,6 +100,9 @@ class _Journal:
         self._check(owner_token)
         return True
 
+    def read_erasure_watermark(self):
+        return None
+
     def prepare(self, **kw):
         if kw.get("owner_token") is not None:
             self.expected_token = kw["owner_token"]

@@ -34,7 +34,8 @@
     "tests/test_phase3_run_lane_failure.py",
     "tests/test_scalar_evaluation_receipt.py",
     "tests/test_typed_scalar_bind_persist.py",
-    "tests/test_typed_scalar_perception.py"
+    "tests/test_typed_scalar_perception.py",
+    "tests/services/test_typed_scalar_send_guard.py"
   ],
   "invariants": [
     {

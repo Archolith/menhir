@@ -27,6 +27,11 @@ if TYPE_CHECKING:
 from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.pending_actions import PendingActionStore
+from menhir.infrastructure.send_guard import (
+    SendRefused,
+    bind_send_guard,
+    ids_readable_guard,
+)
 from menhir.infrastructure.telemetry import record_lifecycle_action, record_memory_revision, record_mcp_event
 from menhir.infrastructure.telemetry.store import telemetry_store
 from menhir.services import auto_mutation_policy as amp
@@ -264,12 +269,21 @@ class LifecycleConsolidationMixin:
                     await on_progress(idx + 1, total, node_name)
                 continue
 
-            # Compute sharpness via vector similarity
-            similar_count = await self._count_similar_nodes(
-                str(node.get("name") or node.get("content") or ""),
-                exclude_uuid=uuid,
-                namespace=str(node.get("namespace") or "default"),
-            )
+            # Compute sharpness via vector similarity. The bound guard re-checks the node before
+            # the embed: a refusal takes the covered path above, not the unavailable one below.
+            guard = ids_readable_guard(self.graph_adapter.readable_ids, [uuid], since=erasure_epochs)
+            try:
+                with bind_send_guard(guard):
+                    similar_count = await self._count_similar_nodes(
+                        str(node.get("name") or node.get("content") or ""),
+                        exclude_uuid=uuid,
+                        namespace=str(node.get("namespace") or "default"),
+                    )
+            except SendRefused:
+                undecided.append(uuid)
+                if on_progress:
+                    await on_progress(idx + 1, total, node_name)
+                continue
             if similar_count < 0:
                 undecided.append(uuid)
                 logger.warning("Skipping node %s - similar count unavailable", uuid)
@@ -372,7 +386,8 @@ class LifecycleConsolidationMixin:
 
         Delegates to count_similar_by_cosine, which performs cosine-only search, excludes self
         and Episodic nodes, and deduplicates by uuid. Returns -1 if the similarity search is
-        unavailable (advisory, not critical).
+        unavailable (advisory, not critical). A refusal by the bound send guard is not a fault:
+        it propagates so the caller takes its erase path.
         """
         if not query.strip():
             return 0
@@ -384,6 +399,8 @@ class LifecycleConsolidationMixin:
                 min_cosine=SHARPNESS_COSINE_FLOOR,
                 group_ids=namespace_to_group_ids(namespace),
             )
+        except SendRefused:
+            raise
         except Exception:  # degrade gracefully: sharpness is advisory, not critical
             logger.warning("Similarity search failed for sharpness computation", exc_info=True)
             return -1
@@ -541,13 +558,20 @@ class LifecycleConsolidationMixin:
             # this loop never classified; test_drop_ends_the_node_scan), a queued conflict ends it.
             # A failed search or classify_pair is recorded in `errors` and never promoted
             # unchecked (#938, #1008); without `errors` a classify_pair failure raises (contain_failures).
-            scan = await scan_node(
-                correlation_service.classify_pair, self.graphiti_client, uuid, query,
-                group_ids=group_ids, num_results=5, stop_on_drop=True,
-                on_conflict=_queue_conflict, errors=errors,
-                contain_failures=contain_failures and errors is not None,
-                readable_ids=partial(self.graph_adapter.readable_ids, since=since),
-            )
+            guard = ids_readable_guard(self.graph_adapter.readable_ids, [uuid], since=since)
+            try:
+                with bind_send_guard(guard):
+                    scan = await scan_node(
+                        correlation_service.classify_pair, self.graphiti_client, uuid, query,
+                        group_ids=group_ids, num_results=5, stop_on_drop=True,
+                        on_conflict=_queue_conflict, errors=errors,
+                        contain_failures=contain_failures and errors is not None,
+                        readable_ids=partial(self.graph_adapter.readable_ids, since=since),
+                    )
+            except SendRefused:
+                if errors is not None:
+                    errors.append(uuid)
+                continue
             if absorbed_into is not None:
                 for cr in scan.results or []:
                     if cr.action == "merged" and cr.target_uuid:

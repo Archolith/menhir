@@ -26,6 +26,11 @@ if TYPE_CHECKING:
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
 from menhir.infrastructure.pending_actions import PendingActionStore
+from menhir.infrastructure.send_guard import (
+    SendRefused,
+    bind_send_guard,
+    ids_readable_guard,
+)
 from menhir.infrastructure.telemetry import (
     record_lifecycle_action,
     record_mcp_event,
@@ -297,11 +302,22 @@ class LifecycleDecayMixin:
             )
             return False
 
+        guard = ids_readable_guard(self.graph_adapter.readable_ids, sent, since=erasure_epochs)
         try:
-            merged = await await_with_backoff_aware_timeout(
-                self.llm.merge_content(existing_content, context_text),
-                timeout_s=_LLM_CALL_TIMEOUT_S,
+            with bind_send_guard(guard):
+                merged = await await_with_backoff_aware_timeout(
+                    self.llm.merge_content(existing_content, context_text),
+                    timeout_s=_LLM_CALL_TIMEOUT_S,
+                )
+        except SendRefused:
+            await asyncio.to_thread(
+                self.pending_actions.upsert,
+                node_uuid,
+                "rehydrate",
+                source_uuid=source_uuid,
+                failure_reason="erase_in_progress",
             )
+            return False
         except TimeoutError:
             logger.warning("Rehydrate LLM merge timed out for node=%s; queueing llm_failed", node_uuid)
             merged = None
@@ -382,7 +398,16 @@ class LifecycleDecayMixin:
             return False, consecutive_llm_failures
         if await self._covered_by_erase(uuid, candidate):
             return False, consecutive_llm_failures
-        summary = await self.llm.compress_content(raw)
+        guard = ids_readable_guard(
+            self.graph_adapter.readable_ids,
+            [uuid],
+            since={str(candidate.get("fence_key") or ""): int(candidate.get("fence_epoch") or 0)},
+        )
+        try:
+            with bind_send_guard(guard):
+                summary = await self.llm.compress_content(raw)
+        except SendRefused:
+            return False, consecutive_llm_failures
         if not summary or not summary.strip():
             await asyncio.to_thread(self.pending_actions.upsert, uuid, "compress", failure_reason="llm_failed")
             return False, consecutive_llm_failures + 1
@@ -453,9 +478,19 @@ class LifecycleDecayMixin:
             query = str(candidate.get("content") or candidate.get("summary") or candidate.get("name") or "")
             if await self._covered_by_erase(uuid, candidate):
                 continue  # its text must not reach the search embedder; a later run lists it again
-            similar_count = await self._count_similar_nodes(
-                query, exclude_uuid=uuid, namespace=str(candidate.get("namespace") or "default")
+            guard = ids_readable_guard(
+                self.graph_adapter.readable_ids,
+                [uuid],
+                since={str(candidate.get("fence_key") or ""): int(candidate.get("fence_epoch") or 0)},
             )
+            try:
+                with bind_send_guard(guard):
+                    similar_count = await self._count_similar_nodes(
+                        query, exclude_uuid=uuid,
+                        namespace=str(candidate.get("namespace") or "default"),
+                    )
+            except SendRefused:
+                continue  # covered by an erase that began mid-count; a later run lists it again
             if similar_count < 0:
                 logger.warning("Skipping decay sharpness update for %s - similar count unavailable", uuid)
                 continue

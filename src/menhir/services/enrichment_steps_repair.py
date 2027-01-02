@@ -6,6 +6,7 @@ Part of menhir.services.enrichment_steps; re-exported by that facade.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import re
 from typing import Any
 
@@ -15,6 +16,7 @@ from menhir.infrastructure.graphiti_helpers import (
     strip_synthetic_prefix,
 )
 from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
+from menhir.infrastructure.send_guard import bind_send_guard, ids_readable_guard
 from menhir.services.enrichment_steps_context import (
     logger,
     EnrichmentContext,
@@ -84,11 +86,18 @@ async def _repair_synthetic_edge_facts(
                 "relation": name or "related_to",
             })
 
+        readable_ids = getattr(ctx.graph_adapter, "readable_ids", None)
+        guard = (
+            ids_readable_guard(readable_ids, [ctx.episode_uuid], since=None)
+            if readable_ids is not None
+            else None
+        )
         try:
-            repaired = await await_with_backoff_aware_timeout(
-                ctx.llm.repair_edge_facts(episode_content, stubs),
-                timeout_s=_POST_PUBLISH_CALL_TIMEOUT_S,
-            )
+            with bind_send_guard(guard) if guard is not None else contextlib.nullcontext():
+                repaired = await await_with_backoff_aware_timeout(
+                    ctx.llm.repair_edge_facts(episode_content, stubs),
+                    timeout_s=_POST_PUBLISH_CALL_TIMEOUT_S,
+                )
         except TimeoutError:
             logger.warning(
                 "Edge fact repair LLM call timed out (best-effort) episode_id=%s", ctx.episode_uuid

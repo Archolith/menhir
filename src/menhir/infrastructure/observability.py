@@ -29,6 +29,7 @@ from menhir.infrastructure.openai_rate_limit import (
     find_quota_exhaustion,
     provider_error_code,
 )
+from menhir.infrastructure.send_guard import LlmUsageControlSignal, acheck_send
 
 logger = logging.getLogger(__name__)
 
@@ -125,23 +126,8 @@ def set_default_llm_usage_callback(callback: LLMUsageCallback | None) -> None:
     _default_llm_usage_callback = callback
 
 
-class LlmUsageControlSignal(Exception):
-    """Raised BY a usage callback to REFUSE the call it is being notified about.
-
-    The emitter below swallows exceptions from usage callbacks, and that is correct for what it
-    was written for: an instrumentation fault must never take down the caller it is observing.
-    But a budget REFUSAL is not an instrumentation fault -- it is a control decision whose entire
-    purpose is to affect the caller, and the blanket `except Exception` swallowed it identically.
-
-    That made CF-79's per-job reservation ineffective in production: `_record_episode_llm_usage`
-    raised, this module logged it at DEBUG, and the call proceeded -- which is precisely the
-    "counts and warns, never stops a call" behaviour CF-79 was filed about, one layer further
-    down than anyone looked.
-
-    Opting in explicitly, rather than narrowing the `except` to a specific type, keeps the
-    original principle intact: anything a callback raises by ACCIDENT is still swallowed, and
-    only a signal deliberately declaring itself control flow propagates.
-    """
+# ``LlmUsageControlSignal`` lives in ``send_guard``, so a send guard can raise it without this
+# module; it is re-exported here for everything that already imports it from observability.
 
 
 def _emit_llm_usage_event(
@@ -823,15 +809,33 @@ def _build_http_client(base_url: str) -> httpx.AsyncClient:
     return httpx.AsyncClient(event_hooks={"request": [_strip_auth]}, transport=CachingDNSTransport())
 
 
+def _sdk_retry_count(request: httpx.Request) -> int:
+    """The retry number the SDK stamped on ``request``; 0 when absent or unreadable."""
+    try:
+        return int(request.headers.get("x-stainless-retry-count", ""))
+    except ValueError:
+        return 0
+
+
 class _NoSdkRateLimitRetry:
     """The SDK retries 429s (twice by default) before our backoff sees them, unlogged and even
     for insufficient_quota. Every caller of this builder wraps 429s in openai_rate_limit, so the
-    SDK skips 429 only; 408/409/5xx/connection/timeout retries stay, since callers rely on them."""
+    SDK skips 429 only; 408/409/5xx/connection/timeout retries stay, since callers rely on them.
+
+    A resend the SDK makes itself is checked against the send guard first: the first attempt was
+    already checked by the backoff function that called it, so only a retry count above 0 is
+    checked here. Sync clients keep ``max_retries=0`` and need nothing.
+    """
 
     def _should_retry(self, response: httpx.Response) -> bool:
         if response.status_code == 429:
             return False
         return super()._should_retry(response)  # type: ignore[misc]
+
+    async def _prepare_request(self, request: httpx.Request) -> None:
+        await super()._prepare_request(request)
+        if _sdk_retry_count(request) > 0:
+            await acheck_send()
 
 
 _no_429_retry_classes: dict[type, type] = {}

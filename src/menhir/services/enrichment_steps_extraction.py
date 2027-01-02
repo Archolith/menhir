@@ -6,6 +6,7 @@ Part of menhir.services.enrichment_steps; re-exported by that facade.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from dataclasses import replace
 from hashlib import sha256
 from typing import (
@@ -34,6 +35,13 @@ from menhir.infrastructure.graphiti_candidate_capture import (
     bound_candidate_capture,
 )
 from menhir.infrastructure.graphiti_request_log import active_request_log
+from menhir.infrastructure.publish_fence import FenceLost
+from menhir.infrastructure.send_guard import (
+    SEND_CHECK_FAILED,
+    SendRefused,
+    bind_send_guard,
+    ids_readable_guard,
+)
 from menhir.infrastructure.telemetry import record_lifecycle_event
 from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
 from menhir.services.embedding_identity import (
@@ -53,6 +61,22 @@ from menhir.services.enrichment_steps_helpers import (
     coerce_reference_time,
 )
 from menhir.services.enrichment_steps_stamp import stamp_and_finalize
+
+
+def _publish_fence_guard(ctx: EnrichmentContext) -> Callable[[], None]:
+    """Refuse every send of this extraction once its claim or gate fence no longer holds."""
+
+    def _check() -> None:
+        try:
+            ctx.graph_adapter.backend.check_publish_fence(ctx.claim_fence, ctx.gate_fence)
+        except FenceLost as exc:
+            raise SendRefused(exc.reason) from exc
+        except Exception as exc:
+            # The worker handles FenceLost, so the real fault is only named here.
+            logger.warning("Erase check failed before a send: %s", type(exc).__name__)
+            raise SendRefused(SEND_CHECK_FAILED) from FenceLost(SEND_CHECK_FAILED)
+
+    return _check
 
 
 # ---------------------------------------------------------------------------
@@ -232,29 +256,37 @@ async def run_graphiti_extraction(
                         episode_uuid=ctx.episode_uuid,
                         details={"namespace": namespace},
                     )
-            graphiti_result = await add_episode_with_timeout(
-                ctx.graphiti_client,
-                name=episode_name,
-                episode_body=_compose_ctx_episode_body(ctx),
-                source_description=source_description,
-                reference_time=reference_time,
-                episode_uuid=ctx.episode_uuid,
-                attempt=ctx.processing_attempts,
-                timeout_s=ctx.graphiti_add_episode_timeout_s,
-                group_id=group_id,
-                relationless_repair_context_loader=relationless_repair_context_loader,
-                self_identity=self_identity,
-                self_subject_endpoint=self_subject_endpoint,
-                self_bind_mode=self_bind_mode,
-                turn_role=turn_role,
-                inferred_subject_endpoint=inferred_subject_endpoint,
-                inferred_bind_mode=inferred_mode,
-                **(
-                    {"claim_fence": ctx.claim_fence, "gate_fence": ctx.gate_fence}
-                    if ctx.claim_fence is not None
-                    else {}
-                ),
+            # Only the send itself is guarded; finalize_remote_outcome and stamp_and_finalize
+            # run unguarded.
+            guard_scope = (
+                bind_send_guard(_publish_fence_guard(ctx))
+                if ctx.claim_fence is not None
+                else contextlib.nullcontext()
             )
+            with guard_scope:
+                graphiti_result = await add_episode_with_timeout(
+                    ctx.graphiti_client,
+                    name=episode_name,
+                    episode_body=_compose_ctx_episode_body(ctx),
+                    source_description=source_description,
+                    reference_time=reference_time,
+                    episode_uuid=ctx.episode_uuid,
+                    attempt=ctx.processing_attempts,
+                    timeout_s=ctx.graphiti_add_episode_timeout_s,
+                    group_id=group_id,
+                    relationless_repair_context_loader=relationless_repair_context_loader,
+                    self_identity=self_identity,
+                    self_subject_endpoint=self_subject_endpoint,
+                    self_bind_mode=self_bind_mode,
+                    turn_role=turn_role,
+                    inferred_subject_endpoint=inferred_subject_endpoint,
+                    inferred_bind_mode=inferred_mode,
+                    **(
+                        {"claim_fence": ctx.claim_fence, "gate_fence": ctx.gate_fence}
+                        if ctx.claim_fence is not None
+                        else {}
+                    ),
+                )
             if publication_intent is not None:
                 publication_transition = await asyncio.to_thread(
                     ctx.evidence_publication_intents.finalize_remote_outcome,
@@ -367,17 +399,23 @@ async def embed_episode_content(ctx: EnrichmentContext) -> None:
         content = embed_input_text(stored_content)
         if not content.strip():
             return
-        try:
-            embedding = await await_with_backoff_aware_timeout(
-                ctx.graphiti_client.embed_query(content),
-                timeout_s=_SOURCE_MEMORY_EMBED_TIMEOUT_S,
-            )
-        except TimeoutError:
-            logger.info("Retrying timed-out source-memory embedding episode_id=%s", ctx.episode_uuid)
-            embedding = await await_with_backoff_aware_timeout(
-                ctx.graphiti_client.embed_query(content),
-                timeout_s=_SOURCE_MEMORY_EMBED_TIMEOUT_S,
-            )
+        # since=None: only this memory's own text is sent, so no other read's epoch applies.
+        with bind_send_guard(
+            ids_readable_guard(ctx.graph_adapter.readable_ids, [ctx.episode_uuid], since=None)
+        ):
+            try:
+                embedding = await await_with_backoff_aware_timeout(
+                    ctx.graphiti_client.embed_query(content),
+                    timeout_s=_SOURCE_MEMORY_EMBED_TIMEOUT_S,
+                )
+            except TimeoutError:
+                logger.info(
+                    "Retrying timed-out source-memory embedding episode_id=%s", ctx.episode_uuid
+                )
+                embedding = await await_with_backoff_aware_timeout(
+                    ctx.graphiti_client.embed_query(content),
+                    timeout_s=_SOURCE_MEMORY_EMBED_TIMEOUT_S,
+                )
         if not embedding:
             return
         model = _episode_embedder_model_name(ctx.graphiti_client)

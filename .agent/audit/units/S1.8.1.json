@@ -36,6 +36,7 @@
     "tests/services/test_content_operation_redaction.py",
     "tests/test_claim_reread_block_online.py",
     "tests/test_claim_reread_block_reply.py",
+    "tests/test_delete_erase_journal.py",
     "tests/test_delete_memories_batch.py",
     "tests/test_delete_memories_online.py",
     "tests/test_erase_target_validation.py",

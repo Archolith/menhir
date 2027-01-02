@@ -113,6 +113,7 @@ def test_an_expired_gate_stops_pausing_writes_consistently(journal, lease_store,
         request_json=json.dumps({"op_id": "op-1", "targets": ["n1"]}),
         target_key="k1",
         op_id="op-1",
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     assert journal.get("op-1") is not None, "journal correctly treats an expired gate as free"
     with pytest.raises(ReconciliationLeaseLost):
@@ -266,6 +267,7 @@ def test_an_unreadable_gate_schema_fails_closed(journal, lease_store, shared_db)
             request_json=json.dumps({"op_id": "op-1", "targets": ["n1"]}),
             target_key="k1",
             op_id="op-1",
+            erasure_watermark=journal.read_erasure_watermark(),
         )
 
 
@@ -285,6 +287,7 @@ def test_a_missing_gate_table_still_fails_open(tmp_path):
         request_json=json.dumps({"op_id": "op-1", "targets": ["n1"]}),
         target_key="k1",
         op_id="op-1",
+        erasure_watermark=j.read_erasure_watermark(),
     )
     assert j.get("op-1") is not None
 

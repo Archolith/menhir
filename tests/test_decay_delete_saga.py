@@ -232,6 +232,7 @@ def test_prepared_decay_delete_is_classified_by_the_reconciler(journal):
         request_json=json.dumps({"op_id": "d1", "targets": ["n1"]}),
         target_key="del-d1",
         op_id="d1",
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     row = journal.get("d1")
 

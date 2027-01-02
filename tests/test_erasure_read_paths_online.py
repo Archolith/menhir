@@ -89,6 +89,7 @@ _CONFLICTED: dict[str, set[str]] = {
     "rest:recall_timeline": _BOTH | {CANARY_A_TYPED},
     "rest:scalar_authority_contributors": {CANARY_A_TYPED},
     "rest:scalar_view_items": {CANARY_A_TYPED},
+    "rest:views": {CANARY_A_TYPED},
 }
 EXPECTED: dict[bool, dict[str, set[str]]] = {
     True: _CONFLICTED,

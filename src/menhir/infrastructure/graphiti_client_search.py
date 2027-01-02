@@ -52,6 +52,7 @@ from menhir.infrastructure.search_step_records import (
     search_step_sink,
     text_sha256,
 )
+from menhir.infrastructure.send_guard import SendRefused
 
 
 # Every sharpness gate reads 1/(1+count); the lowest is 0.1, so 10 neighbors already decide
@@ -528,6 +529,8 @@ class SearchMixin:
                 config,
                 group_ids=group_ids,
             )
+        except SendRefused:
+            raise
         except Exception as exc:
             embed_down = self._embed_unavailable(exc)
             embed_bug = embed_down is None and self._embed_failure(exc) is not None
@@ -664,6 +667,8 @@ class SearchMixin:
                 config,
                 group_ids=group_ids,
             )
+        except SendRefused:
+            raise
         except Exception as exc:
             # Any exception (including vector-dimension-mismatch) returns -1.
             # A dimension mismatch means the cosine index is unusable and there is no
@@ -696,6 +701,8 @@ class SearchMixin:
             if len(results.nodes) >= config.limit and live < _DECISIVE_SIMILAR_COUNT:
                 return -1
             return live
+        except SendRefused:
+            raise
         except Exception as exc:
             logger.warning("Graphiti cosine count visibility unavailable: %s", type(exc).__name__)
             return -1
@@ -774,6 +781,8 @@ class SearchMixin:
                 ranked[method] = list(dict.fromkeys(
                     uuid for node in nodes if (uuid := _search_entity_uuid(node)) is not None
                 ))
+            except SendRefused:
+                raise
             except Exception as exc:
                 if method == "cosine_similarity" and self._embed_unavailable(exc) is not None:
                     logger.info("Graphiti cosine pass skipped: embedding unavailable")

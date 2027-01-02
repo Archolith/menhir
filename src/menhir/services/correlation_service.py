@@ -25,11 +25,17 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Mapping
 from typing import Any, TYPE_CHECKING
 
 from menhir.infrastructure.correlation_queries import CorrelationRepository
 from menhir.infrastructure.graphiti_candidate_capture import report_read
 from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
+from menhir.infrastructure.send_guard import (
+    SendRefused,
+    bind_send_guard,
+    ids_readable_guard,
+)
 from menhir.infrastructure.telemetry import record_mcp_event
 
 from menhir.services import auto_mutation_policy as amp
@@ -180,9 +186,9 @@ class CorrelationService(CorrelationChecksMixin):
 
         # The caller read this pair earlier; an erase may have started since, and everything below
         # sends the pair's text to a model or writes about it.
-        # Only ids are held here (the text is read below), so there is no earlier read to compare.
+        since = dict(await asyncio.to_thread(self._repo.namespace_erasure_epochs))
         readable = await asyncio.to_thread(
-            self._repo.readable_ids, [source_uuid, target_uuid], since=None
+            self._repo.readable_ids, [source_uuid, target_uuid], since=since
         )
         if source_uuid not in readable:
             return "none", {"reason": "erase_in_progress"}
@@ -213,7 +219,10 @@ class CorrelationService(CorrelationChecksMixin):
                 survivor_uuid=target_uuid,
                 absorbed_uuid=source_uuid,
                 similarity=similarity,
+                since=since,
             )
+            if judged_action == "erase_in_progress":
+                return "none", {"reason": "erase_in_progress"}
             if judged_action == "merged":
                 # Journaled saga (plan Phase 4), NOT the raw repository primitive: the recovery
                 # snapshot is committed as PREPARED before the absorbed node is deleted, and the
@@ -412,6 +421,8 @@ class CorrelationService(CorrelationChecksMixin):
         survivor_uuid: str,
         absorbed_uuid: str,
         similarity: float,
+        *,
+        since: Mapping[str, int] | None = None,
     ) -> str:
         """Handle a merge proposal: run vetoes, judge, and decide final action.
 
@@ -563,17 +574,26 @@ class CorrelationService(CorrelationChecksMixin):
 
         # metadata/meta_a/meta_b already fetched above for the promoted-node veto.
         judge_votes = []
+        guard = ids_readable_guard(
+            self._repo.readable_ids, [survivor_uuid, absorbed_uuid], since=since
+        )
         for judge_id in range(3):  # k=3
             try:
-                vote = await await_with_backoff_aware_timeout(
-                    self._llm.confirm_same_entity(
-                        name_a=str(meta_a.get("name") or ""),
-                        content_a=str(meta_a.get("summary") or meta_a.get("content") or ""),
-                        name_b=str(meta_b.get("name") or ""),
-                        content_b=str(meta_b.get("summary") or meta_b.get("content") or ""),
-                    ),
-                    timeout_s=_LLM_CALL_TIMEOUT_S,
+                with bind_send_guard(guard):
+                    vote = await await_with_backoff_aware_timeout(
+                        self._llm.confirm_same_entity(
+                            name_a=str(meta_a.get("name") or ""),
+                            content_a=str(meta_a.get("summary") or meta_a.get("content") or ""),
+                            name_b=str(meta_b.get("name") or ""),
+                            content_b=str(meta_b.get("summary") or meta_b.get("content") or ""),
+                        ),
+                        timeout_s=_LLM_CALL_TIMEOUT_S,
+                    )
+            except SendRefused:
+                logger.info(
+                    "Merge proposal %s <-> %s deferred: erase in progress", survivor_uuid, absorbed_uuid
                 )
+                return "erase_in_progress"
             except TimeoutError:
                 logger.warning(
                     "Identity judge timed out for %s <-> %s; vote abstains", survivor_uuid, absorbed_uuid

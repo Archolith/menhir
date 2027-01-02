@@ -41,7 +41,8 @@
     "tests/test_cf120_stale_conflict_starvation.py",
     "tests/test_erase_in_progress_interleaving.py",
     "tests/test_erase_in_progress_reads_online.py",
-    "tests/test_erase_in_progress_sent_text.py"
+    "tests/test_erase_in_progress_sent_text.py",
+    "tests/services/test_similar_count_send_guard.py"
   ],
   "invariants": [
     {

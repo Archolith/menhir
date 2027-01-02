@@ -107,6 +107,7 @@ def test_prepare_writes_departures_with_the_journal_row(isolated_telemetry_db: P
         request_json="{}",
         target_uuid="u1",
         op_id="op-dep-1",
+        erasure_watermark=journal.read_erasure_watermark(),
         departures=[Departure("u1", "ns-a", KIND_NODE), Departure("t1", "ns-a", KIND_TWIN)],
     )
     assert op_id == "op-dep-1"
@@ -128,6 +129,7 @@ def test_prepare_departure_failure_leaves_no_journal_row_and_no_locks(
             request_json="{}",
             target_uuid="u1",
             op_id="op-dep-2",
+            erasure_watermark=journal.read_erasure_watermark(),
             departures=[Departure("u1", "ns-a", KIND_NODE)],
         )
     assert journal.get("op-dep-2") is None
@@ -150,6 +152,7 @@ def test_departure_is_committed_and_readable_from_a_second_connection(
         request_json="{}",
         target_uuid="u1",
         op_id="op-dep-3",
+        erasure_watermark=journal.read_erasure_watermark(),
         departures=[Departure("u1", "ns-a", KIND_NODE)],
     )
     seen: list[tuple[Any, ...]] = []

@@ -34,6 +34,7 @@
     "src/menhir/services/structure_fill.py#fill_large_projects"
   ],
   "tests": [
+    "tests/services/test_scheduler_error_text.py",
     "tests/test_cf240_scheduler_stop_start_race.py",
     "tests/test_consolidate_personal_memory.py",
     "tests/test_high_wave11_telemetry_retention.py",

@@ -22,6 +22,7 @@ from menhir.infrastructure.openai_rate_limit import (
     find_transient_payment_refusal,
     quota_exhausted_error,
 )
+from menhir.infrastructure.send_guard import SendRefused
 
 logger = logging.getLogger(__name__)
 
@@ -471,6 +472,11 @@ class CircuitBreaker:
 
             return None, self._state == CircuitState.HALF_OPEN, self._hard_open_seq
 
+    def _free_probe_slot(self, is_probe: bool) -> None:
+        """Give the probe slot back with the state unchanged: the call said nothing about health."""
+        if is_probe:
+            self._end_probe()
+
     async def _run(self, fn: Callable[[], Awaitable[T]], *, is_probe: bool, probe_seq: int) -> T:
         """Run an admitted call and record its outcome."""
 
@@ -479,6 +485,11 @@ class CircuitBreaker:
         # Execute outside the lock
         try:
             result = await fn()
+        except SendRefused:
+            # A refusal is a control decision, not a provider fault: no failure counted, and the
+            # breaker neither opens nor closes. The next caller may probe again.
+            self._free_probe_slot(is_probe)
+            raise
         except Exception as exc:
             # Classified before taking the lock: nothing between the acquire and the try/finally
             # below may raise, or the lock leaks and every later call hangs.
@@ -575,8 +586,7 @@ class CircuitBreaker:
         except (ReplayMiss, ReplayDiverged):
             # A replay miss or divergence says nothing about backend health: free the probe slot, keep the
             # state, count no failure. The next caller may probe again.
-            if is_probe:
-                self._end_probe()
+            self._free_probe_slot(is_probe)
             raise
         except BaseException:
             # CancelledError / KeyboardInterrupt / SystemExit: the probe never completed,
